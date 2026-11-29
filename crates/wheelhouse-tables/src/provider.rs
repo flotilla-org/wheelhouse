@@ -186,13 +186,16 @@ impl Provider {
         self.subjects.as_ref().map(Subjects::snapshot).unwrap_or_default()
     }
 
-    /// The listing came and every table's watch is open. A table the server
-    /// refused (`Failed`) keeps it false until the provider starts again:
-    /// what that table holds is missing, so a host that saw the provider
-    /// connected keeps the subscription stale rather than present the
-    /// fleet as complete.
+    /// The listing came and every table's watch is open.
     pub fn connected(&self) -> bool {
         self.subjects.is_some() && self.watches.iter().all(|w| *w == Watch::Open)
+    }
+
+    /// The server refused a listed table's watch, which isn't opened again
+    /// until the provider starts again: what that table holds is missing,
+    /// so the fleet the provider gives isn't complete.
+    pub fn refused(&self) -> bool {
+        self.watches.contains(&Watch::Failed)
     }
 }
 

@@ -117,7 +117,12 @@ uishell_subscription_connect(UIShell_Subscription *s)
   // Only Flotilla's own daemon is read for its tables, which hold the whole
   // fleet; a daemon reached over ssh serves none, so its subscription has
   // only its connector.
-  if(!s->daemon.size) { s->tables = wheelhouse_tables_provider_start(wm_send_wakeup_event); }
+  if(!s->daemon.size)
+  {
+    s->tables = wheelhouse_tables_provider_start(wm_send_wakeup_event);
+    if(!s->tables)
+    { fprintf(stderr, "Subscription %.*s's tables: no local flotillad socket to read them from; its connector gives everything\n", str8_varg(s->id)); }
+  }
   scratch_end(scratch);
 }
 
@@ -135,6 +140,7 @@ uishell_subscription_disconnect(UIShell_Subscription *s)
   s->connector_down = 0;
   s->tables_connected = 0;
   s->tables_were_connected = 0;
+  s->tables_refused = 0;
 }
 
 internal UIShell_Subscription *
@@ -315,9 +321,10 @@ uishell_subscriptions_poll(void)
       wheelhouse_tables_provider_poll(s->tables, uishell_sidebar_apply_provided, s);
       s->tables_connected = wheelhouse_tables_provider_connected(s->tables);
       s->tables_were_connected |= s->tables_connected;
+      s->tables_refused = wheelhouse_tables_provider_refused(s->tables);
     }
     if(s->ingress) { wheelhouse_ingress_poll_observed(s->ingress, uishell_sidebar_apply_live, uishell_sidebar_retract_live, uishell_sidebar_observed_workdirs, s); }
-    B32 stale = s->connector_down || (s->tables_were_connected && !s->tables_connected);
+    B32 stale = s->connector_down || (s->tables_were_connected && !s->tables_connected) || s->tables_refused;
     if(stale != s->stale) { uishell_subscription_set_stale(s, stale); }
     // A connector's endpoint is no Automation Endpoint.
     if(s->ingress) { wheelhouse_ingress_automation(s->ingress, &(WheelhouseIngressAutomationHost){.mode = WHEELHOUSE_AUTOMATION_OFF}); }

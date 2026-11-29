@@ -6525,7 +6525,8 @@ uishell_sidebar_apply_from(UIShell_Subscription *subscription, B32 connector, co
     U64 now = wheelhouse_ingress_now_ms();
     String8 provider = subscription ? subscription->id : uishell_sidebar_host_provider;
     WheelhouseText json = {data, size};
-    B32 accepted = connector && subscription->tables ? wheelhouse_apply_pm_connect_patch_json(state->core, now, uishell_sidebar_text(provider), json, &error)
+    B32 trimmed = connector && subscription && subscription->tables;
+    B32 accepted = trimmed ? wheelhouse_apply_pm_connect_patch_json(state->core, now, uishell_sidebar_text(provider), json, &error)
                              : wheelhouse_apply_patch_json(state->core, now, uishell_sidebar_text(provider), json, &error);
     if(!uishell_sidebar_result(state, accepted, error)) { rejected = 1; }
     if(accepted) { state->error[0] = 0; applied = 1; }

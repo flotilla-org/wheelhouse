@@ -72,12 +72,15 @@ fn finished_convoys_and_ended_sessions_show_only_with_show_finished() {
     );
 }
 
-/// The provider at the edge: it finds the subject and facet tables in
-/// flotillad's listing, watches them over its socket, and wakes its host
-/// with their entities.
+/// flotillad at the edge, on a Unix socket: binnacle's fake tables with
+/// a project, its convoy and their session, and the provider reading them,
+/// polled into a core until `done` holds.
 #[cfg(unix)]
-#[test]
-fn the_provider_reads_the_listed_tables_over_the_daemons_socket() {
+fn serve(
+    name: &str,
+    fake: impl FnOnce(binnacle_testkit::fake_tables::FakeTables) -> binnacle_testkit::fake_tables::FakeTables,
+    done: impl Fn(&Sidebar, &wheelhouse_tables::Provider) -> bool,
+) -> binnacle_testkit::fake_tables::Running {
     use binnacle_described::{Schema, Wire};
     use binnacle_testkit::fake_tables::{FakeTable, FakeTables};
     use std::sync::mpsc;
@@ -87,17 +90,16 @@ fn the_provider_reads_the_listed_tables_over_the_daemons_socket() {
     let table = |name: &str, rows: Vec<Json>| {
         FakeTable::new(name, Schema::from_json(&description(name)).unwrap()).with_rows(rows.into_iter().map(row).collect())
     };
-    let dir = std::env::temp_dir().join(format!("wheelhouse-provider-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("wheelhouse-provider-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let socket = dir.join("flotilla.sock");
-    let fake = FakeTables::new()
+    let tables = FakeTables::new()
         .table(table("projects", vec![project("wheelhouse", "Wheelhouse")]))
         .table(table("convoys", vec![convoy("c1", "wheelhouse", "coder", "Active")]))
         .table(table("agent_session", vec![session("s1", "c1", "coder", "Live")]))
         .table(table("terminal_session", vec![]))
-        .unix(&socket)
-        .start()
-        .expect("the fake starts");
+        .unix(&socket);
+    let fake = fake(tables).start().expect("the fake starts");
     let (wake, woken) = mpsc::channel();
     let wake = std::sync::Mutex::new(wake);
     let mut provider = wheelhouse_tables::Provider::start(
@@ -109,19 +111,41 @@ fn the_provider_reads_the_listed_tables_over_the_daemons_socket() {
     .unwrap();
     let mut sidebar = Sidebar::new(TEMPLATE).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
-    let want = tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder"), (2, "session", "coder")]);
     loop {
         sidebar.apply(1, PROVIDER, provider.poll()).unwrap();
-        let shown = shown(&sidebar);
-        if shown == want && provider.connected() {
+        if done(&sidebar, &provider) {
             break;
         }
         let left = deadline.saturating_duration_since(Instant::now());
-        woken.recv_timeout(left).unwrap_or_else(|_| panic!("no wake in time; shown {shown:?}, requests {:?}", fake.requests().len()));
+        woken.recv_timeout(left).unwrap_or_else(|_| panic!("no wake in time; shown {:?}", shown(&sidebar)));
     }
-    let listed = fake.requests().iter().any(|r| r.path() == "/tables");
-    assert!(listed, "it asked for the listing");
     std::fs::remove_dir_all(&dir).ok();
+    fake
+}
+
+fn crewed_tree() -> Vec<(usize, String, String)> {
+    tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder"), (2, "session", "coder")])
+}
+
+/// The provider at the edge: it finds the subject and facet tables in
+/// flotillad's listing, watches them over its socket, and wakes its host
+/// with their entities.
+#[cfg(unix)]
+#[test]
+fn the_provider_reads_the_listed_tables_over_the_daemons_socket() {
+    let fake = serve("reads", |fake| fake, |sidebar, provider| shown(sidebar) == crewed_tree() && provider.connected());
+    assert!(fake.requests().iter().any(|r| r.path() == "/tables"), "it asked for the listing");
+}
+
+/// A table flotillad refuses leaves the fleet incomplete: the provider
+/// gives the rest, and says it was refused.
+#[cfg(unix)]
+#[test]
+fn a_table_the_daemon_refuses_leaves_the_provider_refused() {
+    let refuse = |fake: binnacle_testkit::fake_tables::FakeTables| {
+        fake.route("GET", "/tables/terminal_session/rows", |_| (403, br#"{"code":"forbidden"}"#.to_vec()))
+    };
+    serve("refused", refuse, |sidebar, provider| shown(sidebar) == crewed_tree() && provider.refused() && !provider.connected());
 }
 
 #[test]

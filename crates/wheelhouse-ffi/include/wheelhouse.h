@@ -4378,6 +4378,14 @@ size_t wheelhouse_tables_provider_snapshot(const WheelhouseTablesProvider *provi
 // `provider` is NULL or a live handle.
 uint32_t wheelhouse_tables_provider_connected(const WheelhouseTablesProvider *provider);
 
+// 1 if the server refused one of the listed tables, whose watch isn't
+// opened again until the provider starts again, else 0
+// (wheelhouse-tables' `Provider::refused`).
+//
+// # Safety
+// `provider` is NULL or a live handle.
+uint32_t wheelhouse_tables_provider_refused(const WheelhouseTablesProvider *provider);
+
 // Stops the provider and frees it.
 //
 // # Safety

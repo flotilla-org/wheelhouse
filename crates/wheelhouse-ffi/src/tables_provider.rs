@@ -85,8 +85,13 @@ unsafe fn give(patches: &[MetadataPatch], apply: WheelhouseTablesProviderApply, 
     };
     let mut accepted = 0;
     for patch in patches {
-        // A patch's values are text, numbers, lists and references.
-        let json = serde_json::to_vec(patch).expect("a patch is JSON");
+        let json = match serde_json::to_vec(patch) {
+            Ok(json) => json,
+            Err(error) => {
+                eprintln!("tables provider: a patch for {:?} isn't JSON ({error}); the core misses it", patch.target);
+                continue;
+            }
+        };
         // SAFETY: the caller's contract.
         if unsafe { apply(context, json.as_ptr(), json.len()) } == 1 {
             accepted += 1;
@@ -104,6 +109,18 @@ unsafe fn give(patches: &[MetadataPatch], apply: WheelhouseTablesProviderApply, 
 pub unsafe extern "C" fn wheelhouse_tables_provider_connected(provider: *const WheelhouseTablesProvider) -> u32 {
     // SAFETY: the caller's contract.
     unsafe { provider.as_ref() }.is_some_and(|p| p.provider.connected()) as u32
+}
+
+/// 1 if the server refused one of the listed tables, whose watch isn't
+/// opened again until the provider starts again, else 0
+/// (wheelhouse-tables' `Provider::refused`).
+///
+/// # Safety
+/// `provider` is NULL or a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn wheelhouse_tables_provider_refused(provider: *const WheelhouseTablesProvider) -> u32 {
+    // SAFETY: the caller's contract.
+    unsafe { provider.as_ref() }.is_some_and(|p| p.provider.refused()) as u32
 }
 
 /// Stops the provider and frees it.

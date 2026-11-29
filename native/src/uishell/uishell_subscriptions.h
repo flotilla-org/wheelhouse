@@ -19,7 +19,7 @@ struct UIShell_Subscription
   // While live: its own ingress endpoint, its connector, the Content
   // Provider reading the local flotillad's tables, and whether its provider
   // is stale: its connector went down and hasn't published since, or the
-  // tables' connection, up before, is down.
+  // tables' connection, up before, is down, or flotillad refused a table.
   String8 endpoint;
   WheelhouseIngress *ingress;
   WheelhouseConnector *connector;
@@ -27,7 +27,7 @@ struct UIShell_Subscription
   B32 running;
   U64 starts;
   B32 connector_down;
-  B32 tables_connected, tables_were_connected;
+  B32 tables_connected, tables_were_connected, tables_refused;
   B32 stale;
   String8 error;
 };

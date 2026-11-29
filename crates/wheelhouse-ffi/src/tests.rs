@@ -1948,6 +1948,7 @@ fn a_null_tables_provider_gives_nothing() {
         assert_eq!(wheelhouse_tables_provider_poll(ptr::null_mut(), Some(apply), ptr::null_mut()), 0);
         assert_eq!(wheelhouse_tables_provider_snapshot(ptr::null(), Some(apply), ptr::null_mut()), 0);
         assert_eq!(wheelhouse_tables_provider_connected(ptr::null()), 0);
+        assert_eq!(wheelhouse_tables_provider_refused(ptr::null()), 0);
         wheelhouse_tables_provider_stop(ptr::null_mut());
     }
 }
