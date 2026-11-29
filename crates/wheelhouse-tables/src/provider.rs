@@ -57,7 +57,9 @@ enum Incoming {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Watch {
     Open,
+    /// Ended, or failing to open, and being opened again.
     Retrying,
+    /// Refused, and not opened again.
     Failed,
 }
 
@@ -158,7 +160,10 @@ impl Provider {
                             self.watches[table] = Watch::Open;
                             subjects.receive(table, message);
                         }
-                        Event::Ended => subjects.ended(table),
+                        Event::Ended => {
+                            self.watches[table] = Watch::Retrying;
+                            subjects.ended(table);
+                        }
                         Event::Retrying { .. } => self.watches[table] = Watch::Retrying,
                         Event::Failed { .. } | Event::Unserved(_) => self.watches[table] = Watch::Failed,
                         _ => {}
@@ -181,7 +186,11 @@ impl Provider {
         self.subjects.as_ref().map(Subjects::snapshot).unwrap_or_default()
     }
 
-    /// The listing came and every table's watch is open.
+    /// The listing came and every table's watch is open. A table the server
+    /// refused (`Failed`) keeps it false until the provider starts again:
+    /// what that table holds is missing, so a host that saw the provider
+    /// connected keeps the subscription stale rather than present the
+    /// fleet as complete.
     pub fn connected(&self) -> bool {
         self.subjects.is_some() && self.watches.iter().all(|w| *w == Watch::Open)
     }

@@ -4352,7 +4352,7 @@ void wheelhouse_table_free(WheelhouseTable *table);
 WheelhouseTablesProvider *wheelhouse_tables_provider_start(void (*wake)(void));
 
 // Takes what came since the last poll and gives `apply` each patch that
-// brings a core up to date with it, in order. Returns how many it gave.
+// brings a core up to date with it, in order. Returns how many `apply` accepted (returned 1).
 //
 // # Safety
 // `provider` is NULL or a live handle; `apply` and `context` stay valid
@@ -4363,7 +4363,7 @@ size_t wheelhouse_tables_provider_poll(WheelhouseTablesProvider *provider,
 
 // Gives `apply` everything the provider has given so far, as patches,
 // for a core that has none of it: a new window's, or one whose
-// subscription's facts were just retracted. Returns how many it gave.
+// subscription's facts were just retracted. Returns how many `apply` accepted (returned 1).
 //
 // # Safety
 // As wheelhouse_tables_provider_poll.
@@ -4371,7 +4371,8 @@ size_t wheelhouse_tables_provider_snapshot(const WheelhouseTablesProvider *provi
                                            WheelhouseTablesProviderApply apply,
                                            void *context);
 
-// 1 once the listing has come and every table's watch is open, else 0.
+// 1 once the listing has come and every table's watch is open, else 0
+// (wheelhouse-tables' `Provider::connected`).
 //
 // # Safety
 // `provider` is NULL or a live handle.

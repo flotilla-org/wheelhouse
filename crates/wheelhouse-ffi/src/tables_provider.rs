@@ -36,7 +36,7 @@ pub extern "C" fn wheelhouse_tables_provider_start(wake: Option<extern "C" fn()>
 }
 
 /// Takes what came since the last poll and gives `apply` each patch that
-/// brings a core up to date with it, in order. Returns how many it gave.
+/// brings a core up to date with it, in order. Returns how many `apply` accepted (returned 1).
 ///
 /// # Safety
 /// `provider` is NULL or a live handle; `apply` and `context` stay valid
@@ -59,7 +59,7 @@ pub unsafe extern "C" fn wheelhouse_tables_provider_poll(
 
 /// Gives `apply` everything the provider has given so far, as patches,
 /// for a core that has none of it: a new window's, or one whose
-/// subscription's facts were just retracted. Returns how many it gave.
+/// subscription's facts were just retracted. Returns how many `apply` accepted (returned 1).
 ///
 /// # Safety
 /// As wheelhouse_tables_provider_poll.
@@ -83,17 +83,20 @@ unsafe fn give(patches: &[MetadataPatch], apply: WheelhouseTablesProviderApply, 
     let Some(apply) = apply else {
         return 0;
     };
-    let mut given = 0;
+    let mut accepted = 0;
     for patch in patches {
-        let Ok(json) = serde_json::to_vec(patch) else { continue };
+        // A patch's values are text, numbers, lists and references.
+        let json = serde_json::to_vec(patch).expect("a patch is JSON");
         // SAFETY: the caller's contract.
-        unsafe { apply(context, json.as_ptr(), json.len()) };
-        given += 1;
+        if unsafe { apply(context, json.as_ptr(), json.len()) } == 1 {
+            accepted += 1;
+        }
     }
-    given
+    accepted
 }
 
-/// 1 once the listing has come and every table's watch is open, else 0.
+/// 1 once the listing has come and every table's watch is open, else 0
+/// (wheelhouse-tables' `Provider::connected`).
 ///
 /// # Safety
 /// `provider` is NULL or a live handle.
