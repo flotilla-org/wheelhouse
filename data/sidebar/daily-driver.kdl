@@ -12,9 +12,10 @@ version 1
 // A kind's `strip` lists what its workspace's tool strip shows besides its
 // subject, layouts and Views (docs/core/sidebar-design/tool-strip.md):
 // the related workspaces and the linked items, each section a list of
-// placement loops with the subject bound by its kind's name. Flotilla's
-// hierarchy facts are text ids, which `in=` can't follow, so each loop
-// matches on the fact both sides carry.
+// placement loops with the subject bound by its kind's name. A subject's
+// parent is a reference (`subject.parent`), which `in=` follows up and a
+// match follows down; a standing role's project is a text id, matched on
+// the fact both sides carry.
 // No shell: a project spans repositories and may have no checkout on this
 // machine, so it has no {checkout.path} to open one in.
 workspace kind="project" {
@@ -27,7 +28,7 @@ workspace kind="project" {
   strip {
     related {
       for "role" kind="role" { match "flotilla.project" of="project"; order "display.label"; };
-      for "convoy" kind="convoy" visibility="wheelhouse/activity" { match "flotilla.project" of="project"; order "display.label"; };
+      for "convoy" kind="convoy" visibility="wheelhouse/activity" { match "subject.parent" of="project"; order "display.label"; };
     };
   }
 }
@@ -48,8 +49,8 @@ workspace kind="convoy" {
   }
   strip {
     related {
-      for "project" kind="project" { match "flotilla.project" of="convoy"; };
-      for "vessel" kind="vessel" { match "flotilla.convoy" of="convoy"; order "display.label"; };
+      for "project" kind="project" in="subject.parent" of="convoy";
+      for "session" kind="session" { match "subject.parent" of="convoy"; order "display.label"; };
     };
     linked {
       for "change_request" kind="change_request" { match "flotilla.subject_of" of="convoy"; order "flotilla.subject.number" natural=true; };
@@ -73,6 +74,21 @@ workspace kind="vessel" {
     related {
       for "project" kind="project" { match "flotilla.project" of="vessel"; };
       for "convoy" kind="convoy" { match "flotilla.convoy" of="vessel"; };
+    };
+  }
+}
+
+// An agent session: its agent on the left, its other opens beside it.
+workspace kind="session" {
+  layout "agent-and-files" {
+    split axis="row" {
+      tabs id="agents" weight=3 { slots role="agent"; };
+      tabs id="files" weight=2 { slots role="files"; slots rest=true; };
+    };
+  }
+  strip {
+    related {
+      for "convoy" kind="convoy" in="subject.parent" of="session";
     };
   }
 }

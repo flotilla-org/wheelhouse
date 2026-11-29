@@ -125,6 +125,23 @@ fn the_provider_reads_the_listed_tables_over_the_daemons_socket() {
 }
 
 #[test]
+fn a_subjects_workspace_relates_its_parent_and_its_children() {
+    let mut fleet = Fleet::new();
+    fleet.rows("projects", vec![project("wheelhouse", "Wheelhouse")]);
+    fleet.rows("convoys", vec![convoy("c1", "wheelhouse", "coder", "Active")]);
+    fleet.rows("agent_session", vec![session("s1", "c1", "coder", "Live")]);
+    let related = |fleet: &Fleet, kind: &str, id: &str| -> Vec<(String, String)> {
+        let strip = fleet.sidebar.strip(&fleet.entity(kind, id));
+        strip.into_iter().map(|entry| (entry.entity.kind.clone(), entry.entity.id.clone())).collect()
+    };
+    let (project, convoy, session) =
+        ("project:wheelhouse".to_owned(), "project:wheelhouse/convoy:c1".to_owned(), session_address("s1", "c1", "coder"));
+    assert_eq!(related(&fleet, "project", &project), [("convoy".to_owned(), convoy.clone())]);
+    assert_eq!(related(&fleet, "convoy", &convoy), [("project".to_owned(), project), ("session".to_owned(), session.clone())]);
+    assert_eq!(related(&fleet, "session", &session), [("convoy".to_owned(), convoy)]);
+}
+
+#[test]
 fn a_core_without_the_facts_gets_them_all_from_the_snapshot() {
     let fleet = crewed();
     let mut other = Sidebar::new(TEMPLATE).unwrap();

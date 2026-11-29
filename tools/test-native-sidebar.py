@@ -985,10 +985,14 @@ int main(void) {
         self.assertTrue(find('v').openable)  # one-vessel convoy must not hide its activation
         self.assertTrue(find('session').openable)
         self.assertFalse(find('issue').openable)
-        # A vessel is a workspace subject: it opens without an opening recipe,
-        # its primary Slot unfilled until one arrives.
-        self.assertTrue(find('unavailable').openable)
-        kind, _, _, recipe = self.dispatch(snapshot, find('unavailable').activate)
+        # A session is a workspace subject: it opens without an opening
+        # recipe, its primary Slot unfilled until one arrives.
+        bare = patch('session', 'bare', **{'subject.parent': [{'kind': 'convoy', 'id': 'c'}]})
+        self.assertEqual(lib.wheelhouse_apply_patch_json(self.core, 0, Text.of(json.dumps(bare)), None), 1)
+        snapshot, nodes = self.snapshot()
+        find = lambda identity: next(n for n in nodes if n.entity_id.string() == identity)
+        self.assertTrue(find('bare').openable)
+        kind, _, _, recipe = self.dispatch(snapshot, find('bare').activate)
         self.assertEqual((kind, recipe), (1, ''))
 
     def test_inline_siblings_keep_independent_bindings_when_parent_collapses(self):
@@ -1165,20 +1169,21 @@ int main(void) {
             lib.wheelhouse_strip_free(strip)
 
     def test_shipped_strips_list_related_workspaces_and_linked_items(self):
-        # The hierarchy facts are text ids, as Flotilla publishes them.
-        for item in [patch('vessel', 'v2', **{'display.label': 'a', 'flotilla.project': 'p', 'flotilla.convoy': 'c'}),
+        # A subject names its parent; a standing role names its project's id.
+        for item in [patch('session', 's2', **{'display.label': 'a', 'subject.parent': [{'kind': 'convoy', 'id': 'c'}]}),
+                     patch('session', 's1', **{'display.label': 'b', 'subject.parent': [{'kind': 'convoy', 'id': 'c'}]}),
                      patch('convoy', 'landed', **{'flotilla.project': 'p', 'flotilla.convoy': 'landed', 'flotilla.convoy.phase': 'landed'}),
                      patch('role', 'p/governor', **{'flotilla.project': 'p', 'flotilla.role': 'p/governor'}),
                      patch('change_request', 'cr', **{'flotilla.subject.number': '12', 'flotilla.subject_of': [{'kind': 'convoy', 'id': 'c'}]}),
                      patch('issue', 'i3', **{'flotilla.subject.number': '3', 'flotilla.subject_of': [{'kind': 'convoy', 'id': 'c'}]}),
                      patch('issue', 'other', **{'flotilla.subject.number': '1', 'flotilla.subject_of': [{'kind': 'convoy', 'id': 'c2'}]})]:
             self.assertEqual(lib.wheelhouse_apply_patch_json(self.core, 0, Text.of(json.dumps(item)), None), 1)
-        # A convoy: its project, its vessels by label, then its PRs and issues.
+        # A convoy: its project, its sessions by label, then its PRs and issues.
         self.assertEqual(self.strip('convoy', 'c'), [
-            ('related', 'project/p'), ('related', 'vessel/v2'), ('related', 'vessel/v'),
+            ('related', 'project/p'), ('related', 'session/s2'), ('related', 'session/s1'),
             ('linked', 'change_request/cr'), ('linked', 'issue/i3')])
-        # A vessel: its project and convoy, never its siblings.
-        self.assertEqual(self.strip('vessel', 'v'), [('related', 'project/p'), ('related', 'convoy/c')])
+        # A session: its convoy, never its siblings.
+        self.assertEqual(self.strip('session', 's1'), [('related', 'convoy/c')])
         # A project: its governors, then its convoys that haven't landed.
         self.assertEqual(self.strip('project', 'p'), [
             ('related', 'role/p/governor'), ('related', 'convoy/c'), ('related', 'convoy/c2')])
