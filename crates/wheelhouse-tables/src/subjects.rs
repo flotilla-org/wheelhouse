@@ -138,6 +138,7 @@ impl Subjects {
     /// What the rows say now: each subject row's entity and its facts.
     fn entities(&self) -> BTreeMap<(String, String), Facts> {
         let mut entities = BTreeMap::new();
+        let mut opens: BTreeMap<(String, String), Vec<crate::opens::Open>> = BTreeMap::new();
         for table in &self.tables {
             let source = &table.source;
             let Some(schema) = source.schema() else { continue };
@@ -164,6 +165,24 @@ impl Subjects {
                     }
                     entities.insert((kind.clone(), id.clone()), facts);
                 }
+                for facet in source.row_facets(row) {
+                    let opened = match &facet.of {
+                        Some(of) => self.subject_of(&table.name, of),
+                        None => subject.clone(),
+                    };
+                    if let Some(opened) = opened {
+                        let own = facet.of.is_none();
+                        opens.entry(opened).or_default().push(crate::opens::Open::read(&table.name, source, row, &facet, own));
+                    }
+                }
+            }
+        }
+        for (subject, mut opens) in opens {
+            if let Some(facts) = entities.get_mut(&subject) {
+                // A row's own Facets before those of the rows that are its
+                // Facets, each in the tables' order.
+                opens.sort_by_key(|open| !open.own);
+                crate::opens::publish_opens(&subject, opens, facts);
             }
         }
         entities

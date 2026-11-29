@@ -154,6 +154,12 @@ pub fn tree(nodes: &[(usize, &str, &str)]) -> Vec<(usize, String, String)> {
     nodes.iter().map(|(d, k, l)| (*d, k.to_string(), l.to_string())).collect()
 }
 
+/// The terminal an agent session runs in, as its launch describes it.
+pub fn terminal(name: &str, session: &str, state: &str) -> Json {
+    json!({"resource.home": "feta", "resource.name": name, "agent_session.home": "feta", "agent_session": session,
+        "pool": "cleat", "identity": format!("cleat-{name}"), "state": state, "ending": null, "source_adapter": "claude"})
+}
+
 /// A project with a convoy and its agent session `s1`.
 pub fn crewed() -> Fleet {
     let mut fleet = Fleet::new();
