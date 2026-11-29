@@ -6527,7 +6527,8 @@ uishell_sidebar_apply_live(void *context, const U8 *data, size_t size)
 // A snapshot from a subscription's endpoint (`context`) replaces everything
 // that subscription published, in every window, in the same poll as its
 // patches. The local endpoint has several producers under the host's
-// provider, so it takes no snapshots.
+// provider, so it takes no snapshots. The subscription's Content Provider
+// gives its own facts again, so the snapshot replaces only the endpoint's.
 internal U32
 uishell_sidebar_retract_live(void *context)
 {
@@ -6542,6 +6543,7 @@ uishell_sidebar_retract_live(void *context)
     if(!uishell_sidebar_result(state, wheelhouse_provider_retract(state->core, uishell_sidebar_text(subscription->id), &error), error))
     { failed = 1; }
   }
+  if(subscription->tables) { wheelhouse_tables_provider_snapshot(subscription->tables, uishell_sidebar_apply_live, subscription); }
   // Publishing again: the subscription is live, even if its catalog is empty.
   if(subscription->stale) { uishell_subscription_set_stale(subscription, 0); }
   // A window that kept its old facts must not answer 204: the producer

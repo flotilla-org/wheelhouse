@@ -28,10 +28,14 @@
 // subscription as their provider; the local endpoint's (one-off scripts, the
 // git watcher) are the host's own ("wheelhouse"). Wheelhouse runs
 // `flotilla pm connect --wheelhouse-socket <its endpoint>` for each and
-// restarts it when it exits (connector.rs). While a connector is down its
+// restarts it when it exits (connector.rs). Beside it, the subscription's
+// Content Provider reads its entities from the local flotillad's described
+// tables (wheelhouse-tables' provider.rs), whose patches are applied as the
+// endpoint's are. While a connector or the tables' connection is down its
 // provider is stale: its facts are kept and marked, rather than expiring,
 // until it publishes again. Removing a subscription stops its connector and
-// retracts its facts; workspaces open on them are kept, retained.
+// provider and retracts its facts; workspaces open on them are kept,
+// retained.
 
 internal void
 uishell_subscription_set_stale(UIShell_Subscription *s, B32 stale)
@@ -52,7 +56,8 @@ uishell_subscription_set_stale(UIShell_Subscription *s, B32 stale)
 // connector sends its catalog once, as a snapshot when it starts, then only
 // changes, so a window opened after another gets its facts by restarting the
 // connectors: their snapshots replace each provider's facts in every window.
-// (Until one core serves every window.)
+// (Until one core serves every window.) A Content Provider gives what it
+// has given so far again, which changes nothing in the cores that have it.
 internal void
 uishell_subscriptions_prepare_core(WheelhouseCore *core)
 {
@@ -63,6 +68,7 @@ uishell_subscriptions_prepare_core(WheelhouseCore *core)
   {
     if(s->stale) { wheelhouse_provider_set_stale(core, uishell_sidebar_text(s->id), 1, 0); }
     if(others) { wheelhouse_connector_restart(s->connector); }
+    if(s->tables) { wheelhouse_tables_provider_snapshot(s->tables, uishell_sidebar_apply_live, s); }
   }
 }
 
@@ -108,6 +114,9 @@ uishell_subscription_connect(UIShell_Subscription *s)
     s->error = push_str8f(s->arena, "Subscription %S's connector: %s", s->id, error);
     fprintf(stderr, "%.*s\n", str8_varg(s->error));
   }
+  // The local flotillad holds the whole fleet, whichever daemon the
+  // subscription names.
+  s->tables = wheelhouse_tables_provider_start(wm_send_wakeup_event);
   scratch_end(scratch);
 }
 
@@ -115,11 +124,14 @@ internal void
 uishell_subscription_disconnect(UIShell_Subscription *s)
 {
   wheelhouse_connector_stop(s->connector);
+  wheelhouse_tables_provider_stop(s->tables);
   wheelhouse_ingress_stop(s->ingress);
   s->connector = 0;
+  s->tables = 0;
   s->ingress = 0;
   s->running = 0;
   s->starts = 0;
+  s->tables_connected = 0;
 }
 
 internal UIShell_Subscription *
@@ -278,8 +290,9 @@ uishell_subscription_remove(UIShell_Subscription *s)
   rd_request_frame();
 }
 
-// Between frames: each endpoint's patches applied as its subscription's,
-// and a connector that went down since makes its provider stale.
+// Between frames: each endpoint's and Content Provider's patches applied
+// as its subscription's, and a connector or tables' connection that went
+// down since makes its provider stale.
 internal void
 uishell_subscriptions_poll(void)
 {
@@ -293,6 +306,13 @@ uishell_subscriptions_poll(void)
       if(!s->stale && ((s->running && !running) || (s->starts && starts != s->starts))) { uishell_subscription_set_stale(s, 1); }
       s->running = running;
       s->starts = starts;
+    }
+    if(s->tables)
+    {
+      wheelhouse_tables_provider_poll(s->tables, uishell_sidebar_apply_live, s);
+      B32 connected = wheelhouse_tables_provider_connected(s->tables);
+      if(!s->stale && s->tables_connected && !connected) { uishell_subscription_set_stale(s, 1); }
+      s->tables_connected = connected;
     }
     if(s->ingress) { wheelhouse_ingress_poll_observed(s->ingress, uishell_sidebar_apply_live, uishell_sidebar_retract_live, uishell_sidebar_observed_workdirs, s); }
     // A connector's endpoint is no Automation Endpoint.

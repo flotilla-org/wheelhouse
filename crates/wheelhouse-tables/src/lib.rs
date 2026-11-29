@@ -7,9 +7,13 @@
 
 mod described;
 mod menu;
+mod provider;
+mod subjects;
 
 pub use described::{Link, Wake};
 pub use menu::{Chip, MenuValue, MenuView};
+pub use provider::{local_daemon_socket, Provider};
+pub use subjects::{Subjects, KEY_BADGES, KEY_PARENT, KEY_STATE, NAMESPACE, SOURCE};
 
 use std::borrow::Cow;
 use std::ops::Range;

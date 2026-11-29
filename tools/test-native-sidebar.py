@@ -133,6 +133,9 @@ def load(path):
 
 def patch(kind, identity, **facts):
     facts = {'entity.kind': kind, 'entity.id': identity, 'display.label': identity, **facts}
+    # A convoy's parent is its project, as flotillad's tables give it.
+    if kind == 'convoy' and 'flotilla.project' in facts:
+        facts.setdefault('subject.parent', [{'kind': 'project', 'id': facts['flotilla.project']}])
     return {'type': 'metadata-patch', 'target': {'kind': 'entity', 'value': {'kind': kind, 'id': identity}},
             'source_id': 'native-test', 'set': {k: {'value': {'type': 'bool' if isinstance(v, bool) else 'entity-refs' if isinstance(v, list) else 'text', 'value': v}}
                                               for k, v in facts.items()}, 'unset': []}

@@ -115,6 +115,7 @@ pub(crate) fn fleet(shape: Shape, limit: usize) -> Vec<MetadataPatch> {
             ("flotilla.convoy.stuck_messages".into(), MetadataValue::StringList(vec![])),
             ("flotilla.convoy.latest_ledger".into(), text(format!("artifact/{c:032x}"))),
             ("flotilla.project".into(), text(project(c))),
+            ("subject.parent".into(), MetadataValue::EntityRefs(vec![EntityRef::new(PROVIDER, "project", project(c))])),
             ("flotilla.readiness.state".into(), text("ready")),
             ("flotilla.readiness.attach_available".into(), MetadataValue::Bool(false)),
             ("flotilla.readiness.blockers".into(), MetadataValue::StringList(vec![])),

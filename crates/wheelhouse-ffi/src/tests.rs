@@ -772,7 +772,7 @@ fn a_host_following_the_stream_has_what_the_snapshot_presents() {
         // project's convoys, with two more beside the fixture's.
         for id in ["more-1", "more-2"] {
             let convoy = format!(
-                r#"{{"target":{{"kind":"entity","value":{{"kind":"convoy","id":"{id}"}}}},"source_id":"fixture","set":{{"flotilla.convoy":{{"value":{{"type":"text","value":"{id}"}}}},"flotilla.project":{{"value":{{"type":"text","value":"p"}}}},"display.label":{{"value":{{"type":"text","value":"{id}"}}}}}},"unset":[]}}"#
+                r#"{{"target":{{"kind":"entity","value":{{"kind":"convoy","id":"{id}"}}}},"source_id":"fixture","set":{{"flotilla.convoy":{{"value":{{"type":"text","value":"{id}"}}}},"subject.parent":{{"value":{{"type":"entity-refs","value":[{{"kind":"project","id":"p"}}]}}}},"display.label":{{"value":{{"type":"text","value":"{id}"}}}}}},"unset":[]}}"#
             );
             assert_eq!(wheelhouse_apply_patch_json(h, 2, text(PROVIDER), text(&convoy), &mut error), 1);
             follow(&mut followed);

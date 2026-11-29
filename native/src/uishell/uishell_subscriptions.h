@@ -16,13 +16,17 @@ struct UIShell_Subscription
   String8 id;
   String8 kind;
   String8 daemon;
-  // While live: its own ingress endpoint, its connector, and whether its
-  // provider is stale (the connector went down and hasn't published since).
+  // While live: its own ingress endpoint, its connector, the Content
+  // Provider reading the local flotillad's tables, and whether its provider
+  // is stale (the connector or the tables' connection went down, and
+  // nothing has been published since).
   String8 endpoint;
   WheelhouseIngress *ingress;
   WheelhouseConnector *connector;
+  WheelhouseTablesProvider *tables;
   B32 running;
   U64 starts;
+  B32 tables_connected;
   B32 stale;
   String8 error;
 };

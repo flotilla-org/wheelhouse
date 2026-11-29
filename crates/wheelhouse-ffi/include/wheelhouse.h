@@ -1066,6 +1066,9 @@ typedef struct WheelhouseSnapshot WheelhouseSnapshot;
 // A table and the Grid over it.
 typedef struct WheelhouseTable WheelhouseTable;
 
+// The provider and its connection.
+typedef struct WheelhouseTablesProvider WheelhouseTablesProvider;
+
 // UTF-8 text, length-delimited (it may contain NUL). Input text is
 // borrowed for the call only; output text is borrowed from the object that
 // returned it. Empty output text has a non-NULL pointer.
@@ -2499,6 +2502,10 @@ typedef struct {
   uint32_t state;
   uint64_t key;
 } WheelhouseTableChip;
+
+// A host's patch callback: one MetadataPatch as JSON, for `context`.
+// Returns what the host's ingress apply returns.
+typedef uint32_t (*WheelhouseTablesProviderApply)(void *context, const uint8_t *json, size_t len);
 
 typedef struct {
   // WH_TEXT_FONT_*.
@@ -4335,6 +4342,46 @@ WheelhouseTableChip wheelhouse_table_chip(WheelhouseTable *table, size_t index);
 void wheelhouse_table_remove_chip(WheelhouseTable *table, size_t index);
 
 void wheelhouse_table_free(WheelhouseTable *table);
+
+// Starts the provider on the local flotillad, its socket found as
+// Flotilla's clients find it (FLOTILLA_DAEMON_SOCKET, else under its
+// config directory). It calls wake (if not NULL) from another thread
+// whenever something comes. Returns NULL where there is no Unix socket to
+// reach, or no home to find it in. Free it with
+// wheelhouse_tables_provider_stop.
+WheelhouseTablesProvider *wheelhouse_tables_provider_start(void (*wake)(void));
+
+// Takes what came since the last poll and gives `apply` each patch that
+// brings a core up to date with it, in order. Returns how many it gave.
+//
+// # Safety
+// `provider` is NULL or a live handle; `apply` and `context` stay valid
+// for the call.
+size_t wheelhouse_tables_provider_poll(WheelhouseTablesProvider *provider,
+                                       WheelhouseTablesProviderApply apply,
+                                       void *context);
+
+// Gives `apply` everything the provider has given so far, as patches,
+// for a core that has none of it: a new window's, or one whose
+// subscription's facts were just retracted. Returns how many it gave.
+//
+// # Safety
+// As wheelhouse_tables_provider_poll.
+size_t wheelhouse_tables_provider_snapshot(const WheelhouseTablesProvider *provider,
+                                           WheelhouseTablesProviderApply apply,
+                                           void *context);
+
+// 1 once the listing has come and every table's watch is open, else 0.
+//
+// # Safety
+// `provider` is NULL or a live handle.
+uint32_t wheelhouse_tables_provider_connected(const WheelhouseTablesProvider *provider);
+
+// Stops the provider and frees it.
+//
+// # Safety
+// `provider` is NULL or a live handle, never used again.
+void wheelhouse_tables_provider_stop(WheelhouseTablesProvider *provider);
 
 // Without system_fonts, only registered fonts are used. Free it with
 // wh_text_free.
