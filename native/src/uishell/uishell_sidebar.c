@@ -2042,27 +2042,33 @@ uishell_sidebar_store_settle(UIShell_SidebarState *state, CFG_Node *window)
 internal void uishell_sidebar_sync_direct_attach(UIShell_SidebarState *state);
 
 // The subject fixture's sidebar (--sidebar_subject_fixture): the daily driver
-// with its convoys' vessels inline under them, as it was before a convoy's row
-// stood for its workspace alone. The daily driver shows no vessels; the
-// fixture's scenarios (state behaviour, chip geometry) still open and nest them.
+// with its convoys' vessels inline under them and related in their tool
+// strips, as it was before a convoy's row stood for its workspace alone and
+// flotillad's tables gave its sessions. The daily driver shows no vessels;
+// the fixture's scenarios (state behaviour, chip geometry) still open and
+// nest them.
 internal String8
 uishell_sidebar_subject_fixture_config(Arena *arena)
 {
   String8 config = str8_cstring((char *)uishell_sidebar_daily_config);
   String8 issues = str8_lit("    apply-template \"issue/native\"\n  }\n}\n");
   String8 loop = str8_lit("for \"issue\" kind=\"issue\" visibility=\"wheelhouse/activity\" tier=\"medium\" layout=\"inline\"");
+  String8 strip = str8_lit("      for \"session\" kind=\"session\" { match \"subject.parent\" of=\"convoy\"; order \"display.label\"; };\n");
   U64 at = str8_find_needle(config, str8_find_needle(config, 0, loop, 0), issues, 0);
-  if(at >= config.size)
+  U64 strip_at = str8_find_needle(config, 0, strip, 0);
+  if(at >= config.size || strip_at >= at)
   {
-    // The daily driver's issue loop changed: say so here, not in the
-    // scenarios that then find no vessels.
-    fprintf(stderr, "subject fixture: daily-driver.kdl has no issue loop to put vessels after; using it without vessels\n");
+    // The daily driver's issue loop or convoy strip changed: say so here,
+    // not in the scenarios that then find no vessels.
+    fprintf(stderr, "subject fixture: daily-driver.kdl has no issue loop or convoy strip to put vessels in; using it without vessels\n");
     return config;
   }
   at += issues.size-str8_lit("}\n").size;
-  return push_str8f(arena, "%S  for \"vessel\" kind=\"vessel\" visibility=\"wheelhouse/activity\" layout=\"inline\" {\n"
+  strip_at += strip.size;
+  return push_str8f(arena, "%S      for \"vessel\" kind=\"vessel\" { match \"flotilla.convoy\" of=\"convoy\"; order \"display.label\"; };\n%S"
+    "  for \"vessel\" kind=\"vessel\" visibility=\"wheelhouse/activity\" layout=\"inline\" {\n"
     "    match \"flotilla.convoy\" of=\"convoy\"\n    order \"display.label\"\n    apply-template \"wheelhouse/entry\"\n  }\n%S",
-    str8_prefix(config, at), str8_skip(config, at));
+    str8_prefix(config, strip_at), str8_substr(config, r1u64(strip_at, at)), str8_skip(config, at));
 }
 
 internal UIShell_SidebarState *
