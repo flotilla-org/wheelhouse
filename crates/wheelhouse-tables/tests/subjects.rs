@@ -73,56 +73,75 @@ fn finished_convoys_and_ended_sessions_show_only_with_show_finished() {
 }
 
 /// flotillad at the edge, on a Unix socket: binnacle's fake tables with
-/// a project, its convoy and their session, and the provider reading them,
-/// polled into a core until `done` holds.
+/// a project, its convoy and their session, the provider reading them, and
+/// the core it feeds.
 #[cfg(unix)]
-fn serve(
-    name: &str,
-    fake: impl FnOnce(binnacle_testkit::fake_tables::FakeTables) -> binnacle_testkit::fake_tables::FakeTables,
-    done: impl Fn(&Sidebar, &wheelhouse_tables::Provider) -> bool,
-) -> binnacle_testkit::fake_tables::Running {
-    use binnacle_described::{Schema, Wire};
-    use binnacle_testkit::fake_tables::{FakeTable, FakeTables};
-    use std::sync::mpsc;
-    use std::time::{Duration, Instant};
-
-    let row = |json: Json| json.as_object().unwrap().iter().map(|(k, v)| (k.clone(), Wire::from_json(v))).collect();
-    let table = |name: &str, rows: Vec<Json>| {
-        FakeTable::new(name, Schema::from_json(&description(name)).unwrap()).with_rows(rows.into_iter().map(row).collect())
-    };
-    let dir = std::env::temp_dir().join(format!("wheelhouse-provider-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let socket = dir.join("flotilla.sock");
-    let tables = FakeTables::new()
-        .table(table("projects", vec![project("wheelhouse", "Wheelhouse")]))
-        .table(table("convoys", vec![convoy("c1", "wheelhouse", "coder", "Active")]))
-        .table(table("agent_session", vec![session("s1", "c1", "coder", "Live")]))
-        .table(table("terminal_session", vec![]))
-        .unix(&socket);
-    let fake = fake(tables).start().expect("the fake starts");
-    let (wake, woken) = mpsc::channel();
-    let wake = std::sync::Mutex::new(wake);
-    let mut provider = wheelhouse_tables::Provider::start(
-        binnacle_described_http::Endpoint::Unix(socket),
-        Box::new(move || {
-            let _ = wake.lock().unwrap().send(());
-        }),
-    )
-    .unwrap();
-    let mut sidebar = Sidebar::new(TEMPLATE).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        sidebar.apply(1, PROVIDER, provider.poll()).unwrap();
-        if done(&sidebar, &provider) {
-            break;
-        }
-        let left = deadline.saturating_duration_since(Instant::now());
-        woken.recv_timeout(left).unwrap_or_else(|_| panic!("no wake in time; shown {:?}", shown(&sidebar)));
-    }
-    std::fs::remove_dir_all(&dir).ok();
-    fake
+struct Edge {
+    fake: binnacle_testkit::fake_tables::Running,
+    provider: wheelhouse_tables::Provider,
+    sidebar: Sidebar,
+    woken: std::sync::mpsc::Receiver<()>,
+    dir: std::path::PathBuf,
 }
 
+#[cfg(unix)]
+impl Edge {
+    fn serve(
+        name: &str,
+        fake: impl FnOnce(binnacle_testkit::fake_tables::FakeTables) -> binnacle_testkit::fake_tables::FakeTables,
+    ) -> Edge {
+        use binnacle_described::{Schema, Wire};
+        use binnacle_testkit::fake_tables::{FakeTable, FakeTables};
+
+        let row = |json: Json| json.as_object().unwrap().iter().map(|(k, v)| (k.clone(), Wire::from_json(v))).collect();
+        let table = |name: &str, rows: Vec<Json>| {
+            FakeTable::new(name, Schema::from_json(&description(name)).unwrap()).with_rows(rows.into_iter().map(row).collect())
+        };
+        let dir = std::env::temp_dir().join(format!("wheelhouse-provider-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("flotilla.sock");
+        let tables = FakeTables::new()
+            .table(table("projects", vec![project("wheelhouse", "Wheelhouse")]))
+            .table(table("convoys", vec![convoy("c1", "wheelhouse", "coder", "Active")]))
+            .table(table("agent_session", vec![session("s1", "c1", "coder", "Live")]))
+            .table(table("terminal_session", vec![]))
+            .unix(&socket);
+        let fake = fake(tables).start().expect("the fake starts");
+        let (wake, woken) = std::sync::mpsc::channel();
+        let wake = std::sync::Mutex::new(wake);
+        let provider = wheelhouse_tables::Provider::start(
+            binnacle_described_http::Endpoint::Unix(socket),
+            Box::new(move || {
+                let _ = wake.lock().unwrap().send(());
+            }),
+        )
+        .unwrap();
+        Edge { fake, provider, sidebar: Sidebar::new(TEMPLATE).unwrap(), woken, dir }
+    }
+
+    /// Polls the provider into the core, as the host does when woken,
+    /// until `done` holds.
+    fn until(&mut self, what: &str, done: impl Fn(&Edge) -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            self.sidebar.apply(1, PROVIDER, self.provider.poll()).unwrap();
+            if done(self) {
+                return;
+            }
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            self.woken.recv_timeout(left).unwrap_or_else(|_| panic!("no wake in time for {what}; shown {:?}", shown(&self.sidebar)));
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Edge {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.dir).ok();
+    }
+}
+
+#[cfg(unix)]
 fn crewed_tree() -> Vec<(usize, String, String)> {
     tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder"), (2, "session", "coder")])
 }
@@ -133,8 +152,23 @@ fn crewed_tree() -> Vec<(usize, String, String)> {
 #[cfg(unix)]
 #[test]
 fn the_provider_reads_the_listed_tables_over_the_daemons_socket() {
-    let fake = serve("reads", |fake| fake, |sidebar, provider| shown(sidebar) == crewed_tree() && provider.connected());
-    assert!(fake.requests().iter().any(|r| r.path() == "/tables"), "it asked for the listing");
+    let mut edge = Edge::serve("reads", |fake| fake);
+    edge.until("the fleet", |e| shown(&e.sidebar) == crewed_tree() && e.provider.connected());
+    assert!(edge.fake.requests().iter().any(|r| r.path() == "/tables"), "it asked for the listing");
+}
+
+/// Streams that end are opened again: the provider isn't connected until
+/// they are, and the fleet stays as it was.
+#[cfg(unix)]
+#[test]
+fn the_provider_reconnects_when_the_daemons_streams_end() {
+    let mut edge = Edge::serve("reconnects", |fake| fake);
+    edge.until("the fleet", |e| shown(&e.sidebar) == crewed_tree() && e.provider.connected());
+    let watches = edge.fake.watches();
+    edge.fake.push(binnacle_testkit::fake_tables::Step::End);
+    edge.until("the streams to end", |e| !e.provider.connected());
+    edge.until("them to open again", |e| e.provider.connected() && e.fake.watches() >= watches);
+    assert_eq!(shown(&edge.sidebar), crewed_tree());
 }
 
 /// A table flotillad refuses leaves the fleet incomplete: the provider
@@ -142,10 +176,9 @@ fn the_provider_reads_the_listed_tables_over_the_daemons_socket() {
 #[cfg(unix)]
 #[test]
 fn a_table_the_daemon_refuses_leaves_the_provider_refused() {
-    let refuse = |fake: binnacle_testkit::fake_tables::FakeTables| {
-        fake.route("GET", "/tables/terminal_session/rows", |_| (403, br#"{"code":"forbidden"}"#.to_vec()))
-    };
-    serve("refused", refuse, |sidebar, provider| shown(sidebar) == crewed_tree() && provider.refused() && !provider.connected());
+    let mut edge =
+        Edge::serve("refused", |fake| fake.route("GET", "/tables/terminal_session/rows", |_| (403, br#"{"code":"forbidden"}"#.to_vec())));
+    edge.until("the rest, refused", |e| shown(&e.sidebar) == crewed_tree() && e.provider.refused() && !e.provider.connected());
 }
 
 #[test]
