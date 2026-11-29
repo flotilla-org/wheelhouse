@@ -199,7 +199,8 @@ impl Provider {
 impl Drop for Provider {
     fn drop(&mut self) {
         // Closing the channel ends the thread's loop; the watches still
-        // open are dropped with its runtime.
+        // open, and a listing still connecting, are dropped with its
+        // runtime, so the join waits for no request.
         self.requests.take();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();

@@ -458,12 +458,15 @@ after that one (`<socket>-<subscription ID>`, a socket beside it or a named pipe
 and Wheelhouse runs `flotilla pm connect --wheelhouse-socket <its endpoint>` for it
 (`--flotilla_bin`, else `FLOTILLA_BIN`, else `flotilla`), restarting it after 1s,
 doubling to 30s, when it exits. While a connector is down its rows stay, marked
-stale, until it publishes again.
+stale, until it publishes again. The `--andamento_socket` endpoint itself, which
+the git watcher and one-off scripts use, is the host's own `wheelhouse` provider
+(`local` is the core's, for the sections, groups and pins it keeps).
 
-Each subscription also reads the local flotillad's described tables, which hold
-the whole fleet, over one connection to its socket (`FLOTILLA_DAEMON_SOCKET`, else
-`run/flotilla.sock` in Flotilla's config directory), whichever daemon the
-subscription names. Every row of a table the listing marks as a subject table is
+A subscription to Flotilla's own daemon (`default`) also reads its described
+tables, which hold the whole fleet, over one connection to its socket
+(`FLOTILLA_DAEMON_SOCKET`, else `run/flotilla.sock` in Flotilla's config
+directory). A daemon reached over ssh serves no tables, so a subscription to one
+has its connector alone, which gives everything as before. Every row of a table the listing marks as a subject table is
 an entity: a project, convoy or agent session, named by its subject address,
 under the row its `parent` key names, labelled by its `caption` field, with its
 `badge` fields on its card. Its Facets, and those of the rows that are its Facets
@@ -474,9 +477,8 @@ that Slot stays unavailable. The connector gives only what the tables don't
 describe yet: standing roles, change requests and issues, project repositories,
 readiness and summaries (`crates/wheelhouse-tables/src/remainder.rs`). Its own
 convoys, vessels and sessions, and its projects' labels and opening actions, are
-the tables'. While the tables' connection is down the subscription is stale too. The `--andamento_socket` endpoint itself, which
-the git watcher and one-off scripts use, is the host's own `wheelhouse` provider
-(`local` is the core's, for the sections, groups and pins it keeps).
+the tables'. While the tables' connection is down the subscription is stale too.
+On Windows, where flotillad has no local socket, the connector gives everything.
 
 The command palette's **Add Flotilla Subscription** takes a daemon endpoint
 (`default` for Flotilla's own) and starts its connector; **Remove Subscription** takes

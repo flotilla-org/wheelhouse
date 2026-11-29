@@ -30,8 +30,8 @@
 // `flotilla pm connect --wheelhouse-socket <its endpoint>` for each and
 // restarts it when it exits (connector.rs). Beside it, the subscription's
 // Content Provider reads its entities from the local flotillad's described
-// tables (wheelhouse-tables' provider.rs), whose patches are applied as the
-// endpoint's are. While a connector or the tables' connection is down its
+// tables (wheelhouse-tables' provider.rs), when it names Flotilla's own
+// daemon, whose patches are applied as the endpoint's are. While a connector or the tables' connection is down its
 // provider is stale: its facts are kept and marked, rather than expiring,
 // until it publishes again. Removing a subscription stops its connector and
 // provider and retracts its facts; workspaces open on them are kept,
@@ -114,9 +114,10 @@ uishell_subscription_connect(UIShell_Subscription *s)
     s->error = push_str8f(s->arena, "Subscription %S's connector: %s", s->id, error);
     fprintf(stderr, "%.*s\n", str8_varg(s->error));
   }
-  // The local flotillad holds the whole fleet, whichever daemon the
-  // subscription names.
-  s->tables = wheelhouse_tables_provider_start(wm_send_wakeup_event);
+  // Only Flotilla's own daemon is read for its tables, which hold the whole
+  // fleet; a daemon reached over ssh serves none, so its subscription has
+  // only its connector.
+  if(!s->daemon.size) { s->tables = wheelhouse_tables_provider_start(wm_send_wakeup_event); }
   scratch_end(scratch);
 }
 

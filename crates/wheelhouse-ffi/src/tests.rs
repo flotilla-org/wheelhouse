@@ -1936,3 +1936,18 @@ fn a_binding_socket_stays_under_the_bindings_directory() {
         assert_eq!(path.parent(), Some(tender_types::paths::bindings_dir(runtime).as_path()), "{scope:?} {name:?}");
     }
 }
+
+/// A NULL provider gives nothing, isn't connected, and stops as a no-op.
+#[test]
+fn a_null_tables_provider_gives_nothing() {
+    use crate::tables_provider::*;
+    unsafe extern "C" fn apply(_: *mut std::ffi::c_void, _: *const u8, _: usize) -> u32 {
+        panic!("nothing to apply")
+    }
+    unsafe {
+        assert_eq!(wheelhouse_tables_provider_poll(ptr::null_mut(), Some(apply), ptr::null_mut()), 0);
+        assert_eq!(wheelhouse_tables_provider_snapshot(ptr::null(), Some(apply), ptr::null_mut()), 0);
+        assert_eq!(wheelhouse_tables_provider_connected(ptr::null()), 0);
+        wheelhouse_tables_provider_stop(ptr::null_mut());
+    }
+}

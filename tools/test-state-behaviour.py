@@ -77,11 +77,9 @@ command = compiler + [
 subprocess.run(command, check=True)
 
 # A stand-in for `flotilla pm connect`: it publishes project "fleet" with
-# standing role "fleet/governor", labelled with its daemon's host, to the
-# endpoint it is given, every half second (facts last two), until the
-# scenario asks it to stop by making stop-<host> in the run directory. The
-# subscription takes the project's label from flotillad's tables, not from
-# here.
+# vessel "fleet-v", labelled with its daemon's host, to the endpoint it is
+# given, every half second (facts last two), until the scenario asks it to
+# stop by making stop-<host> in the run directory.
 FAKE_CONNECTOR = r'''#!/usr/bin/env python3
 import http.client, json, os, socket, sys, time
 args = sys.argv[1:]
@@ -96,10 +94,10 @@ patches = [
     {'type': 'metadata-patch', 'target': {'kind': 'entity', 'value': {'kind': 'project', 'id': 'fleet'}},
      'source_id': 'fake-connector', 'unset': [],
      'set': facts(**{'flotilla.project': 'fleet', 'display.label': 'Fleet via ' + host})},
-    {'type': 'metadata-patch', 'target': {'kind': 'entity', 'value': {'kind': 'role', 'id': 'fleet/governor'}},
+    {'type': 'metadata-patch', 'target': {'kind': 'entity', 'value': {'kind': 'vessel', 'id': 'fleet-v'}},
      'source_id': 'fake-connector', 'unset': [],
-     'set': {**facts(**{'flotilla.project': 'fleet', 'flotilla.role': 'fleet/governor', 'display.label': 'Governor via ' + host,
-                        'status.state': 'waiting', 'action.primary.recipe': "printf 'Governor\\n'; exec /bin/sh"}),
+     'set': {**facts(**{'flotilla.project': 'fleet', 'flotilla.vessel': 'fleet-v', 'display.label': 'Fleet vessel via ' + host,
+                        'status.state': 'waiting', 'action.primary.recipe': "printf 'Fleet vessel\\n'; exec /bin/sh"}),
              'status.attention': {'value': {'type': 'bool', 'value': True}}}},
 ]
 while not os.path.exists(stop):

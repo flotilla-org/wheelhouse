@@ -6509,8 +6509,9 @@ uishell_sidebar_diagnostics(CFG_Node *window)
 // Called between frames only: intents from clicks have been applied.
 // Patches from a subscription (`subscription`) are stamped with that
 // subscription as their provider; the local endpoint's are the host's own.
-// A subscription's endpoint is `flotilla pm connect`'s, which it takes only
-// what flotillad's tables don't describe from (`connector`). A connector
+// A subscription's endpoint is `flotilla pm connect`'s (`connector`), which a
+// subscription reading flotillad's tables takes only what they don't
+// describe from. A connector
 // that went down is up again once it publishes.
 internal U32
 uishell_sidebar_apply_from(UIShell_Subscription *subscription, B32 connector, const U8 *data, size_t size)
@@ -6524,7 +6525,7 @@ uishell_sidebar_apply_from(UIShell_Subscription *subscription, B32 connector, co
     U64 now = wheelhouse_ingress_now_ms();
     String8 provider = subscription ? subscription->id : uishell_sidebar_host_provider;
     WheelhouseText json = {data, size};
-    B32 accepted = connector ? wheelhouse_apply_pm_connect_patch_json(state->core, now, uishell_sidebar_text(provider), json, &error)
+    B32 accepted = connector && subscription->tables ? wheelhouse_apply_pm_connect_patch_json(state->core, now, uishell_sidebar_text(provider), json, &error)
                              : wheelhouse_apply_patch_json(state->core, now, uishell_sidebar_text(provider), json, &error);
     if(!uishell_sidebar_result(state, accepted, error)) { rejected = 1; }
     if(accepted) { state->error[0] = 0; applied = 1; }

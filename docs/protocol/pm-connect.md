@@ -55,9 +55,9 @@ Each of the Dashboard's subscriptions has an endpoint of its own, named after
 this one with `-<subscription ID>` appended (`facts.sock-<ID>` beside it, or
 `\\.\pipe\<name>-<ID>`), served the same way. Wheelhouse gives it to that
 subscription's connector (`flotilla pm connect --wheelhouse-socket <endpoint>`,
-with `WHEELHOUSE_SOCKET` set to it). A patch arriving there is applied only as
-far as flotillad's described tables, which the subscription reads beside it,
-don't describe it (`crates/wheelhouse-tables/src/remainder.rs`): its convoys,
+with `WHEELHOUSE_SOCKET` set to it). For a subscription that reads Flotilla's
+own daemon's described tables beside it, a patch arriving there is applied only
+as far as the tables don't describe it (`crates/wheelhouse-tables/src/remainder.rs`): its convoys,
 vessels and sessions are left out, as are its projects' labels and opening
 actions. The core stamps every patch arriving there
 with the subscription ID as its provider, whatever the patch says; patches on
