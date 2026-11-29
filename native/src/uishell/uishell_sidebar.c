@@ -6501,12 +6501,14 @@ uishell_sidebar_diagnostics(CFG_Node *window)
 }
 
 // Called between frames only: intents from clicks have been applied.
-// A subscription's endpoint (`context`) stamps its patches with that
-// subscription as their provider; the local endpoint's are the host's own. A stale subscription is fresh again once it publishes.
+// Patches from a subscription (`subscription`) are stamped with that
+// subscription as their provider; the local endpoint's are the host's own.
+// A subscription's endpoint is `flotilla pm connect`'s, which it takes only
+// what flotillad's tables don't describe from (`connector`). A connector
+// that went down is up again once it publishes.
 internal U32
-uishell_sidebar_apply_live(void *context, const U8 *data, size_t size)
+uishell_sidebar_apply_from(UIShell_Subscription *subscription, B32 connector, const U8 *data, size_t size)
 {
-  UIShell_Subscription *subscription = (UIShell_Subscription *)context;
   B32 rejected = 0, unavailable = 0, applied = 0;
   for(RD_WindowState *ws = rd_state->first_window_state; ws != &rd_nil_window_state; ws = ws->order_next)
   {
@@ -6515,13 +6517,30 @@ uishell_sidebar_apply_live(void *context, const U8 *data, size_t size)
     char *error = 0;
     U64 now = wheelhouse_ingress_now_ms();
     String8 provider = subscription ? subscription->id : uishell_sidebar_host_provider;
-    B32 accepted = wheelhouse_apply_patch_json(state->core, now, uishell_sidebar_text(provider), (WheelhouseText){data, size}, &error);
+    WheelhouseText json = {data, size};
+    B32 accepted = connector ? wheelhouse_apply_pm_connect_patch_json(state->core, now, uishell_sidebar_text(provider), json, &error)
+                             : wheelhouse_apply_patch_json(state->core, now, uishell_sidebar_text(provider), json, &error);
     if(!uishell_sidebar_result(state, accepted, error)) { rejected = 1; }
     if(accepted) { state->error[0] = 0; applied = 1; }
   }
-  if(subscription && applied && subscription->stale) { uishell_subscription_set_stale(subscription, 0); }
+  if(subscription && connector && applied) { subscription->connector_down = 0; }
   rd_request_frame();
   return rejected ? 0 : (unavailable || !applied) ? 2 : 1;
+}
+
+// An endpoint's patch: a subscription's (`context`), or the local one's.
+internal U32
+uishell_sidebar_apply_live(void *context, const U8 *data, size_t size)
+{
+  UIShell_Subscription *subscription = (UIShell_Subscription *)context;
+  return uishell_sidebar_apply_from(subscription, subscription != 0, data, size);
+}
+
+// A subscription's (`context`) Content Provider's patch.
+internal U32
+uishell_sidebar_apply_provided(void *context, const U8 *data, size_t size)
+{
+  return uishell_sidebar_apply_from((UIShell_Subscription *)context, 0, data, size);
 }
 
 // A snapshot from a subscription's endpoint (`context`) replaces everything
@@ -6543,9 +6562,9 @@ uishell_sidebar_retract_live(void *context)
     if(!uishell_sidebar_result(state, wheelhouse_provider_retract(state->core, uishell_sidebar_text(subscription->id), &error), error))
     { failed = 1; }
   }
-  if(subscription->tables) { wheelhouse_tables_provider_snapshot(subscription->tables, uishell_sidebar_apply_live, subscription); }
-  // Publishing again: the subscription is live, even if its catalog is empty.
-  if(subscription->stale) { uishell_subscription_set_stale(subscription, 0); }
+  if(subscription->tables) { wheelhouse_tables_provider_snapshot(subscription->tables, uishell_sidebar_apply_provided, subscription); }
+  // Publishing again: the connector is up, even if its catalog is empty.
+  subscription->connector_down = 0;
   // A window that kept its old facts must not answer 204: the producer
   // resends the snapshot.
   return failed ? 2 : 1;

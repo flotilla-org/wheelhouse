@@ -4383,6 +4383,19 @@ uint32_t wheelhouse_tables_provider_connected(const WheelhouseTablesProvider *pr
 // `provider` is NULL or a live handle, never used again.
 void wheelhouse_tables_provider_stop(WheelhouseTablesProvider *provider);
 
+// Apply one MetadataPatch, as JSON, that `flotilla pm connect` sent
+// subscription `provider`, as far as flotillad's tables don't describe
+// it (wheelhouse-tables' remainder.rs); a patch they describe entirely
+// is accepted and changes nothing. Otherwise as wheelhouse_apply_patch_json.
+//
+// # Safety
+// As wheelhouse_apply_patch_json.
+uint32_t wheelhouse_apply_pm_connect_patch_json(WheelhouseCore *h,
+                                                uint64_t now_ms,
+                                                WheelhouseText provider,
+                                                WheelhouseText json,
+                                                char **error_out);
+
 // Without system_fonts, only registered fonts are used. Free it with
 // wh_text_free.
 WhText *wh_text_create(uint32_t system_fonts);

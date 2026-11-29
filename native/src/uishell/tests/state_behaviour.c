@@ -2751,7 +2751,8 @@ entry_point(CmdLine *cmdline)
 
   //- Subscriptions. A Dashboard without any has only local facts. Adding
   // one saves it in the Dashboard and starts its connector on its own
-  // endpoint; two publishing the same project and vessel make two of each.
+  // endpoint; two publishing the same project and standing role make two
+  // of each. A project's label is the tables', not the connector's.
   {
     StateCheck(uishell_subscriptions.first == 0);
     String8 local = cmd_line_string(cmdline, str8_lit("andamento_socket"));
@@ -2774,23 +2775,23 @@ entry_point(CmdLine *cmdline)
     String8 saved = data_from_file_path(scratch.arena, push_str8f(scratch.arena, "%S/subscriptions.wheelhouse", dashboard->dir));
     StateCheck(str8_find_needle(saved, 0, push_str8f(scratch.arena, "subscription:\n{\n  id: \"%S\"\n  kind: \"flotilla\"\n  daemon: \"ssh://alpha\"\n}", alpha_id), 0) < saved.size);
     StateCheck(str8_find_needle(saved, 0, beta_id, 0) < saved.size);
-    String8 project = str8_lit("project"), fleet = str8_lit("fleet"), vessel = str8_lit("vessel"), fleet_v = str8_lit("fleet-v");
+    String8 project = str8_lit("project"), fleet = str8_lit("fleet"), role = str8_lit("role"), governor = str8_lit("fleet/governor");
     StateWaitFor(ws, state_count_from(ws->sidebar, project, fleet, alpha_id, 0) == 1 && state_count_from(ws->sidebar, project, fleet, beta_id, 0) == 1 &&
-                     state_count_from(ws->sidebar, vessel, fleet_v, alpha_id, 0) >= 1 && state_count_from(ws->sidebar, vessel, fleet_v, beta_id, 0) >= 1);
+                     state_count_from(ws->sidebar, role, governor, alpha_id, 0) >= 1 && state_count_from(ws->sidebar, role, governor, beta_id, 0) >= 1);
     StateCheck(file_path_exists(push_str8f(scratch.arena, "%S/flotilla-%S.log", dir, alpha_id)));
-    // Opening alpha's vessel opens a workspace on it, not on beta's.
+    // Opening alpha's role opens a workspace on it, not on beta's.
     UIShell_SidebarIntent activate = {0};
     for(U64 i = 0; i < uishell_sidebar_node_count(ws->sidebar); i++)
     {
       UIShell_SidebarNode node = {0};
       uishell_sidebar_node(ws->sidebar, i, &node);
-      if(str8_match(uishell_sidebar_string(node.entity.id), fleet_v, 0) && str8_match(uishell_sidebar_string(node.entity.provider), alpha_id, 0) &&
+      if(str8_match(uishell_sidebar_string(node.entity.id), governor, 0) && str8_match(uishell_sidebar_string(node.entity.provider), alpha_id, 0) &&
          node.openable) { activate = uishell_sidebar_activate_intent(node); break; }
     }
     state_click(ws, activate);
     CFG_Node *opened = cfg_node_from_id(ws->root_controlled_split_selected_workspace_id);
     StateCheck(str8_match(uishell_workspace_cfg_subject_provider(opened), alpha_id, 0));
-    StateWaitFor(ws, state_count_from(ws->sidebar, vessel, fleet_v, beta_id, 0) >= 1);
+    StateWaitFor(ws, state_count_from(ws->sidebar, role, governor, beta_id, 0) >= 1);
     state_write(dir, "subscriptions_two.txt");
 
     //- A connector going down makes its provider stale: its rows stay,
@@ -2837,7 +2838,7 @@ entry_point(CmdLine *cmdline)
       WheelhouseCardInfo detail = {0};
       StateCheck(index != WHEELHOUSE_NONE && uishell_sidebar_card_info(ws->sidebar, index, &detail));
       StateCheck(uishell_sidebar_card_entity_match(detail.entity, fleet_beta) && detail.field_count > 0 &&
-                 str8_match(uishell_sidebar_string(detail.label), str8_lit("Fleet via beta"), 0));
+                 str8_match(uishell_sidebar_string(detail.label), fleet, 0));
       StateCheck(uishell_sidebar_card_find(ws->sidebar, uishell_sidebar_entity(uishell_sidebar_host_provider, project, fleet), 0) == WHEELHOUSE_NONE);
       // Pin on its hover card.
       UIShell_LocalPin *pinned = uishell_sidebar_card_pin(ws, card, 0);
@@ -2851,12 +2852,12 @@ entry_point(CmdLine *cmdline)
     }
 
     //- Removing a subscription stops its connector and retracts its facts;
-    // the workspace open on its vessel stays, retained.
+    // the workspace open on its role stays, retained.
     uishell_cmd("remove_subscription", .window = window->id, .string = alpha_id);
     state_pump();
-    StateWaitFor(ws, state_count_from(ws->sidebar, vessel, fleet_v, beta_id, 0) >= 1);
+    StateWaitFor(ws, state_count_from(ws->sidebar, role, governor, beta_id, 0) >= 1);
     StateCheck(uishell_subscriptions.count == 1 && uishell_subscription_from_text(alpha_id) == 0);
-    StateCheck(state_count_from(ws->sidebar, vessel, fleet_v, alpha_id, 0) >= 1);
+    StateCheck(state_count_from(ws->sidebar, role, governor, alpha_id, 0) >= 1);
     StateCheck(cfg_node_from_id(ws->root_controlled_split_selected_workspace_id) == opened);
     saved = data_from_file_path(scratch.arena, push_str8f(scratch.arena, "%S/subscriptions.wheelhouse", dashboard->dir));
     StateCheck(str8_find_needle(saved, 0, alpha_id, 0) == saved.size && str8_find_needle(saved, 0, beta_id, 0) < saved.size);
@@ -2866,7 +2867,7 @@ entry_point(CmdLine *cmdline)
     ws = state_restart(ws, &theme, push_str8_copy(scratch.arena, dashboard->dir));
     StateCheck(uishell_subscriptions.count == 1 && str8_match(uishell_subscriptions.first->id, beta_id, 0));
     StateWaitFor(ws, state_count_from(ws->sidebar, project, fleet, beta_id, 0) == 1 &&
-                     state_count_from(ws->sidebar, vessel, fleet_v, beta_id, 0) >= 1);
+                     state_count_from(ws->sidebar, role, governor, beta_id, 0) >= 1);
     state_write(dir, "subscriptions_restarted.txt");
     // The pin of beta's project survives the restart with its provider, and
     // its card, opened from the saved pin, finds its details.
@@ -2877,7 +2878,7 @@ entry_point(CmdLine *cmdline)
       UIShell_SidebarNode found = {0};
       StateCheck(pinned && uishell_sidebar_card_entity_match(pinned->subject, fleet_beta) &&
                  uishell_sidebar_card_find(ws->sidebar, pinned->subject, &found) != WHEELHOUSE_NONE &&
-                 str8_match(uishell_sidebar_string(found.label), str8_lit("Fleet via beta"), 0));
+                 str8_match(uishell_sidebar_string(found.label), fleet, 0));
       if(pinned) { uishell_sidebar_card_close(pinned); }
       state_frame(ws);
     }

@@ -68,7 +68,7 @@ uishell_subscriptions_prepare_core(WheelhouseCore *core)
   {
     if(s->stale) { wheelhouse_provider_set_stale(core, uishell_sidebar_text(s->id), 1, 0); }
     if(others) { wheelhouse_connector_restart(s->connector); }
-    if(s->tables) { wheelhouse_tables_provider_snapshot(s->tables, uishell_sidebar_apply_live, s); }
+    if(s->tables) { wheelhouse_tables_provider_snapshot(s->tables, uishell_sidebar_apply_provided, s); }
   }
 }
 
@@ -131,7 +131,9 @@ uishell_subscription_disconnect(UIShell_Subscription *s)
   s->ingress = 0;
   s->running = 0;
   s->starts = 0;
+  s->connector_down = 0;
   s->tables_connected = 0;
+  s->tables_were_connected = 0;
 }
 
 internal UIShell_Subscription *
@@ -303,18 +305,19 @@ uishell_subscriptions_poll(void)
       U64 starts = 0;
       B32 running = wheelhouse_connector_running(s->connector, &starts);
       // Down now, or down and back since the last poll.
-      if(!s->stale && ((s->running && !running) || (s->starts && starts != s->starts))) { uishell_subscription_set_stale(s, 1); }
+      if((s->running && !running) || (s->starts && starts != s->starts)) { s->connector_down = 1; }
       s->running = running;
       s->starts = starts;
     }
     if(s->tables)
     {
-      wheelhouse_tables_provider_poll(s->tables, uishell_sidebar_apply_live, s);
-      B32 connected = wheelhouse_tables_provider_connected(s->tables);
-      if(!s->stale && s->tables_connected && !connected) { uishell_subscription_set_stale(s, 1); }
-      s->tables_connected = connected;
+      wheelhouse_tables_provider_poll(s->tables, uishell_sidebar_apply_provided, s);
+      s->tables_connected = wheelhouse_tables_provider_connected(s->tables);
+      s->tables_were_connected |= s->tables_connected;
     }
     if(s->ingress) { wheelhouse_ingress_poll_observed(s->ingress, uishell_sidebar_apply_live, uishell_sidebar_retract_live, uishell_sidebar_observed_workdirs, s); }
+    B32 stale = s->connector_down || (s->tables_were_connected && !s->tables_connected);
+    if(stale != s->stale) { uishell_subscription_set_stale(s, stale); }
     // A connector's endpoint is no Automation Endpoint.
     if(s->ingress) { wheelhouse_ingress_automation(s->ingress, &(WheelhouseIngressAutomationHost){.mode = WHEELHOUSE_AUTOMATION_OFF}); }
   }

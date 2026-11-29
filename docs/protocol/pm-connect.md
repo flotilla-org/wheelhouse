@@ -55,7 +55,11 @@ Each of the Dashboard's subscriptions has an endpoint of its own, named after
 this one with `-<subscription ID>` appended (`facts.sock-<ID>` beside it, or
 `\\.\pipe\<name>-<ID>`), served the same way. Wheelhouse gives it to that
 subscription's connector (`flotilla pm connect --wheelhouse-socket <endpoint>`,
-with `WHEELHOUSE_SOCKET` set to it). The core stamps every patch arriving there
+with `WHEELHOUSE_SOCKET` set to it). A patch arriving there is applied only as
+far as flotillad's described tables, which the subscription reads beside it,
+don't describe it (`crates/wheelhouse-tables/src/remainder.rs`): its convoys,
+vessels and sessions are left out, as are its projects' labels and opening
+actions. The core stamps every patch arriving there
 with the subscription ID as its provider, whatever the patch says; patches on
 the `--andamento_socket` endpoint itself belong to the `local` provider, as do
 one-off scripts and the git watcher that use it. While the connector is down,
@@ -64,7 +68,8 @@ fresh again once a patch or snapshot arrives. Removing the subscription
 retracts them.
 
 A subscription endpoint also takes `POST /v1/metadata/snapshot`: a JSON array
-of metadata-patch messages that replaces everything the subscription published.
+of metadata-patch messages that replaces everything the subscription published
+there; what its tables gave is given again in the same drain.
 The retraction and the patches are applied together, between two frames, so no
 frame shows the provider empty or partly filled; an empty array retracts
 everything. A connector that publishes this way (`flotilla pm connect` with

@@ -114,3 +114,29 @@ pub unsafe extern "C" fn wheelhouse_tables_provider_stop(provider: *mut Wheelhou
         drop(unsafe { Box::from_raw(provider) });
     }
 }
+
+/// Apply one MetadataPatch, as JSON, that `flotilla pm connect` sent
+/// subscription `provider`, as far as flotillad's tables don't describe
+/// it (wheelhouse-tables' remainder.rs); a patch they describe entirely
+/// is accepted and changes nothing. Otherwise as wheelhouse_apply_patch_json.
+///
+/// # Safety
+/// As wheelhouse_apply_patch_json.
+#[cfg(feature = "json")]
+#[no_mangle]
+pub unsafe extern "C" fn wheelhouse_apply_pm_connect_patch_json(
+    h: *mut WheelhouseCore,
+    now_ms: u64,
+    provider: Text,
+    json: Text,
+    error_out: *mut *mut c_char,
+) -> u32 {
+    // SAFETY: the caller's contract.
+    unsafe {
+        run(h, error_out, |h| {
+            let patch: MetadataPatch = serde_json::from_str(&json.read()?).map_err(|e| e.to_string())?;
+            h.sidebar.apply(now_ms, &provider.read()?, wheelhouse_tables::pm_connect_remainder(patch))
+        })
+    }
+    .is_some() as u32
+}

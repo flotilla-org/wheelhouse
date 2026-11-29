@@ -206,7 +206,7 @@ for measurements, reproduction commands and limits.
 
 The core's tree is the workspace sidebar. Without a producer, it lists local
 workspaces under Workspaces, which opens with a New workspace row; live catalog
-entries appear when connected to `pm connect`. Hovering a row shows detach or
+entries appear when the Dashboard subscribes to Flotilla. Hovering a row shows detach or
 close in the margin beside it; hold it for the row's menu. Workspace previews
 are available on hover, with the full overview and Reveal in the toolbar.
 **Window → Workspace Settings** edits the current workspace's properties,
@@ -283,9 +283,9 @@ scripts/run-daily-driver.sh
 This builds Wheelhouse and the native git watcher, launches its live
 sidebar, discovers git worktrees from configured roots and terminal directories, and
 subscribes its Dashboard to the local Flotilla daemon (see "Dashboard subscriptions"
-below), whose `flotilla pm connect` Wheelhouse runs. It uses Wheelhouse's native
-`data/sidebar/daily-driver.kdl` template. Projects contain checkouts, convoys/vessels,
-and issues; sessions and Git have their own sections. Attention is a second placement of
+below), whose tables Wheelhouse reads and whose `flotilla pm connect` it runs. It
+uses Wheelhouse's native `data/sidebar/daily-driver.kdl` template. Projects contain
+standing roles, checkouts, convoys with their agent sessions, and issues; sessions and Git have their own sections. Attention is a second placement of
 the same entities. The project tree is the only sidebar, including when an older saved
 `sidebar_mode` value exists.
 
@@ -458,7 +458,23 @@ after that one (`<socket>-<subscription ID>`, a socket beside it or a named pipe
 and Wheelhouse runs `flotilla pm connect --wheelhouse-socket <its endpoint>` for it
 (`--flotilla_bin`, else `FLOTILLA_BIN`, else `flotilla`), restarting it after 1s,
 doubling to 30s, when it exits. While a connector is down its rows stay, marked
-stale, until it publishes again. The `--andamento_socket` endpoint itself, which
+stale, until it publishes again.
+
+Each subscription also reads the local flotillad's described tables, which hold
+the whole fleet, over one connection to its socket (`FLOTILLA_DAEMON_SOCKET`, else
+`run/flotilla.sock` in Flotilla's config directory), whichever daemon the
+subscription names. Every row of a table the listing marks as a subject table is
+an entity: a project, convoy or agent session, named by its subject address,
+under the row its `parent` key names, labelled by its `caption` field, with its
+`badge` fields on its card. Its Facets, and those of the rows that are its Facets
+(an agent's terminal), are its opens: its first command (`flotilla attach`) is
+its primary, and each other is a Slot of its workspace. A terminal's Facet names
+its host and pool rather than the Tender publication a Cleat opens through, so
+that Slot stays unavailable. The connector gives only what the tables don't
+describe yet: standing roles, change requests and issues, project repositories,
+readiness and summaries (`crates/wheelhouse-tables/src/remainder.rs`). Its own
+convoys, vessels and sessions, and its projects' labels and opening actions, are
+the tables'. While the tables' connection is down the subscription is stale too. The `--andamento_socket` endpoint itself, which
 the git watcher and one-off scripts use, is the host's own `wheelhouse` provider
 (`local` is the core's, for the sections, groups and pins it keeps).
 

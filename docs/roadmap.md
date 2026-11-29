@@ -16,7 +16,9 @@ owns the Dashboard's and each Workspace's logical state; the
 it beside the native app. The workspace sidebar can run with local workspaces or
 receive facts through HTTP over a Unix socket (a named pipe on Windows) from the
 native git watcher and from `flotilla pm connect`, one connector per Dashboard
-subscription. Flotilla is the first live fleet producer, not a dependency of the
+subscription. A subscription's projects, convoys and agent sessions come from the
+local flotillad's described tables instead; its connector gives what they don't
+describe yet. Flotilla is the first live fleet producer, not a dependency of the
 core. Wheelhouse owns workspace activation and layout.
 
 A subject's workspace (a vessel, convoy or project) holds its Views in Slots, drawn
