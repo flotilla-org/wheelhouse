@@ -5,25 +5,48 @@
 
 mod support;
 
+use std::collections::BTreeSet;
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use binnacle_described::{Schema, Wire};
+use binnacle_described_http::Endpoint;
+use binnacle_testkit::fake_tables::{FakeTable, FakeTables, Running, Step};
 use serde_json::{json, Value as Json};
 use support::*;
-use wheelhouse_core::Sidebar;
+use wheelhouse_core::{DisplayVariableValue, MetadataPatch, MetadataTarget, Sidebar};
+use wheelhouse_tables::Provider;
+
+const CR: &str = "forge:github/repo:org%2Frepo/cr:5";
+const ISSUE: &str = "forge:github/repo:org%2Frepo/issue:7";
+
+fn crewed_tree() -> Vec<(usize, String, String)> {
+    tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder"), (2, "session", "coder")])
+}
+
+/// The entities `patches` touch, by kind and address.
+fn touched(patches: &[MetadataPatch]) -> BTreeSet<(String, String)> {
+    (patches.iter())
+        .filter_map(|patch| match &patch.target {
+            MetadataTarget::Entity(entity) => Some((entity.kind.clone(), entity.id.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn named(kind: &str, address: &str) -> (String, String) {
+    (kind.to_owned(), address.to_owned())
+}
 
 #[test]
 fn the_tree_is_projects_their_convoys_and_their_sessions_by_parent() {
-    let mut fleet = Fleet::new();
-    fleet.rows("projects", vec![project("wheelhouse", "Wheelhouse")]);
-    fleet.rows("convoys", vec![convoy("c1", "wheelhouse", "coder", "Active")]);
-    fleet.rows("agent_session", vec![session("s1", "c1", "coder", "Live")]);
-    assert_eq!(fleet.tree(), tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder"), (2, "session", "coder")]));
+    assert_eq!(crewed().tree(), crewed_tree());
 }
 
 #[test]
 fn a_card_is_captioned_and_badged_from_its_row() {
-    let mut fleet = Fleet::new();
-    fleet.rows("projects", vec![project("wheelhouse", "Wheelhouse")]);
-    fleet.rows("convoys", vec![convoy("c1", "wheelhouse", "coder", "Active")]);
-    fleet.rows("agent_session", vec![session("s1", "c1", "coder", "Live")]);
+    let fleet = crewed();
     let card = fleet.sidebar.detail_card(&fleet.entity("session", &session_address("s1", "c1", "coder"))).expect("its card");
     assert_eq!(card.label, "coder");
     let badges = card.fields.iter().find(|f| f.name == "badges").expect("its badges");
@@ -37,7 +60,7 @@ fn a_row_joins_its_parent_when_the_parent_comes() {
     fleet.rows("agent_session", vec![session("s1", "c1", "coder", "Live")]);
     assert_eq!(fleet.tree(), tree(&[(0, "project", "Wheelhouse")]));
     fleet.rows("convoys", vec![convoy("c1", "wheelhouse", "coder", "Active")]);
-    assert_eq!(fleet.tree(), tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder"), (2, "session", "coder")]));
+    assert_eq!(fleet.tree(), crewed_tree());
 }
 
 #[test]
@@ -56,10 +79,10 @@ fn finished_convoys_and_ended_sessions_show_only_with_show_finished() {
     fleet.rows("projects", vec![project("wheelhouse", "Wheelhouse")]);
     fleet.rows("convoys", vec![convoy("c1", "wheelhouse", "coder", "Active"), convoy("c2", "wheelhouse", "landed", "Landed")]);
     fleet.rows("agent_session", vec![session("s1", "c1", "coder", "Live"), session("s2", "c1", "ended", "Ended")]);
-    assert_eq!(fleet.tree(), tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder"), (2, "session", "coder")]));
-    fleet.upsert("agent_session", &["feta", "s1"], session("s1", "c1", "coder", "Ended"));
+    assert_eq!(fleet.tree(), crewed_tree());
+    fleet.upsert("agent_session", json!(["feta", "s1"]), session("s1", "c1", "coder", "Ended"));
     assert_eq!(fleet.tree(), tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder")]));
-    fleet.sidebar.set_display_variable("show-finished", Some(wheelhouse_core::DisplayVariableValue::Bool(true))).unwrap();
+    fleet.sidebar.set_display_variable("show-finished", Some(DisplayVariableValue::Bool(true))).unwrap();
     assert_eq!(
         fleet.tree(),
         tree(&[
@@ -72,27 +95,120 @@ fn finished_convoys_and_ended_sessions_show_only_with_show_finished() {
     );
 }
 
+/// A convoy's chip is coloured by the state its row has.
+#[test]
+fn a_subjects_chip_presents_its_rows_state() {
+    let fleet = crewed();
+    let status = |kind: &str, label: &str| {
+        let node = find(&fleet.sidebar, kind, label).unwrap_or_else(|| panic!("{kind} {label}"));
+        node.content.presented.status.clone()
+    };
+    assert_eq!(status("convoy", "coder").as_deref(), Some("Active"));
+    assert_eq!(status("session", "coder").as_deref(), Some("Live"));
+}
+
+/// A table whose description names no kind holds subjects of several:
+/// each row's is its address's, and the change requests and issues a
+/// convoy links hang under it by their parent.
+#[test]
+fn a_table_of_several_kinds_gives_each_row_its_addresses_kind() {
+    let mut fleet = crewed();
+    fleet.rows("convoy_subjects", vec![link("c1", 0, CR, "operator"), link("c1", 1, ISSUE, "branch")]);
+    let convoy = fleet.entity("convoy", "project:wheelhouse/convoy:c1");
+    let linked: Vec<(String, String)> = (fleet.sidebar.strip(&convoy).into_iter())
+        .filter(|entry| entry.entity.kind != "project" && entry.entity.kind != "session")
+        .map(|entry| (entry.entity.kind.clone(), entry.entity.id.clone()))
+        .collect();
+    assert_eq!(linked, [named("cr", CR), named("issue", ISSUE)]);
+    let card = fleet.sidebar.detail_card(&fleet.entity("cr", CR)).expect("its card");
+    assert_eq!(card.label, CR, "captioned by its address");
+}
+
+/// One issue two convoys link is two rows with one subject: one entity,
+/// under both.
+#[test]
+fn rows_with_the_same_subject_are_one_entity_under_all_their_parents() {
+    let mut fleet = crewed();
+    fleet.rows("convoys", vec![convoy("c2", "wheelhouse", "reviewer", "Active")]);
+    fleet.rows("convoy_subjects", vec![link("c1", 0, ISSUE, "branch"), link("c2", 0, ISSUE, "operator")]);
+    let under = |fleet: &Fleet, convoy: &str| -> Vec<(String, String)> {
+        let strip = fleet.sidebar.strip(&fleet.entity("convoy", &format!("project:wheelhouse/convoy:{convoy}")));
+        strip.into_iter().filter(|e| e.entity.kind == "issue").map(|e| (e.entity.kind.clone(), e.entity.id.clone())).collect()
+    };
+    assert_eq!(under(&fleet, "c1"), [named("issue", ISSUE)]);
+    assert_eq!(under(&fleet, "c2"), [named("issue", ISSUE)]);
+    let badges = fleet.sidebar.detail_card(&fleet.entity("issue", ISSUE)).unwrap().fields.into_iter().find(|f| f.name == "badges");
+    let badges: BTreeSet<String> = badges.and_then(|b| b.text).unwrap_or_default().split(", ").map(str::to_owned).collect();
+    assert_eq!(badges, BTreeSet::from(["branch".to_owned(), "operator".to_owned()]), "both rows' badges");
+
+    fleet.send("convoy_subjects", json!({"type": "delete", "key": ["feta", "c1", 0]}));
+    assert!(under(&fleet, "c1").is_empty(), "its other row keeps it under c2 alone");
+    assert_eq!(under(&fleet, "c2"), [named("issue", ISSUE)]);
+}
+
+/// A change to one row gives patches for the entities it touches alone:
+/// a session's, or a convoy's and those of the rows it is the parent of.
+#[test]
+fn a_change_gives_patches_only_for_the_entities_it_touches() {
+    let mut fleet = Fleet::new();
+    fleet.rows("projects", vec![project("wheelhouse", "Wheelhouse")]);
+    fleet.rows("agent_session", vec![session("s1", "c1", "coder", "Live"), session("s2", "c2", "reviewer", "Live")]);
+    let entity = |name: &str, convoy: &str, role: &str| named("session", &session_address(name, convoy, role));
+    let came = fleet.rows("convoys", vec![convoy("c1", "wheelhouse", "coder", "Active")]);
+    assert_eq!(touched(&came), BTreeSet::from([named("convoy", "project:wheelhouse/convoy:c1"), entity("s1", "c1", "coder")]));
+    let changed = fleet.upsert("agent_session", json!(["feta", "s2"]), session("s2", "c2", "reviewer", "Ended"));
+    assert_eq!(touched(&changed), BTreeSet::from([entity("s2", "c2", "reviewer")]));
+}
+
+/// A listing that no longer marks a table takes that table's entities
+/// away, and leaves the rest.
+#[test]
+fn a_table_no_longer_listed_takes_its_entities_away() {
+    let mut fleet = crewed();
+    let mut listing = listing();
+    listing.kinds.retain(|kind| kind.kind != "AgentSession");
+    fleet.subjects.relist(&listing);
+    fleet.sidebar.apply(fleet.now + 10, PROVIDER, fleet.subjects.changes()).unwrap();
+    assert_eq!(fleet.tree(), tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder")]));
+}
+
+#[test]
+fn a_subjects_workspace_relates_its_parent_and_its_children() {
+    let fleet = crewed();
+    let related = |kind: &str, id: &str| -> Vec<(String, String)> {
+        let strip = fleet.sidebar.strip(&fleet.entity(kind, id));
+        strip.into_iter().map(|entry| (entry.entity.kind.clone(), entry.entity.id.clone())).collect()
+    };
+    let (project, convoy, session) =
+        ("project:wheelhouse".to_owned(), "project:wheelhouse/convoy:c1".to_owned(), session_address("s1", "c1", "coder"));
+    assert_eq!(related("project", &project), [named("convoy", &convoy)]);
+    assert_eq!(related("convoy", &convoy), [named("project", &project), named("session", &session)]);
+    assert_eq!(related("session", &session), [named("convoy", &convoy)]);
+}
+
+#[test]
+fn a_core_without_the_facts_gets_them_all_from_the_snapshot() {
+    let fleet = crewed();
+    let mut other = Sidebar::new(TEMPLATE).unwrap();
+    other.apply(fleet.now, PROVIDER, fleet.subjects.snapshot()).unwrap();
+    assert_eq!(shown(&other), fleet.tree());
+}
+
 /// flotillad at the edge, on a Unix socket: binnacle's fake tables with
 /// a project, its convoy and their session, the provider reading them, and
 /// the core it feeds.
 #[cfg(unix)]
 struct Edge {
-    fake: binnacle_testkit::fake_tables::Running,
-    provider: wheelhouse_tables::Provider,
+    fake: Running,
+    provider: Provider,
     sidebar: Sidebar,
-    woken: std::sync::mpsc::Receiver<()>,
+    woken: Receiver<()>,
     dir: std::path::PathBuf,
 }
 
 #[cfg(unix)]
 impl Edge {
-    fn serve(
-        name: &str,
-        fake: impl FnOnce(binnacle_testkit::fake_tables::FakeTables) -> binnacle_testkit::fake_tables::FakeTables,
-    ) -> Edge {
-        use binnacle_described::{Schema, Wire};
-        use binnacle_testkit::fake_tables::{FakeTable, FakeTables};
-
+    fn serve(name: &str, fake: impl FnOnce(FakeTables) -> FakeTables) -> Edge {
         let row = |json: Json| json.as_object().unwrap().iter().map(|(k, v)| (k.clone(), Wire::from_json(v))).collect();
         let table = |name: &str, rows: Vec<Json>| {
             FakeTable::new(name, Schema::from_json(&description(name)).unwrap()).with_rows(rows.into_iter().map(row).collect())
@@ -107,10 +223,10 @@ impl Edge {
             .table(table("terminal_session", vec![]))
             .unix(&socket);
         let fake = fake(tables).start().expect("the fake starts");
-        let (wake, woken) = std::sync::mpsc::channel();
-        let wake = std::sync::Mutex::new(wake);
-        let provider = wheelhouse_tables::Provider::start(
-            binnacle_described_http::Endpoint::Unix(socket),
+        let (wake, woken) = channel();
+        let wake = Mutex::new(wake);
+        let provider = Provider::start(
+            Endpoint::Unix(socket),
             Box::new(move || {
                 let _ = wake.lock().unwrap().send(());
             }),
@@ -122,15 +238,19 @@ impl Edge {
     /// Polls the provider into the core, as the host does when woken,
     /// until `done` holds.
     fn until(&mut self, what: &str, done: impl Fn(&Edge) -> bool) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             self.sidebar.apply(1, PROVIDER, self.provider.poll()).unwrap();
             if done(self) {
                 return;
             }
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let left = deadline.saturating_duration_since(Instant::now());
             self.woken.recv_timeout(left).unwrap_or_else(|_| panic!("no wake in time for {what}; shown {:?}", shown(&self.sidebar)));
         }
+    }
+
+    fn listings(&self) -> usize {
+        self.fake.requests().iter().filter(|r| r.path() == "/tables").count()
     }
 }
 
@@ -141,11 +261,6 @@ impl Drop for Edge {
     }
 }
 
-#[cfg(unix)]
-fn crewed_tree() -> Vec<(usize, String, String)> {
-    tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder"), (2, "session", "coder")])
-}
-
 /// The provider at the edge: it finds the subject and facet tables in
 /// flotillad's listing, watches them over its socket, and wakes its host
 /// with their entities.
@@ -154,54 +269,47 @@ fn crewed_tree() -> Vec<(usize, String, String)> {
 fn the_provider_reads_the_listed_tables_over_the_daemons_socket() {
     let mut edge = Edge::serve("reads", |fake| fake);
     edge.until("the fleet", |e| shown(&e.sidebar) == crewed_tree() && e.provider.connected());
-    assert!(edge.fake.requests().iter().any(|r| r.path() == "/tables"), "it asked for the listing");
+    assert_eq!(edge.listings(), 1);
 }
 
 /// Streams that end are opened again: the provider isn't connected until
-/// they are, and the fleet stays as it was.
+/// they are, and reads the listing again once they come back. The fleet
+/// stays as it was.
 #[cfg(unix)]
 #[test]
-fn the_provider_reconnects_when_the_daemons_streams_end() {
+fn the_provider_reconnects_and_reads_the_listing_again_when_the_daemons_streams_end() {
     let mut edge = Edge::serve("reconnects", |fake| fake);
     edge.until("the fleet", |e| shown(&e.sidebar) == crewed_tree() && e.provider.connected());
     let watches = edge.fake.watches();
-    edge.fake.push(binnacle_testkit::fake_tables::Step::End);
+    edge.fake.push(Step::End);
     edge.until("the streams to end", |e| !e.provider.connected());
-    edge.until("them to open again", |e| e.provider.connected() && e.fake.watches() >= watches);
+    edge.until("them to open again, and the listing", |e| e.provider.connected() && e.fake.watches() >= watches && e.listings() >= 2);
     assert_eq!(shown(&edge.sidebar), crewed_tree());
 }
 
 /// A table flotillad refuses leaves the fleet incomplete: the provider
-/// gives the rest, and says it was refused.
+/// gives the rest, and isn't connected.
 #[cfg(unix)]
 #[test]
-fn a_table_the_daemon_refuses_leaves_the_provider_refused() {
+fn a_table_the_daemon_refuses_leaves_the_provider_unconnected() {
     let mut edge =
         Edge::serve("refused", |fake| fake.route("GET", "/tables/terminal_session/rows", |_| (403, br#"{"code":"forbidden"}"#.to_vec())));
-    edge.until("the rest, refused", |e| shown(&e.sidebar) == crewed_tree() && e.provider.refused() && !e.provider.connected());
+    edge.until("the rest", |e| shown(&e.sidebar) == crewed_tree());
+    edge.until("the refusal", |e| e.fake.requests().iter().any(|r| r.path() == "/tables/terminal_session/rows"));
+    assert!(!edge.provider.connected());
 }
 
+/// A daemon that doesn't serve its listing leaves the provider
+/// unconnected, with nothing.
+#[cfg(unix)]
 #[test]
-fn a_subjects_workspace_relates_its_parent_and_its_children() {
-    let mut fleet = Fleet::new();
-    fleet.rows("projects", vec![project("wheelhouse", "Wheelhouse")]);
-    fleet.rows("convoys", vec![convoy("c1", "wheelhouse", "coder", "Active")]);
-    fleet.rows("agent_session", vec![session("s1", "c1", "coder", "Live")]);
-    let related = |fleet: &Fleet, kind: &str, id: &str| -> Vec<(String, String)> {
-        let strip = fleet.sidebar.strip(&fleet.entity(kind, id));
-        strip.into_iter().map(|entry| (entry.entity.kind.clone(), entry.entity.id.clone())).collect()
-    };
-    let (project, convoy, session) =
-        ("project:wheelhouse".to_owned(), "project:wheelhouse/convoy:c1".to_owned(), session_address("s1", "c1", "coder"));
-    assert_eq!(related(&fleet, "project", &project), [("convoy".to_owned(), convoy.clone())]);
-    assert_eq!(related(&fleet, "convoy", &convoy), [("project".to_owned(), project), ("session".to_owned(), session.clone())]);
-    assert_eq!(related(&fleet, "session", &session), [("convoy".to_owned(), convoy)]);
-}
-
-#[test]
-fn a_core_without_the_facts_gets_them_all_from_the_snapshot() {
-    let fleet = crewed();
-    let mut other = Sidebar::new(TEMPLATE).unwrap();
-    other.apply(fleet.now, PROVIDER, fleet.subjects.snapshot()).unwrap();
-    assert_eq!(shown(&other), fleet.tree());
+fn a_listing_not_served_leaves_the_provider_unconnected() {
+    let mut edge = Edge::serve("unlisted", |fake| fake.route("GET", "/tables", |_| (503, br#"{"code":"unavailable"}"#.to_vec())));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while edge.listings() == 0 && Instant::now() < deadline {
+        edge.fake.settle(Duration::from_millis(50));
+    }
+    assert_eq!(edge.listings(), 1, "it was asked for");
+    assert!(edge.provider.poll().is_empty());
+    assert!(!edge.provider.connected());
 }

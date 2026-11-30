@@ -6511,12 +6511,8 @@ uishell_sidebar_diagnostics(CFG_Node *window)
 // Called between frames only: intents from clicks have been applied.
 // Patches from a subscription (`subscription`) are stamped with that
 // subscription as their provider; the local endpoint's are the host's own.
-// A subscription's endpoint is `flotilla pm connect`'s (`connector`), which a
-// subscription reading flotillad's tables takes only what they don't
-// describe from. A connector
-// that went down is up again once it publishes.
 internal U32
-uishell_sidebar_apply_from(UIShell_Subscription *subscription, B32 connector, const U8 *data, size_t size)
+uishell_sidebar_apply_from(UIShell_Subscription *subscription, const U8 *data, size_t size)
 {
   B32 rejected = 0, unavailable = 0, applied = 0;
   for(RD_WindowState *ws = rd_state->first_window_state; ws != &rd_nil_window_state; ws = ws->order_next)
@@ -6526,58 +6522,26 @@ uishell_sidebar_apply_from(UIShell_Subscription *subscription, B32 connector, co
     char *error = 0;
     U64 now = wheelhouse_ingress_now_ms();
     String8 provider = subscription ? subscription->id : uishell_sidebar_host_provider;
-    WheelhouseText json = {data, size};
-    B32 trimmed = connector && subscription && subscription->tables;
-    B32 accepted = trimmed ? wheelhouse_apply_pm_connect_patch_json(state->core, now, uishell_sidebar_text(provider), json, &error)
-                             : wheelhouse_apply_patch_json(state->core, now, uishell_sidebar_text(provider), json, &error);
+    B32 accepted = wheelhouse_apply_patch_json(state->core, now, uishell_sidebar_text(provider), (WheelhouseText){data, size}, &error);
     if(!uishell_sidebar_result(state, accepted, error)) { rejected = 1; }
     if(accepted) { state->error[0] = 0; applied = 1; }
   }
-  if(subscription && connector && applied) { subscription->connector_down = 0; }
   rd_request_frame();
   return rejected ? 0 : (unavailable || !applied) ? 2 : 1;
 }
 
-// An endpoint's patch: a subscription's (`context`), or the local one's.
+// The local endpoint's patch.
 internal U32
-uishell_sidebar_apply_live(void *context, const U8 *data, size_t size)
+uishell_sidebar_apply_live(void *unused, const U8 *data, size_t size)
 {
-  UIShell_Subscription *subscription = (UIShell_Subscription *)context;
-  return uishell_sidebar_apply_from(subscription, subscription != 0, data, size);
+  return uishell_sidebar_apply_from(0, data, size);
 }
 
 // A subscription's (`context`) Content Provider's patch.
 internal U32
 uishell_sidebar_apply_provided(void *context, const U8 *data, size_t size)
 {
-  return uishell_sidebar_apply_from((UIShell_Subscription *)context, 0, data, size);
-}
-
-// A snapshot from a subscription's endpoint (`context`) replaces everything
-// that subscription published, in every window, in the same poll as its
-// patches. The local endpoint has several producers under the host's
-// provider, so it takes no snapshots. The subscription's Content Provider
-// gives its own facts again, so the snapshot replaces only the endpoint's.
-internal U32
-uishell_sidebar_retract_live(void *context)
-{
-  UIShell_Subscription *subscription = (UIShell_Subscription *)context;
-  if(!subscription) { return 0; }
-  B32 failed = 0;
-  for(RD_WindowState *ws = rd_state->first_window_state; ws != &rd_nil_window_state; ws = ws->order_next)
-  {
-    UIShell_SidebarState *state = uishell_sidebar_init(ws);
-    if(state->core == 0) { continue; }
-    char *error = 0;
-    if(!uishell_sidebar_result(state, wheelhouse_provider_retract(state->core, uishell_sidebar_text(subscription->id), &error), error))
-    { failed = 1; }
-  }
-  if(subscription->tables) { wheelhouse_tables_provider_snapshot(subscription->tables, uishell_sidebar_apply_provided, subscription); }
-  // Publishing again: the connector is up, even if its catalog is empty.
-  subscription->connector_down = 0;
-  // A window that kept its old facts must not answer 204: the producer
-  // resends the snapshot.
-  return failed ? 2 : 1;
+  return uishell_sidebar_apply_from((UIShell_Subscription *)context, data, size);
 }
 
 // The same UI-owned inventory feeds producer discovery and core association.
@@ -6616,7 +6580,10 @@ uishell_sidebar_poll_live(void)
   if(uishell_ingress != 0 || uishell_subscriptions.first != 0)
   {
     if(uishell_ingress != 0)
-    { wheelhouse_ingress_poll_observed(uishell_ingress, uishell_sidebar_apply_live, uishell_sidebar_retract_live, uishell_sidebar_observed_workdirs, 0); }
+    {
+      // Its producers share the host's provider, so it takes no snapshots.
+      wheelhouse_ingress_poll_observed(uishell_ingress, uishell_sidebar_apply_live, 0, uishell_sidebar_observed_workdirs, 0);
+    }
     if(now - uishell_sidebar_last_tick >= 250)
     {
       uishell_sidebar_last_tick = now;

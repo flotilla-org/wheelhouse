@@ -1066,7 +1066,6 @@ typedef struct WheelhouseSnapshot WheelhouseSnapshot;
 // A table and the Grid over it.
 typedef struct WheelhouseTable WheelhouseTable;
 
-// The provider and its connection.
 typedef struct WheelhouseTablesProvider WheelhouseTablesProvider;
 
 // UTF-8 text, length-delimited (it may contain NUL). Input text is
@@ -4343,16 +4342,23 @@ void wheelhouse_table_remove_chip(WheelhouseTable *table, size_t index);
 
 void wheelhouse_table_free(WheelhouseTable *table);
 
-// Starts the provider on the local flotillad, its socket found as
-// Flotilla's clients find it (FLOTILLA_DAEMON_SOCKET, else under its
-// config directory). It calls wake (if not NULL) from another thread
-// whenever something comes. Returns NULL where there is no Unix socket to
-// reach, or no home to find it in. Free it with
+// Starts the provider on the tables of a subscription's daemon (`daemon`,
+// empty for Flotilla's own on this machine). It calls wake (if not NULL)
+// from another thread whenever something comes. Returns NULL where the
+// daemon's tables can't be read from here, writing what the subscription
+// shows instead to `status_out` (if not NULL; free it with
+// wheelhouse_string_free). Free the provider with
 // wheelhouse_tables_provider_stop.
-WheelhouseTablesProvider *wheelhouse_tables_provider_start(void (*wake)(void));
+//
+// # Safety
+// `daemon` is valid text for the call; `status_out` is NULL or writable.
+WheelhouseTablesProvider *wheelhouse_tables_provider_start(WheelhouseText daemon,
+                                                           void (*wake)(void),
+                                                           char **status_out);
 
 // Takes what came since the last poll and gives `apply` each patch that
-// brings a core up to date with it, in order. Returns how many `apply` accepted (returned 1).
+// brings a core up to date with it, in order. Returns how many `apply`
+// accepted (returned 1).
 //
 // # Safety
 // `provider` is NULL or a live handle; `apply` and `context` stay valid
@@ -4362,8 +4368,8 @@ size_t wheelhouse_tables_provider_poll(WheelhouseTablesProvider *provider,
                                        void *context);
 
 // Gives `apply` everything the provider has given so far, as patches,
-// for a core that has none of it: a new window's, or one whose
-// subscription's facts were just retracted. Returns how many `apply` accepted (returned 1).
+// for a core that has none of it: a new window's. Returns how many `apply`
+// accepted (returned 1).
 //
 // # Safety
 // As wheelhouse_tables_provider_poll.
@@ -4371,39 +4377,17 @@ size_t wheelhouse_tables_provider_snapshot(const WheelhouseTablesProvider *provi
                                            WheelhouseTablesProviderApply apply,
                                            void *context);
 
-// 1 once the listing has come and every table's watch is open, else 0
-// (wheelhouse-tables' `Provider::connected`).
+// 1 once the listing has come and every listed table's watch is open,
+// else 0 (wheelhouse-tables' `Provider::connected`): until then the fleet
+// it gives isn't whole.
 //
 // # Safety
 // `provider` is NULL or a live handle.
 uint32_t wheelhouse_tables_provider_connected(const WheelhouseTablesProvider *provider);
 
-// 1 if the server refused one of the listed tables, whose watch isn't
-// opened again until the provider starts again, else 0
-// (wheelhouse-tables' `Provider::refused`).
-//
-// # Safety
-// `provider` is NULL or a live handle.
-uint32_t wheelhouse_tables_provider_refused(const WheelhouseTablesProvider *provider);
-
-// Stops the provider and frees it.
-//
 // # Safety
 // `provider` is NULL or a live handle, never used again.
 void wheelhouse_tables_provider_stop(WheelhouseTablesProvider *provider);
-
-// Apply one MetadataPatch, as JSON, that `flotilla pm connect` sent
-// subscription `provider`, as far as flotillad's tables don't describe
-// it (wheelhouse-tables' remainder.rs); a patch they describe entirely
-// is accepted and changes nothing. Otherwise as wheelhouse_apply_patch_json.
-//
-// # Safety
-// As wheelhouse_apply_patch_json.
-uint32_t wheelhouse_apply_pm_connect_patch_json(WheelhouseCore *h,
-                                                uint64_t now_ms,
-                                                WheelhouseText provider,
-                                                WheelhouseText json,
-                                                char **error_out);
 
 // Without system_fonts, only registered fonts are used. Free it with
 // wh_text_free.

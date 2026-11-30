@@ -1948,7 +1948,19 @@ fn a_null_tables_provider_gives_nothing() {
         assert_eq!(wheelhouse_tables_provider_poll(ptr::null_mut(), Some(apply), ptr::null_mut()), 0);
         assert_eq!(wheelhouse_tables_provider_snapshot(ptr::null(), Some(apply), ptr::null_mut()), 0);
         assert_eq!(wheelhouse_tables_provider_connected(ptr::null()), 0);
-        assert_eq!(wheelhouse_tables_provider_refused(ptr::null()), 0);
         wheelhouse_tables_provider_stop(ptr::null_mut());
+    }
+}
+
+/// A daemon reached over ssh starts no provider: its subscription shows
+/// that its tables can't be read from here.
+#[test]
+fn a_daemon_not_on_this_machine_starts_no_provider_and_says_why() {
+    use crate::tables_provider::*;
+    let mut status: *mut c_char = ptr::null_mut();
+    unsafe {
+        assert!(wheelhouse_tables_provider_start(Text::borrowed("ssh://feta"), None, &mut status).is_null());
+        assert_eq!(std::ffi::CStr::from_ptr(status).to_str().unwrap(), wheelhouse_tables::UNREACHABLE);
+        wheelhouse_string_free(status);
     }
 }

@@ -9,14 +9,13 @@ mod described;
 mod menu;
 mod opens;
 mod provider;
-mod remainder;
 mod subjects;
+mod watcher;
 
 pub use described::{Link, Wake};
 pub use menu::{Chip, MenuValue, MenuView};
-pub use provider::{local_daemon_socket, Provider};
-pub use remainder::pm_connect_remainder;
-pub use subjects::{Subjects, KEY_BADGES, KEY_PARENT, KEY_STATE, NAMESPACE, SOURCE};
+pub use provider::{tables_endpoint, Provider, UNREACHABLE};
+pub use subjects::{Subject, Subjects, TableId, KEY_BADGES, KEY_PARENT, KEY_STATE, SOURCE};
 
 use std::borrow::Cow;
 use std::ops::Range;

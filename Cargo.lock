@@ -2505,7 +2505,6 @@ name = "wheelhouse-ffi"
 version = "0.1.0"
 dependencies = [
  "binnacle-core",
- "binnacle-described-http",
  "binnacle-ffi",
  "binnacle-memory",
  "conversation-events",

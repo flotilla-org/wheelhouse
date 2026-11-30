@@ -5,11 +5,12 @@
 
 use std::collections::BTreeSet;
 
+use binnacle_core::Key;
 use binnacle_described::{DescribedSource, Opening, RowFacet, Wire};
-use wheelhouse_core::suggested_layout::PRIMARY_SLOT;
-use wheelhouse_core::{EntityRef, MetadataValue};
+use wheelhouse_core::suggested_layout::{CLEAT_PUBLICATION_LABEL, PRIMARY_SLOT};
+use wheelhouse_core::MetadataValue;
 
-use crate::subjects::{compared, text, Facts};
+use crate::subjects::{compared, text, Facts, Subject};
 
 const KEY_RECIPE: &str = "action.primary.recipe";
 const KEY_PRIMARY_LABEL: &str = "action.primary.label";
@@ -24,7 +25,7 @@ pub(crate) struct Open {
     reachable: bool,
     /// The row it was read in, the instance it opens.
     target: String,
-    /// Read in the subject's own row.
+    /// Read in the subject's own row, not a row that is its Facet.
     pub(crate) own: bool,
 }
 
@@ -34,7 +35,7 @@ enum Recipe {
 }
 
 impl Open {
-    pub(crate) fn read(table: &str, source: &DescribedSource, row: binnacle_core::Key, facet: &RowFacet<'_>, own: bool) -> Open {
+    pub(crate) fn read(table: &str, source: &DescribedSource, row: Key, facet: &RowFacet<'_>) -> Open {
         let key = (source.schema().into_iter().flat_map(|s| s.primary_key.iter()))
             .filter_map(|field| compared(source.cell(row, source.column_key(field)?)?));
         let opening = match &facet.opening {
@@ -54,7 +55,7 @@ impl Open {
             opening,
             reachable: facet.reachable,
             target: std::iter::once(table.to_owned()).chain(key).collect::<Vec<_>>().join("/"),
-            own,
+            own: facet.of.is_none(),
         }
     }
 
@@ -69,9 +70,9 @@ impl Open {
 /// A subject's opens as its facts. A reachable open's Slot is ready, and
 /// the core reads its recipe from its fields; one it has no recipe for is
 /// unavailable there.
-pub(crate) fn publish_opens(subject: &(String, String), opens: Vec<Open>, facts: &mut Facts) {
+pub(crate) fn publish_opens(subject: &Subject, opens: &[&Open], facts: &mut Facts) {
     let primary = opens.iter().position(|open| open.command().is_some());
-    if let Some(open) = primary.map(|at| &opens[at]) {
+    if let Some(open) = primary.map(|at| opens[at]) {
         let argv = open.command().expect("found above");
         facts.insert(KEY_RECIPE.into(), text(&argv.iter().map(|word| shell_word(word)).collect::<Vec<_>>().join(" ")));
         if let Some(label) = &open.label {
@@ -79,13 +80,13 @@ pub(crate) fn publish_opens(subject: &(String, String), opens: Vec<Open>, facts:
         }
     }
     let mut slots = Vec::new();
-    for (at, open) in opens.iter().enumerate() {
-        if Some(at) == primary {
+    for (index, open) in opens.iter().enumerate() {
+        if Some(index) == primary {
             continue;
         }
         let key = slot_key(open.label.as_deref().unwrap_or(&open.recipe), &slots);
         let at = |field: &str| format!("layout.slot.{key}.{field}");
-        facts.insert(at("entity"), MetadataValue::EntityRefs(vec![EntityRef::new("", &subject.0, &subject.1)]));
+        facts.insert(at("entity"), MetadataValue::EntityRefs(vec![subject.entity()]));
         facts.insert(at("facet"), text(&key));
         facts.insert(at("target"), text(&open.target));
         facts.insert(at("state"), text(if open.reachable { "ready" } else { "unavailable" }));
@@ -100,18 +101,27 @@ pub(crate) fn publish_opens(subject: &(String, String), opens: Vec<Open>, facts:
     }
 }
 
-/// A Facet's recipe as a Slot's facts: a Facet names its recipe's fields
-/// as Wheelhouse's recipes do, so they pass as they are, and a command's
-/// line is its `argv`. A `cleat-session` Facet names the session's host
-/// and pool, which Wheelhouse opens no Cleat by, so its Slot has no recipe
-/// the core reads.
+/// A Facet's recipe as a Slot's facts. A `cleat-session` Facet is opened
+/// through the Tender publication of the Cleat daemon serving it, as a
+/// `cleat-binding`; without a publication labelled `cleat` (a session in no
+/// vessel has only its host's paths) its Slot has no recipe. A command's
+/// line is its `argv`; any other Facet names its recipe's fields as
+/// Wheelhouse's recipes do, so they pass as they are.
 fn recipe_facts(recipe: &str, opening: &Recipe) -> Vec<(String, String)> {
-    let kind = ("kind".to_owned(), recipe.to_owned());
+    let kind = |kind: &str| ("kind".to_owned(), kind.to_owned());
     match opening {
-        Recipe::Command(argv) => {
-            std::iter::once(kind).chain(argv.iter().enumerate().map(|(n, word)| (format!("argv.{n}"), word.clone()))).collect()
+        Recipe::Fields(fields) if recipe == "cleat-session" => {
+            let field = |name: &str| fields.iter().find(|(field, _)| field == name).map(|(_, value)| value.clone());
+            if field("label").as_deref() != Some(CLEAT_PUBLICATION_LABEL) {
+                return Vec::new();
+            }
+            let published = ["scope", "name", "session"].into_iter().filter_map(|name| Some((name.to_owned(), field(name)?)));
+            std::iter::once(kind("cleat-binding")).chain(published).collect()
         }
-        Recipe::Fields(fields) => std::iter::once(kind).chain(fields.iter().cloned()).collect(),
+        Recipe::Fields(fields) => std::iter::once(kind(recipe)).chain(fields.iter().cloned()).collect(),
+        Recipe::Command(argv) => {
+            std::iter::once(kind(recipe)).chain(argv.iter().enumerate().map(|(n, word)| (format!("argv.{n}"), word.clone()))).collect()
+        }
     }
 }
 
