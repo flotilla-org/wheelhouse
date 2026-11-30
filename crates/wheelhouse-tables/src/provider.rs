@@ -20,6 +20,8 @@ use crate::Wake;
 
 /// What a subscription shows when its daemon's tables can't be read here.
 pub const UNREACHABLE: &str = "flotillad's tables aren't reachable from here yet";
+/// What it shows when there is no home to find the local flotillad's socket in.
+pub const NO_HOME: &str = "no home to find the local flotillad's socket in";
 
 /// The slot the listing is read in; each table's watch has its own.
 const LISTING: u64 = 0;
@@ -30,13 +32,13 @@ fn slot(table: TableId) -> u64 {
 
 /// Where the tables of a subscription's daemon are read: `daemon` empty
 /// is Flotilla's own on this machine, at its socket as Flotilla's clients
-/// find it. The provider reads only an endpoint that is local; any other,
-/// or no home to find the socket in, is [`UNREACHABLE`].
+/// find it. The provider reads only an endpoint that is local; any other
+/// is [`UNREACHABLE`].
 pub fn tables_endpoint(daemon: &str, env: impl Fn(&str) -> Option<OsString>) -> Result<Endpoint, &'static str> {
     if !daemon.is_empty() || !cfg!(unix) {
         return Err(UNREACHABLE);
     }
-    local_daemon_socket(env).map(Endpoint::Unix).ok_or(UNREACHABLE)
+    local_daemon_socket(env).map(Endpoint::Unix).ok_or(NO_HOME)
 }
 
 /// The local flotillad's socket: `FLOTILLA_DAEMON_SOCKET`, else
@@ -174,6 +176,6 @@ mod tests {
         let home = [("HOME", "/h")];
         assert_eq!(tables_endpoint("", env(&home)), Ok(Endpoint::Unix("/h/.config/flotilla/run/flotilla.sock".into())));
         assert_eq!(tables_endpoint("ssh://feta", env(&home)), Err(UNREACHABLE));
-        assert_eq!(tables_endpoint("", env(&[])), Err(UNREACHABLE));
+        assert_eq!(tables_endpoint("", env(&[])), Err(NO_HOME));
     }
 }

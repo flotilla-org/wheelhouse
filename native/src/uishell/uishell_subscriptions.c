@@ -24,7 +24,8 @@
 // Live (with --andamento_socket), each subscription's Content Provider
 // reads its daemon's described tables (wheelhouse-tables' provider.rs):
 // Flotilla's own on this machine. A daemon elsewhere starts nothing; the
-// subscription keeps the provider's status saying so, and has no entities.
+// subscription keeps the provider's status saying so, which the sidebar's
+// footer shows, and is stale, with no entities.
 // Its facts are stamped with the subscription as their provider; the local
 // endpoint's (one-off scripts, the git watcher) are the host's own
 // ("wheelhouse"). Until its listing and every table's watch are up, and
@@ -94,6 +95,8 @@ uishell_subscription_connect(UIShell_Subscription *s)
     s->status = push_str8_copy(s->arena, str8_cstring(status));
     wheelhouse_string_free(status);
     fprintf(stderr, "Subscription %.*s: %.*s\n", str8_varg(s->id), str8_varg(s->status));
+    // Nothing it has is the fleet's.
+    uishell_subscription_set_stale(s, 1);
   }
 }
 

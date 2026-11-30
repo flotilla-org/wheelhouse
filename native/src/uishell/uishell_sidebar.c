@@ -579,9 +579,18 @@ uishell_sidebar_notice(Arena *arena, UIShell_SidebarState *state)
 {
   UIShell_SidebarModel *m = &state->model;
   if(m->diagnostic_count) { return uishell_sidebar_string(m->diagnostics[0]); }
-  if(!m->error_count) { return str8_zero(); }
-  WheelhouseActivationError e = m->errors[0];
-  return push_str8f(arena, "%S:%S: %S", uishell_sidebar_string(e.entity.kind), uishell_sidebar_string(e.entity.id), uishell_sidebar_string(e.message));
+  if(m->error_count)
+  {
+    WheelhouseActivationError e = m->errors[0];
+    return push_str8f(arena, "%S:%S: %S", uishell_sidebar_string(e.entity.kind), uishell_sidebar_string(e.entity.id), uishell_sidebar_string(e.message));
+  }
+  // A subscription that can't be read from here says why, as its rows
+  // would otherwise be missing without a word.
+  for(UIShell_Subscription *s = uishell_subscriptions.first; s; s = s->next)
+  {
+    if(s->status.size) { return push_str8f(arena, "%S: %S", s->daemon.size ? s->daemon : str8_lit("Flotilla"), s->status); }
+  }
+  return str8_zero();
 }
 
 // Labels borrow the model's text, which a delta or a compaction frees.

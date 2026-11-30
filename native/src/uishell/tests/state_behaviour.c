@@ -2800,6 +2800,9 @@ entry_point(CmdLine *cmdline)
     StateCheck(str8_find_needle(saved, 0, push_str8f(scratch.arena, "subscription:\n{\n  id: \"%S\"\n  kind: \"flotilla\"\n  daemon: \"ssh://beta\"\n}", beta_id), 0) < saved.size);
     StateCheck(str8_find_needle(saved, 0, own_id, 0) < saved.size);
     StateCheck(own->tables != 0 && beta->tables == 0 && str8_match(beta->status, str8_lit("flotillad's tables aren't reachable from here yet"), 0));
+    // The sidebar's footer says so, and beta, which has nothing of the fleet's, is stale.
+    StateCheck(str8_match(uishell_sidebar_notice(scratch.arena, ws->sidebar), str8_lit("ssh://beta: flotillad's tables aren't reachable from here yet"), 0));
+    StateCheck(beta->stale);
     String8 project = str8_lit("project"), fleet = str8_lit("project:fleet"), session = str8_lit("session");
     String8 s1 = str8_lit("host:feta/convoy:c1/role:coder/session:s1");
     // Until flotillad serves its listing, what the provider gives isn't the
