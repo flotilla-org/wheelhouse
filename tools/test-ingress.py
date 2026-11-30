@@ -288,7 +288,9 @@ class IngressTests(unittest.TestCase):
         replay = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(replay)
         core.wheelhouse_destroy(self.core)
-        config = (ROOT / 'data/sidebar/daily-driver.kdl').read_bytes()
+        # The template the fixture's facts are written for.
+        template = ROOT / 'data/sidebar/subject-fixture.kdl'
+        config = template.read_bytes()
         self.core = core.wheelhouse_create(config, len(config), None)
         self.assertTrue(self.core)
         self.enable_recording(Path(self.dir.name) / 'ingress.jsonl')
@@ -322,14 +324,14 @@ class IngressTests(unittest.TestCase):
         self.assertEqual([r['producer'] for r in patches], [p['source_id'] for p in fixtures])
         self.assertEqual([r['body_utf8'].encode() for r in patches], self.received)
         library = LIBDIR / (PREFIX + 'wheelhouse_ffi' + SUFFIX)
-        direct = list(replay.replay(fixtures, library))
-        captured = list(replay.replay(records, library))
+        direct = list(replay.replay(fixtures, library, template))
+        captured = list(replay.replay(records, library, template))
         self.assertEqual([r['nodes'] for r in captured], [r['nodes'] for r in direct])
         abi, native = replay.native_api(library)
         self.assertEqual(captured[-1]['nodes'], replay.snapshot_nodes(abi, native, self.core))
         self.assertTrue(any(n['kind'] == 'role' for n in captured[-1]['nodes']))
         self.assertTrue(any(n['kind'] == 'convoy' for n in captured[-1]['nodes']))
-        redacted = list(replay.replay(list(replay.redact(records)), library))
+        redacted = list(replay.replay(list(replay.redact(records)), library, template))
         identity = lambda frames: [sorted((n['kind'], n['id'], n['state']) for n in f['nodes']) for f in frames]
         self.assertEqual(identity(redacted), identity(captured))
         # A listener restart begins with fresh state and resets monotonic time.
@@ -337,8 +339,8 @@ class IngressTests(unittest.TestCase):
         restarted = dict(recording_id='next-run', sequence=0, timestamp_ms=0,
                          received_ms=0, path='/v1/metadata/patch', status=204,
                          body=update, body_utf8=json.dumps(update))
-        combined = list(replay.replay(records + [restarted], library))
-        alone = list(replay.replay([restarted], library))
+        combined = list(replay.replay(records + [restarted], library, template))
+        alone = list(replay.replay([restarted], library, template))
         self.assertEqual(combined[-1]['nodes'], alone[-1]['nodes'])
 
     def test_recording_rotation_bounds_at_http_boundary(self):

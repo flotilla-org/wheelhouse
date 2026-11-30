@@ -2041,16 +2041,14 @@ uishell_sidebar_store_settle(UIShell_SidebarState *state, CFG_Node *window)
 
 internal void uishell_sidebar_sync_direct_attach(UIShell_SidebarState *state);
 
-// The subject fixture's sidebar (--sidebar_subject_fixture): the daily driver
-// with its convoys' vessels inline under them and related in their tool
-// strips, as it was before a convoy's row stood for its workspace alone and
-// flotillad's tables gave its sessions. The daily driver shows no vessels;
-// the fixture's scenarios (state behaviour, chip geometry) still open and
-// nest them.
+// The subject fixture's sidebar (--sidebar_subject_fixture): its template
+// (subject-fixture.kdl) with its convoys' vessels inline under them and
+// related in their tool strips, which the fixture's scenarios (state
+// behaviour, chip geometry) open and nest.
 internal String8
 uishell_sidebar_subject_fixture_config(Arena *arena)
 {
-  String8 config = str8_cstring((char *)uishell_sidebar_daily_config);
+  String8 config = str8_cstring((char *)uishell_sidebar_subject_config);
   String8 issues = str8_lit("    apply-template \"issue/native\"\n  }\n}\n");
   String8 loop = str8_lit("for \"issue\" kind=\"issue\" visibility=\"wheelhouse/activity\" tier=\"medium\" layout=\"inline\"");
   String8 strip = str8_lit("      for \"session\" kind=\"session\" { match \"subject.parent\" of=\"convoy\"; order \"display.label\"; };\n");
@@ -2058,9 +2056,9 @@ uishell_sidebar_subject_fixture_config(Arena *arena)
   U64 strip_at = str8_find_needle(config, 0, strip, 0);
   if(at >= config.size || strip_at >= at)
   {
-    // The daily driver's issue loop or convoy strip changed: say so here,
+    // The template's issue loop or convoy strip changed: say so here,
     // not in the scenarios that then find no vessels.
-    fprintf(stderr, "subject fixture: daily-driver.kdl has no issue loop or convoy strip to put vessels in; using it without vessels\n");
+    fprintf(stderr, "subject fixture: subject-fixture.kdl has no issue loop or convoy strip to put vessels in; using it without vessels\n");
     return config;
   }
   at += issues.size-str8_lit("}\n").size;
@@ -3348,13 +3346,16 @@ uishell_sidebar_action_border(void)
 
 // Inline actions and rows share terminal-state precedence. Project rows keep
 // their own spacer at the call site rather than displaying a workspace marker.
+// flotillad's tables name states as their records do ("Ended"), so a
+// status is matched in any case.
 internal String8
 uishell_sidebar_status_mark(UIShell_SidebarNode node, String8 status)
 {
-  if(str8_match(status, str8_lit("ended"), 0)) { return str8_lit("×"); }
+  StringMatchFlags any = StringMatchFlag_CaseInsensitive;
+  if(str8_match(status, str8_lit("ended"), any)) { return str8_lit("×"); }
   if(node.state == WHEELHOUSE_OPENING) { return str8_lit("…"); }
-  if(str8_match(status, str8_lit("failed"), 0)) { return str8_lit("!"); }
-  if(str8_match(status, str8_lit("waiting"), 0)) { return str8_lit("◷"); }
+  if(str8_match(status, str8_lit("failed"), any)) { return str8_lit("!"); }
+  if(str8_match(status, str8_lit("waiting"), any)) { return str8_lit("◷"); }
   return node.state == WHEELHOUSE_LIVE ? str8_lit("•") : str8_zero();
 }
 
@@ -3365,7 +3366,7 @@ internal String8
 uishell_sidebar_chip_status(UIShell_SidebarState *state, UIShell_SidebarNode node)
 {
   String8 status = uishell_sidebar_node_status(state, node);
-  if(str8_match(status, str8_lit("ended"), 0)) { return status; }
+  if(str8_match(status, str8_lit("ended"), StringMatchFlag_CaseInsensitive)) { return status; }
   String8 activity = uishell_sidebar_string(node.status);
   if(activity.size) { return activity; }
   return status;
@@ -3391,9 +3392,10 @@ uishell_sidebar_chip_attention(UIShell_SidebarState *state, UIShell_SidebarNode 
   String8 status = uishell_sidebar_chip_status(state, node);
   if(uishell_sidebar_is_subject(node))
   { return str8_match(status, str8_lit("ready_to_merge"), 0) || str8_match(status, str8_lit("ci_failing"), 0); }
+  StringMatchFlags any = StringMatchFlag_CaseInsensitive;
   return node.selected || node.state == WHEELHOUSE_OPENING ||
     (node.state == WHEELHOUSE_LIVE && (node.attention ||
-     str8_match(status, str8_lit("active"), 0) || str8_match(status, str8_lit("working"), 0) || str8_match(status, str8_lit("failed"), 0)));
+     str8_match(status, str8_lit("active"), any) || str8_match(status, str8_lit("working"), any) || str8_match(status, str8_lit("failed"), any)));
 }
 
 internal Vec4F32
