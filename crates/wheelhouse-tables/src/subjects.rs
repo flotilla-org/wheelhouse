@@ -143,7 +143,8 @@ impl Subjects {
             let source = &table.source;
             let Some(schema) = source.schema() else { continue };
             for &row in source.row_keys() {
-                let subject = schema.subject.as_ref().zip(source.row_subject(row)).map(|(s, address)| (s.kind.clone(), address.to_owned()));
+                let subject =
+                    source.row_subject_kind(row).zip(source.row_subject(row)).map(|(kind, address)| (kind.to_owned(), address.to_owned()));
                 if let Some((kind, id)) = &subject {
                     let mut facts = Facts::new();
                     facts.insert(KEY_KIND.into(), text(kind));
@@ -201,7 +202,7 @@ impl Subjects {
         }
         let tuple: Vec<Wire> = related.values.iter().map(|v| (*v).clone()).collect();
         let row = source.row_key(&tuple)?;
-        Some((schema.subject.as_ref()?.kind.clone(), source.row_subject(row)?.to_owned()))
+        Some((source.row_subject_kind(row)?.to_owned(), source.row_subject(row)?.to_owned()))
     }
 }
 
