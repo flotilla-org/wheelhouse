@@ -56,7 +56,9 @@ unsafe fn conversation_until(watch: *mut WheelhouseAgentWatch, rich: *mut Wheelh
 
 #[test]
 fn a_published_agent_session_is_watched_and_answered_at_its_binding_socket() {
-    let root = std::env::temp_dir().join(format!("wh-pub-{}", std::process::id()));
+    // Under /tmp, not the per-user temp directory: a Binding's socket path must fit sun_path. The root is
+    // process-wide, so this stays the only test in the file.
+    let root = std::path::PathBuf::from(format!("/tmp/wh-pub-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::env::set_var("TENDER_ROOT", &root);
     let runtime = tender_types::paths::runtime_dir_from_env().unwrap();
