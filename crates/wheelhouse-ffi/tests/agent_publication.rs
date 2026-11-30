@@ -137,7 +137,7 @@ fn a_published_agent_session_is_watched_and_answered_at_its_binding_socket() {
         assert_eq!(wheelhouse_effects_get(effects, 0, effect.as_mut_ptr()), 1);
         let request = effect.assume_init().request_id;
         wheelhouse_effects_release(effects);
-        let id = tab_workspace_id_for_test();
+        let id = wheelhouse_core::WorkspaceId::from_bytes([7; 16]);
         assert_eq!(wheelhouse_complete(h, request, WHEELHOUSE_COMPLETE_MATERIALIZE, id.into(), text(""), &mut error), 1);
         let workspace = WorkspaceInput { id: id.into(), position: 0, name: text("worker"), selected: 1 };
         assert_eq!(wheelhouse_observe(h, &workspace, 1, ptr::null(), 0, &mut error), 1);
@@ -171,8 +171,4 @@ fn a_published_agent_session_is_watched_and_answered_at_its_binding_socket() {
         wheelhouse_destroy(h);
     }
     let _ = std::fs::remove_dir_all(&root);
-}
-
-fn tab_workspace_id_for_test() -> wheelhouse_core::WorkspaceId {
-    wheelhouse_core::WorkspaceId::from_bytes([7; 16])
 }

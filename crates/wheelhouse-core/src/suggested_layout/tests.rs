@@ -583,6 +583,8 @@ fn published_agent_slot() -> FactMap {
 fn a_published_agent_session_parses_and_needs_every_field() {
     let published = LocalRecipe::AgentBinding { scope: "vessel/v1".into(), name: "agent/p1".into(), thread: "t1".into() };
     assert_eq!(agent_content(&published_agent_slot()), Ok(published));
+    let empty_scope = agent_content(&with(published_agent_slot(), [("layout.slot.chat.scope", text(""))]));
+    assert_eq!(empty_scope, Err(LayoutError::MissingFact { key: "layout.slot.chat.scope".into() }));
     for field in ["name", "label", "thread"] {
         let key = format!("layout.slot.chat.{field}");
         let missing = Err(LayoutError::MissingFact { key: key.clone() });
