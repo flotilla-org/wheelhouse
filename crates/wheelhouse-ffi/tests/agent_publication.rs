@@ -38,6 +38,15 @@ for line in sys.stdin:
     print(json.dumps({"id": control["id"], "result": {}}), flush=True)
 "#;
 
+fn threads_served(socket: &std::path::Path) -> String {
+    use std::io::{Read, Write};
+    let Ok(mut stream) = std::os::unix::net::UnixStream::connect(socket) else { return String::new() };
+    let _ = stream.write_all(b"GET /threads HTTP/1.0\r\nHost: agent\r\n\r\n");
+    let mut reply = String::new();
+    let _ = stream.read_to_string(&mut reply);
+    reply
+}
+
 unsafe fn conversation_until(watch: *mut WheelhouseAgentWatch, rich: *mut WheelhouseRichText, subscription: u64, wanted: &str) {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
@@ -83,6 +92,13 @@ fn a_published_agent_session_is_watched_and_answered_at_its_binding_socket() {
     while !binding.exists() {
         assert!(Instant::now() < deadline, "the server didn't listen at {binding:?}");
         assert!(!server.is_finished(), "the server stopped: {:?}", server.join());
+        sleep(Duration::from_millis(20));
+    }
+
+    // A watch of a thread the server doesn't serve yet is refused for good, so it waits for the feeder's first events.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !threads_served(&binding).contains("\"t1\"") {
+        assert!(Instant::now() < deadline, "the feeder's thread t1 never appeared");
         sleep(Duration::from_millis(20));
     }
 
