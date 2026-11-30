@@ -68,7 +68,14 @@ fn a_published_agent_session_is_watched_and_answered_at_its_binding_socket() {
     // Under /tmp, not the per-user temp directory: a Binding's socket path must fit sun_path. The root is
     // process-wide, so this stays the only test in the file.
     let root = std::path::PathBuf::from(format!("/tmp/wh-pub-{}", std::process::id()));
+    struct Removed(std::path::PathBuf);
+    impl Drop for Removed {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
     let _ = std::fs::remove_dir_all(&root);
+    let _root = Removed(root.clone());
     std::env::set_var("TENDER_ROOT", &root);
     let runtime = tender_types::paths::runtime_dir_from_env().unwrap();
     let binding = tender_types::paths::binding_path(&runtime, &tender_types::PublicationId::new("vessel/worker", "agent/p1"));
@@ -170,5 +177,4 @@ fn a_published_agent_session_is_watched_and_answered_at_its_binding_socket() {
         wheelhouse_agent_watch_free(watch);
         wheelhouse_destroy(h);
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
