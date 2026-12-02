@@ -302,14 +302,14 @@ int main(void) {
     def test_subject_fixture_joins_order_and_label_tiers(self):
         self.publish_fixture()
         snapshot, nodes = self.snapshot()
-        subjects = [n for n in self.children(nodes, 'build') if n.entity_kind.string() in ('change_request', 'issue')]
+        subjects = [n for n in self.children(nodes, 'build') if n.entity_kind.string() in ('cr', 'issue')]
         self.assertEqual([n.entity_id.string() for n in subjects], ['pr-281', 'pr-1000', 'no-forge', 'issue-137'])
         self.assertTrue(all(n.layout.string() == 'inline' for n in subjects))
         self.assertEqual([self.values(snapshot, n)[0] for n in subjects], ['!281', 'c!1000', '!2508', '#137'])
         self.assertEqual([self.values(snapshot, n)[:3] for n in subjects], [
-            ['!281', 'change_request', 'ready_to_merge'],
-            ['c!1000', 'change_request', 'ci_failing'],
-            ['!2508', 'change_request', 'awaiting_review_response'],
+            ['!281', 'cr', 'ready_to_merge'],
+            ['c!1000', 'cr', 'ci_failing'],
+            ['!2508', 'cr', 'awaiting_review_response'],
             ['#137', 'issue', 'open']])
         self.assertNotIn('superseded', [n.entity_id.string() for n in nodes])
         self.toggle_variable('Show finished')
@@ -332,7 +332,7 @@ int main(void) {
         for readiness, state in [('ready_to_merge', 'open'), ('awaiting_review_response', 'open'),
                 ('ci_failing', 'open'), ('conflicting', 'open'), ('draft', 'draft'),
                 ('merged_not_landed', 'merged'), ('closed', 'closed')]:
-            update = patch('change_request', 'pr-281', **{'flotilla.change_request.readiness': readiness,
+            update = patch('cr', 'pr-281', **{'flotilla.change_request.readiness': readiness,
                                                         'flotilla.change_request.state': state})
             # Patch identity/label are omitted, matching producer partial updates.
             for key in ('entity.kind', 'entity.id', 'display.label'):
@@ -1179,14 +1179,14 @@ int main(void) {
                      patch('session', 's1', **{'display.label': 'b', 'subject.parent': [{'kind': 'convoy', 'id': 'c'}]}),
                      patch('convoy', 'landed', **{'flotilla.project': 'p', 'flotilla.convoy': 'landed', 'flotilla.convoy.phase': 'landed'}),
                      patch('role', 'p/governor', **{'flotilla.project': 'p', 'flotilla.role': 'p/governor'}),
-                     patch('change_request', 'cr', **{'flotilla.subject.number': '12', 'flotilla.subject_of': [{'kind': 'convoy', 'id': 'c'}]}),
+                     patch('cr', 'cr', **{'flotilla.subject.number': '12', 'flotilla.subject_of': [{'kind': 'convoy', 'id': 'c'}]}),
                      patch('issue', 'i3', **{'flotilla.subject.number': '3', 'flotilla.subject_of': [{'kind': 'convoy', 'id': 'c'}]}),
                      patch('issue', 'other', **{'flotilla.subject.number': '1', 'flotilla.subject_of': [{'kind': 'convoy', 'id': 'c2'}]})]:
             self.assertEqual(lib.wheelhouse_apply_patch_json(self.core, 0, Text.of(json.dumps(item)), None), 1)
         # A convoy: its project, its sessions by label, then its PRs and issues.
         self.assertEqual(self.strip('convoy', 'c'), [
             ('related', 'project/p'), ('related', 'session/s2'), ('related', 'session/s1'),
-            ('linked', 'change_request/cr'), ('linked', 'issue/i3')])
+            ('linked', 'cr/cr'), ('linked', 'issue/i3')])
         # A session: its convoy, never its siblings.
         self.assertEqual(self.strip('session', 's1'), [('related', 'convoy/c')])
         # A project: its governors, then its convoys that haven't landed.

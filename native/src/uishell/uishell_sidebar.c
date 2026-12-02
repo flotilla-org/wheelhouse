@@ -3156,7 +3156,7 @@ uishell_sidebar_entry_signal(UIShell_SidebarState *state, RD_WindowState *ws,
   F32 em = ui_top_font_size();
   String8 full_label = uishell_sidebar_string(node.label);
   String8 kind = uishell_sidebar_string(node.entity.kind);
-  B32 subject = str8_match(kind, str8_lit("change_request"), 0) || str8_match(kind, str8_lit("issue"), 0);
+  B32 subject = str8_match(kind, str8_lit("cr"), 0) || str8_match(kind, str8_lit("issue"), 0);
   UIShell_SidebarIntent copy_url = subject ? uishell_sidebar_copy_url_intent(node) : (UIShell_SidebarIntent){0};
   B32 ended = str8_match(uishell_sidebar_node_status(state, node), str8_lit("ended"), 0);
   UIShell_SidebarCloseKind close_kind = uishell_sidebar_close_kind(node);
@@ -3386,7 +3386,7 @@ uishell_sidebar_chip_status(UIShell_SidebarState *state, UIShell_SidebarNode nod
 internal B32
 uishell_sidebar_kind_is_subject(String8 kind)
 {
-  return str8_match(kind, str8_lit("change_request"), 0) || str8_match(kind, str8_lit("issue"), 0);
+  return str8_match(kind, str8_lit("cr"), 0) || str8_match(kind, str8_lit("issue"), 0);
 }
 
 internal B32
@@ -3451,7 +3451,7 @@ uishell_sidebar_icon(String8 icon, String8 kind, B32 *icon_font)
   if(icon.size) { *icon_font = 0; return icon; }
   RD_IconKind fallback = str8_match(kind, str8_lit("project"), 0) ? RD_IconKind_FolderClosedOutline :
     str8_match(kind, str8_lit("convoy"), 0) || str8_match(kind, str8_lit("role"), 0) ? RD_IconKind_Threads :
-    str8_match(kind, str8_lit("change_request"), 0) ? RD_IconKind_Glasses :
+    str8_match(kind, str8_lit("cr"), 0) ? RD_IconKind_Glasses :
     str8_match(kind, str8_lit("issue"), 0) ? RD_IconKind_FileOutline : RD_IconKind_Machine;
   return rd_icon_kind_text_table[fallback];
 }
@@ -3796,7 +3796,7 @@ uishell_sidebar_row_end(UIShell_SidebarState *state, UIShell_SidebarRow *r)
   // Reserve the same trailing slot at every level. Project-wide status
   // belongs here once supplied; workspace state stays on the overview action
   // rather than being duplicated in this slot.
-  B32 change_request = str8_match(uishell_sidebar_string(r->node.entity.kind), str8_lit("change_request"), 0);
+  B32 change_request = str8_match(uishell_sidebar_string(r->node.entity.kind), str8_lit("cr"), 0);
   F32 slot_width = floor_f32(ui_top_font_size()*(change_request && r->present ? 10.f : 1.2f));
   // A row with a menu shows ⋯ in its status slot while hovered, or while
   // its menu is open; its status otherwise (as the Claude app's sessions do).
@@ -4897,7 +4897,7 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
             if(f == 0 && value.size) { label = value; }
             // Native Attention templates append context identities after the
             // label/kind/state fields. Match identities without parsing them.
-            if(f >= 3 && value.size && !str8_match(kind, str8_lit("change_request"), 0))
+            if(f >= 3 && value.size && !str8_match(kind, str8_lit("cr"), 0))
             {
               U64 context_start = uishell_sidebar_benchmark_active ? now_time_us() : 0;
               value = uishell_sidebar_context_label(state, nodes, count, value);
@@ -4930,7 +4930,7 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
           F32 indent = (grouped ? 0.3f+0.4f : 0.3f)+level*1.2f;
           // A group's rows sit half an icon in from its title.
           if(owner != WHEELHOUSE_NONE && owner != i) { indent += uishell_sidebar_group_row_inset; }
-          F32 status_width = em*(str8_match(kind, str8_lit("change_request"), 0) ? 10.f : 1.2f);
+          F32 status_width = em*(str8_match(kind, str8_lit("cr"), 0) ? 10.f : 1.2f);
           F32 row_width = Max(0.f, dim_2f32(region.viewport).x-8.f-side_margin-(owner != WHEELHOUSE_NONE ? 4.f+card_inset : 0.f));
           // Indentation yields before fixed controls at very narrow widths.
           // Keep the status and disclosure inside the row, with room to scroll
@@ -5035,7 +5035,7 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
             // selected/open workspaces from producer activity state.
             // daily-driver declares prefix="orphaned:" on the boolean orphan fact.
             B32 orphaned = 0;
-            for(U64 f = 3; str8_match(kind, str8_lit("change_request"), 0) && f < node.field_count; f++)
+            for(U64 f = 3; str8_match(kind, str8_lit("cr"), 0) && f < node.field_count; f++)
             {
               WheelhouseField field = {0}; field = uishell_sidebar_node_field(node, f);
               orphaned |= str8_match(uishell_sidebar_string(field.text), str8_lit("orphaned:true"), 0);

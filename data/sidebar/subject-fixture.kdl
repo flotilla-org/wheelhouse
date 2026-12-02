@@ -60,7 +60,7 @@ workspace kind="convoy" {
       for "session" kind="session" { match "subject.parent" of="convoy"; order "display.label"; };
     };
     linked {
-      for "change_request" kind="change_request" { match "flotilla.subject_of" of="convoy"; order "flotilla.subject.number" natural=true; };
+      for "cr" kind="cr" { match "flotilla.subject_of" of="convoy"; order "flotilla.subject.number" natural=true; };
       for "issue" kind="issue" { match "flotilla.subject_of" of="convoy"; order "flotilla.subject.number" natural=true; };
     };
   }
@@ -117,10 +117,10 @@ visibility "wheelhouse/activity" {
   when kind="convoy" visible-when="attention-no" { match "flotilla.role" exists=true; }
   when kind="vessel" visible-when="show-role-attempts" { match "flotilla.role" exists=true; }
 
-  when kind="change_request" visible-when="show-finished" { match "flotilla.change_request.state" value="merged"; }
-  when kind="change_request" visible-when="show-finished" { match "flotilla.change_request.state" value="closed"; }
-  when kind="change_request" visible-when="show-finished" { match "flotilla.change_request.readiness" value="merged_not_landed"; }
-  when kind="change_request" visible-when="show-finished" { match "flotilla.change_request.readiness" value="closed"; }
+  when kind="cr" visible-when="show-finished" { match "flotilla.change_request.state" value="merged"; }
+  when kind="cr" visible-when="show-finished" { match "flotilla.change_request.state" value="closed"; }
+  when kind="cr" visible-when="show-finished" { match "flotilla.change_request.readiness" value="merged_not_landed"; }
+  when kind="cr" visible-when="show-finished" { match "flotilla.change_request.readiness" value="closed"; }
   when kind="issue" visible-when="show-finished" and-visible-when="show-issues" { match "flotilla.issue.state" value="closed"; }
 
   // Flotillad's tables name a subject's state as it has it.
@@ -142,7 +142,7 @@ visibility "wheelhouse/activity" {
 visibility "wheelhouse/subject-attention" {
   when visible-when="attention-yes" { match "flotilla.change_request.readiness" value="ready_to_merge"; }
   when visible-when="attention-yes" { match "flotilla.change_request.readiness" value="ci_failing"; }
-  when kind="change_request" visible-when="attention-no"
+  when kind="cr" visible-when="attention-no"
 }
 
 // Keep independent project issues; linked subjects belong under their convoys.
@@ -234,10 +234,10 @@ template "convoy/native" {
   }
   // Reverse entity edges support many repositories and shared generations.
   // PR relationships (produces/adopts) precede works_on issues; each group is numeric.
-  for "change_request" kind="change_request" visibility="wheelhouse/activity" tier="medium" layout="inline" {
+  for "cr" kind="cr" visibility="wheelhouse/activity" tier="medium" layout="inline" {
     match "flotilla.subject_of" of="convoy"
     order "flotilla.subject.number" natural=true
-    apply-template "change_request/native"
+    apply-template "cr/native"
   }
   for "issue" kind="issue" visibility="wheelhouse/activity" tier="medium" layout="inline" {
     match "flotilla.subject_of" of="convoy"
@@ -255,7 +255,7 @@ placement "sessions" {
 // state, which it presents too, so the tool strip, which lists subjects the
 // sidebar may not show, colours them alike. A producer's icon is the one
 // the strip draws (and the Attention row), else its kind's.
-template "change_request/native" {
+template "cr/native" {
   field "label" key="display.label"
   field "kind" key="entity.kind"
   field "readiness" key="flotilla.change_request.readiness"
@@ -275,9 +275,9 @@ fragment "wheelhouse/subject-presentation" {
   field "attention" key="status.attention" presents="attention"
 }
 placement "attention" {
-  for "change_request" kind="change_request" visibility="wheelhouse/subject-attention" tier="medium" {
+  for "cr" kind="cr" visibility="wheelhouse/subject-attention" tier="medium" {
     order "flotilla.subject.number" natural=true
-    apply-template "change_request/native"
+    apply-template "cr/native"
   }
   for "attention" visibility="wheelhouse/activity" {
     match "status.attention" value="true"
@@ -380,7 +380,7 @@ template "session/detail" slot="detail" node-kind="entity" {
   field "summary" section="facts" role="fact" label="Summary" key="summary.text"
   use "wheelhouse/hover-details"
 }
-template "change_request/detail" slot="detail" node-kind="entity" {
+template "cr/detail" slot="detail" node-kind="entity" {
   field "title" section="header" role="title" key="flotilla.change_request.title" prefix="Title: "
   field "title-at" key="flotilla.change_request.title.observed_at" prefix="Title observed: "
   field "readiness" section="facts" role="fact" label="Readiness" key="flotilla.change_request.readiness" prefix="Readiness: "

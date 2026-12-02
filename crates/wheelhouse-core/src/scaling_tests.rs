@@ -151,9 +151,9 @@ pub(crate) fn fleet(shape: Shape, limit: usize) -> Vec<MetadataPatch> {
                 ("flotilla.change_request.state".into(), text("open")),
                 ("flotilla.change_request.title".into(), text(format!("Change {c}"))),
                 ("flotilla.project".into(), text(project(c))),
-                ("flotilla.subject.kind".into(), text("change_request")),
+                ("flotilla.subject.kind".into(), text("cr")),
             ]);
-            patches.push(patch("change_request", &cr, facts));
+            patches.push(patch("cr", &cr, facts));
         }
         if every(shape.role_every, c) {
             let role = format!("{}/governor{c}", project(c));
