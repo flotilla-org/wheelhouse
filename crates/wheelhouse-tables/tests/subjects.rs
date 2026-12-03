@@ -22,7 +22,18 @@ const CR: &str = "forge:github/repo:org%2Frepo/cr:5";
 const ISSUE: &str = "forge:github/repo:org%2Frepo/issue:7";
 
 fn crewed_tree() -> Vec<(usize, String, String)> {
-    tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder"), (2, "session", "coder")])
+    tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder")])
+}
+
+type Rows = Vec<(usize, String, String)>;
+
+/// The tree's rows and the Sessions section's.
+fn dashboard(sidebar: &Sidebar) -> (Rows, Rows) {
+    (shown(sidebar), region(sidebar, "sessions"))
+}
+
+fn crewed_dashboard() -> (Rows, Rows) {
+    (crewed_tree(), tree(&[(0, "session", "coder")]))
 }
 
 /// The entities `patches` touch, by kind and address.
@@ -40,8 +51,20 @@ fn named(kind: &str, address: &str) -> (String, String) {
 }
 
 #[test]
-fn the_tree_is_projects_their_convoys_and_their_sessions_by_parent() {
+fn the_tree_is_projects_and_their_convoys_by_parent() {
     assert_eq!(crewed().tree(), crewed_tree());
+}
+
+/// A session is a detail of its convoy's workspace, not a row of the tree;
+/// the Sessions section lists the running ones, whatever Show finished says.
+#[test]
+fn sessions_lists_only_running_sessions() {
+    let mut fleet = crewed();
+    fleet.upsert("agent_session", json!(["feta", "s2"]), session("s2", "c1", "ended", "Ended"));
+    fleet.sidebar.set_display_variable("show-finished", Some(DisplayVariableValue::Bool(true))).unwrap();
+    assert_eq!(dashboard(&fleet.sidebar).1, tree(&[(0, "session", "coder")]));
+    fleet.upsert("agent_session", json!(["feta", "s1"]), session("s1", "c1", "coder", "Ended"));
+    assert_eq!(dashboard(&fleet.sidebar).1, vec![]);
 }
 
 #[test]
@@ -56,10 +79,9 @@ fn a_card_is_captioned_and_badged_from_its_row() {
 #[test]
 fn a_row_joins_its_parent_when_the_parent_comes() {
     let mut fleet = Fleet::new();
-    fleet.rows("projects", vec![project("wheelhouse", "Wheelhouse")]);
-    fleet.rows("agent_session", vec![session("s1", "c1", "coder", "Live")]);
-    assert_eq!(fleet.tree(), tree(&[(0, "project", "Wheelhouse")]));
     fleet.rows("convoys", vec![convoy("c1", "wheelhouse", "coder", "Active")]);
+    assert_eq!(fleet.tree(), vec![]);
+    fleet.rows("projects", vec![project("wheelhouse", "Wheelhouse")]);
     assert_eq!(fleet.tree(), crewed_tree());
 }
 
@@ -74,25 +96,13 @@ fn a_deleted_row_takes_its_entity_away() {
 }
 
 #[test]
-fn finished_convoys_and_ended_sessions_show_only_with_show_finished() {
+fn finished_convoys_show_only_with_show_finished() {
     let mut fleet = Fleet::new();
     fleet.rows("projects", vec![project("wheelhouse", "Wheelhouse")]);
     fleet.rows("convoys", vec![convoy("c1", "wheelhouse", "coder", "Active"), convoy("c2", "wheelhouse", "landed", "Landed")]);
-    fleet.rows("agent_session", vec![session("s1", "c1", "coder", "Live"), session("s2", "c1", "ended", "Ended")]);
     assert_eq!(fleet.tree(), crewed_tree());
-    fleet.upsert("agent_session", json!(["feta", "s1"]), session("s1", "c1", "coder", "Ended"));
-    assert_eq!(fleet.tree(), tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder")]));
     fleet.sidebar.set_display_variable("show-finished", Some(DisplayVariableValue::Bool(true))).unwrap();
-    assert_eq!(
-        fleet.tree(),
-        tree(&[
-            (0, "project", "Wheelhouse"),
-            (1, "convoy", "coder"),
-            (2, "session", "coder"),
-            (2, "session", "ended"),
-            (1, "convoy", "landed")
-        ])
-    );
+    assert_eq!(fleet.tree(), tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder"), (1, "convoy", "landed")]));
 }
 
 /// A convoy's chip is coloured by the state its row has.
@@ -169,7 +179,7 @@ fn a_table_no_longer_listed_takes_its_entities_away() {
     listing.kinds.retain(|kind| kind.kind != "AgentSession");
     fleet.subjects.relist(&listing);
     fleet.sidebar.apply(fleet.now + 10, PROVIDER, fleet.subjects.changes()).unwrap();
-    assert_eq!(fleet.tree(), tree(&[(0, "project", "Wheelhouse"), (1, "convoy", "coder")]));
+    assert_eq!(dashboard(&fleet.sidebar), (crewed_tree(), vec![]));
 }
 
 #[test]
@@ -191,7 +201,7 @@ fn a_core_without_the_facts_gets_them_all_from_the_snapshot() {
     let fleet = crewed();
     let mut other = Sidebar::new(TEMPLATE).unwrap();
     other.apply(fleet.now, PROVIDER, fleet.subjects.snapshot()).unwrap();
-    assert_eq!(shown(&other), fleet.tree());
+    assert_eq!(dashboard(&other), dashboard(&fleet.sidebar));
 }
 
 /// flotillad at the edge, on a Unix socket: binnacle's fake tables with
@@ -268,7 +278,7 @@ impl Drop for Edge {
 #[test]
 fn the_provider_reads_the_listed_tables_over_the_daemons_socket() {
     let mut edge = Edge::serve("reads", |fake| fake);
-    edge.until("the fleet", |e| shown(&e.sidebar) == crewed_tree() && e.provider.connected());
+    edge.until("the fleet", |e| dashboard(&e.sidebar) == crewed_dashboard() && e.provider.connected());
     assert_eq!(edge.listings(), 1);
 }
 
@@ -279,12 +289,12 @@ fn the_provider_reads_the_listed_tables_over_the_daemons_socket() {
 #[test]
 fn the_provider_reconnects_and_reads_the_listing_again_when_the_daemons_streams_end() {
     let mut edge = Edge::serve("reconnects", |fake| fake);
-    edge.until("the fleet", |e| shown(&e.sidebar) == crewed_tree() && e.provider.connected());
+    edge.until("the fleet", |e| dashboard(&e.sidebar) == crewed_dashboard() && e.provider.connected());
     let watches = edge.fake.watches();
     edge.fake.push(Step::End);
     edge.until("the streams to end", |e| !e.provider.connected());
     edge.until("them to open again, and the listing", |e| e.provider.connected() && e.fake.watches() >= watches && e.listings() >= 2);
-    assert_eq!(shown(&edge.sidebar), crewed_tree());
+    assert_eq!(dashboard(&edge.sidebar), crewed_dashboard());
 }
 
 /// A table flotillad refuses leaves the fleet incomplete: the provider
@@ -294,7 +304,7 @@ fn the_provider_reconnects_and_reads_the_listing_again_when_the_daemons_streams_
 fn a_table_the_daemon_refuses_leaves_the_provider_unconnected() {
     let mut edge =
         Edge::serve("refused", |fake| fake.route("GET", "/tables/terminal_session/rows", |_| (403, br#"{"code":"forbidden"}"#.to_vec())));
-    edge.until("the rest", |e| shown(&e.sidebar) == crewed_tree());
+    edge.until("the rest", |e| dashboard(&e.sidebar) == crewed_dashboard());
     edge.until("the refusal", |e| e.fake.requests().iter().any(|r| r.path() == "/tables/terminal_session/rows"));
     assert!(!edge.provider.connected());
 }

@@ -285,8 +285,9 @@ sidebar, discovers git worktrees from configured roots and terminal directories,
 subscribes its Dashboard to the local Flotilla daemon (see "Dashboard subscriptions"
 below), whose described tables Wheelhouse reads. It uses Wheelhouse's native
 `data/sidebar/daily-driver.kdl` template. Projects contain their convoys, and each
-convoy its agent sessions and the change requests and issues it links; sessions and
-Git have their own sections. The project tree is the only sidebar, including when an
+convoy shows the change requests and issues it links. A convoy's agent sessions are
+in its workspace's agents and strip, not rows; the Sessions section lists the running
+ones, and Git has its own section. The project tree is the only sidebar, including when an
 older saved `sidebar_mode` value exists.
 
 Use the disclosure arrow to expand a branch. Clicking an entry runs its supplied

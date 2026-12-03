@@ -80,13 +80,11 @@ display-variable "show-issues" type="bool" default=true label="Issues" icon="I" 
 
 display-variable "show-finished" type="bool" default=false label="Show finished" icon="F" persist=true
 
-// First matching rule wins: finished subjects follow Show finished.
-// Shared by the tree and the sessions; hidden open workspaces remain in
-// the fallback.
+// First matching rule wins: finished subjects follow Show finished. Hidden
+// open workspaces remain in the fallback.
 visibility "wheelhouse/activity" {
   when kind="convoy" visible-when="show-finished" { match "subject.state" value="Landed"; }
   when kind="convoy" visible-when="show-finished" { match "subject.state" value="Abandoned"; }
-  when kind="session" visible-when="show-finished" { match "subject.state" value="Ended"; }
   when kind="issue" visible-when="show-issues"
 }
 
@@ -117,18 +115,14 @@ template "project/native" {
     apply-template "convoy/native"
   }
 }
-// A convoy's row is its workspace, with its agent sessions under it, then
-// the change requests and issues it links.
+// A convoy's row is its workspace. Its sessions are a detail inside it (the
+// workspace's agents and strip), not rows of their own; the change requests
+// and issues it links are its chips.
 template "convoy/native" {
   field "label" key="display.label"
   field "kind" key="entity.kind"
   field "status" key="status.state"
   use "wheelhouse/subject-chip"
-  for "session" kind="session" visibility="wheelhouse/activity" {
-    match "subject.parent" of="convoy"
-    order "display.label"
-    apply-template "session/native"
-  }
   for "cr" kind="cr" tier="medium" layout="inline" {
     match "subject.parent" of="convoy"
     order "display.label"
@@ -140,8 +134,10 @@ template "convoy/native" {
     apply-template "link/native"
   }
 }
+// Running sessions only: the tables keep ended ones.
 placement "sessions" {
-  for "session" kind="session" visibility="wheelhouse/activity" {
+  for "session" kind="session" {
+    match "subject.state" value="Live"
     order "display.label"
     apply-template "session/native"
   }
