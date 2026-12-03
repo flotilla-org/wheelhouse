@@ -23,8 +23,10 @@ pub fn listing() -> Listing {
     .unwrap()
 }
 
-pub fn attach() -> Json {
-    json!({"recipe": "command", "label": "Attach", "argv": ["flotilla", "attach", "{address}"]})
+/// `flotilla attach`, a route to `presentation`: a session's terminal, or
+/// a convoy's or project's agents together.
+pub fn attach(presentation: &str) -> Json {
+    json!({"recipe": "command", "label": "Attach", "presentation": presentation, "argv": ["flotilla", "attach", "{address}"]})
 }
 
 pub fn description(table: &str) -> Json {
@@ -34,7 +36,7 @@ pub fn description(table: &str) -> Json {
             "fields": [field("metadata.name", &[]), field("spec.display_name", &["caption"]), field("status.phase", &["state"]), field("address", &[])],
             "primaryKey": ["metadata.name"],
             "subject": {"kind": "project", "field": "address"},
-            "facets": [attach()],
+            "facets": [attach("agents")],
         }),
         "convoys" => json!({
             "fields": [field("metadata.name", &[]), field("spec.project_ref", &[]), field("spec.role", &["caption"]), field("status.phase", &["state"]),
@@ -42,7 +44,7 @@ pub fn description(table: &str) -> Json {
             "primaryKey": ["metadata.name"],
             "subject": {"kind": "convoy", "field": "address"},
             "foreignKeys": [{"fields": ["spec.project_ref"], "reference": {"resource": "projects", "fields": ["metadata.name"]}, "relation": "parent"}],
-            "facets": [attach()],
+            "facets": [attach("agents")],
         }),
         "agent_session" => json!({
             "fields": [field("resource.home", &["key"]), field("resource.name", &["key"]), field("convoy", &[]), field("role", &["caption"]),
@@ -50,7 +52,7 @@ pub fn description(table: &str) -> Json {
             "primaryKey": ["resource.home", "resource.name"],
             "subject": {"kind": "session", "field": "address"},
             "foreignKeys": [{"fields": ["convoy"], "reference": {"resource": "convoys", "fields": ["metadata.name"]}, "relation": "parent"}],
-            "facets": [attach()],
+            "facets": [attach("terminal")],
         }),
         // A subject table of more than one kind: its description names none.
         "convoy_subjects" => json!({
@@ -67,7 +69,7 @@ pub fn description(table: &str) -> Json {
             "primaryKey": ["resource.home", "resource.name"],
             "foreignKeys": [{"fields": ["agent_session.home", "agent_session"],
                 "reference": {"resource": "agent_session", "fields": ["resource.home", "resource.name"]}, "relation": "facet-of"}],
-            "facets": [{"recipe": "cleat-session", "label": "Terminal", "endpoint": {"scope": "scope", "name": "name", "label": "label",
+            "facets": [{"recipe": "cleat-session", "label": "Terminal", "presentation": "terminal", "endpoint": {"scope": "scope", "name": "name", "label": "label",
                 "session": "identity", "host": "resource.home", "runtime_root": "runtime_root", "daemon": "daemon"},
                 "state": "state", "reachable": ["Realised"], "reason": "ending"}],
         }),

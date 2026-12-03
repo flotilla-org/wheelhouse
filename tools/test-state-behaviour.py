@@ -91,7 +91,7 @@ def described(fields, key, kind, facets=(), parent=None):
     return schema
 
 
-SESSION_SHELL = {'recipe': 'command', 'label': 'Attach', 'argv': ['sh', '-c', "printf 'Fleet session\\n'; exec /bin/sh"]}
+SESSION_SHELL = {'recipe': 'command', 'label': 'Attach', 'presentation': 'terminal', 'argv': ['sh', '-c', "printf 'Fleet session\\n'; exec /bin/sh"]}
 FLOTILLAD_TABLES = {
     'projects': (described([('metadata.name', []), ('spec.display_name', ['caption']), ('address', [])], ['metadata.name'], 'project'),
                  [{'metadata.name': 'fleet', 'spec.display_name': 'Fleet', 'address': 'project:fleet'}]),

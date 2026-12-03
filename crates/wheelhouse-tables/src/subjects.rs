@@ -16,7 +16,7 @@ use binnacle_described::{deterministic_cbor, DescribedSource, HostRequest, Listi
 use binnacle_format::Value;
 use wheelhouse_core::{EntityRef, MetadataPatch, MetadataTarget, MetadataValue, MetadataValueUpdate};
 
-use crate::opens::{publish_opens, Open};
+use crate::opens::publish_opens;
 
 /// The source every patch names.
 pub const SOURCE: &str = "flotilla-tables";
@@ -79,7 +79,8 @@ struct Read {
     state: Option<String>,
     badges: Vec<String>,
     parent: Option<Subject>,
-    opens: Vec<(Subject, Open)>,
+    /// The subjects its Facets open.
+    opens: Vec<Subject>,
     /// The rows its keys refer to.
     refers: Vec<RowRef>,
 }
@@ -288,7 +289,7 @@ impl Subjects {
             self.rows_of.entry(subject.clone()).or_default().insert(row);
             self.touched.insert(subject.clone());
         }
-        for (subject, _) in &read.opens {
+        for subject in &read.opens {
             self.opens_of.entry(subject.clone()).or_default().insert(row);
             self.touched.insert(subject.clone());
         }
@@ -302,7 +303,7 @@ impl Subjects {
             remove_row(&mut self.rows_of, subject, row);
             self.touched.insert(subject.clone());
         }
-        for (subject, _) in &read.opens {
+        for subject in &read.opens {
             remove_row(&mut self.opens_of, subject, row);
             self.touched.insert(subject.clone());
         }
@@ -327,8 +328,8 @@ impl Subjects {
                 Some(of) => self.resolve(&table.name, of, &mut refers),
                 None => subject.clone(),
             };
-            if let Some(opened) = opened {
-                opens.push((opened, Open::read(&table.name, source, key, &facet)));
+            if let Some(opened) = opened.filter(|opened| !opens.contains(opened)) {
+                opens.push(opened);
             }
         }
         if subject.is_none() && opens.is_empty() && refers.is_empty() {
@@ -388,14 +389,26 @@ impl Subjects {
         if !parents.is_empty() {
             facts.insert(KEY_PARENT.into(), MetadataValue::EntityRefs(parents.iter().map(Subject::entity).collect()));
         }
-        let opening = self.opens_of.get(subject).into_iter().flatten();
-        let mut opens: Vec<&Open> = (opening.filter_map(|row| self.read_of(*row)))
-            .flat_map(|r| r.opens.iter().filter(|(s, _)| s == subject).map(|(_, open)| open))
-            .collect();
-        // A subject's own Facets before those of the rows that are its
-        // Facets, each in the tables' order.
-        opens.sort_by_key(|open| !open.own);
-        publish_opens(subject, &opens, &mut facts);
+        // In described order: a subject's own Facets before those of the
+        // rows that are its Facets, each in the tables' order.
+        let (mut own, mut of) = (Vec::new(), Vec::new());
+        for &(id, key) in self.opens_of.get(subject).into_iter().flatten() {
+            let Some(table) = self.tables.iter().find(|t| t.id == id) else { continue };
+            for facet in table.source.row_facets(key) {
+                let opened = match &facet.of {
+                    Some(related) => self.resolve(&table.name, related, &mut Vec::new()),
+                    None => self.read_of((id, key)).and_then(|read| read.subject.clone()),
+                };
+                if opened.as_ref() != Some(subject) {
+                    continue;
+                }
+                match facet.of {
+                    None => own.push(facet),
+                    Some(_) => of.push(facet),
+                }
+            }
+        }
+        publish_opens(own.into_iter().chain(of), &mut facts);
         Some(facts)
     }
 

@@ -1,146 +1,68 @@
 //! A subject's opens: the Facets its row, and the rows that are its Facets,
-//! describe, as Wheelhouse's recipes (`suggested_layout.rs`). Its first
-//! reachable command is its primary; each other open is a Slot of its
-//! Suggested Layout showing the subject's Facet of that name.
+//! describe, grouped by the presentation each opens. The first presentation
+//! with a route Wheelhouse can open is the subject's primary: its command
+//! route is the primary's recipe and its `cleat-session` route the
+//! primary's direct Cleat endpoint, between which the core chooses by the
+//! Direct Cleat Attach setting. Other presentations publish nothing.
 
-use std::collections::BTreeSet;
+use binnacle_described::{group_by_presentation, Opening, RowFacet, Wire};
+use wheelhouse_core::suggested_layout::CLEAT_PUBLICATION_LABEL;
 
-use binnacle_core::Key;
-use binnacle_described::{DescribedSource, Opening, RowFacet, Wire};
-use wheelhouse_core::suggested_layout::{CLEAT_PUBLICATION_LABEL, PRIMARY_SLOT};
-use wheelhouse_core::MetadataValue;
-
-use crate::subjects::{compared, text, Facts, Subject};
+use crate::subjects::{text, Facts};
 
 const KEY_RECIPE: &str = "action.primary.recipe";
 const KEY_PRIMARY_LABEL: &str = "action.primary.label";
+const KEY_DIRECT_SCOPE: &str = "action.primary.direct.publication.scope";
+const KEY_DIRECT_NAME: &str = "action.primary.direct.publication.name";
+const KEY_DIRECT_LABEL: &str = "action.primary.direct.publication.label";
+const KEY_DIRECT_SESSION: &str = "action.primary.direct.session";
 
-/// One way to open a subject: a Facet read in a row.
-pub(crate) struct Open {
-    /// The name a menu shows, if the description gives one.
-    label: Option<String>,
-    recipe: String,
-    /// The recipe's fields, or the command line.
-    opening: Recipe,
-    reachable: bool,
-    /// The row it was read in, the instance it opens.
-    target: String,
-    /// Read in the subject's own row, not a row that is its Facet.
-    pub(crate) own: bool,
-}
-
-enum Recipe {
-    Fields(Vec<(String, String)>),
-    Command(Vec<String>),
-}
-
-impl Open {
-    pub(crate) fn read(table: &str, source: &DescribedSource, row: Key, facet: &RowFacet<'_>) -> Open {
-        let key = (source.schema().into_iter().flat_map(|s| s.primary_key.iter()))
-            .filter_map(|field| compared(source.cell(row, source.column_key(field)?)?));
-        let opening = match &facet.opening {
-            Opening::Command(argv) => Recipe::Command(argv.clone()),
-            Opening::Endpoint(fields) => Recipe::Fields(
-                (fields.iter())
-                    .filter_map(|(field, value)| match value {
-                        Wire::Text(text) => Some(((*field).to_owned(), text.clone())),
-                        _ => None,
-                    })
-                    .collect(),
-            ),
-        };
-        Open {
-            label: facet.facet.label.clone(),
-            recipe: facet.facet.recipe.clone(),
-            opening,
-            reachable: facet.reachable,
-            target: std::iter::once(table.to_owned()).chain(key).collect::<Vec<_>>().join("/"),
-            own: facet.of.is_none(),
-        }
+/// A route Wheelhouse can open, as the primary's facts.
+fn route(facet: &RowFacet<'_>) -> Option<Vec<(&'static str, String)>> {
+    if !facet.reachable {
+        return None;
     }
-
-    fn command(&self) -> Option<&[String]> {
-        match &self.opening {
-            Recipe::Command(argv) if self.reachable && self.recipe == "command" && !argv.is_empty() => Some(argv),
-            _ => None,
+    match (facet.facet.recipe.as_str(), &facet.opening) {
+        ("command", Opening::Command(argv)) if !argv.is_empty() => {
+            Some(vec![(KEY_RECIPE, argv.iter().map(|word| shell_word(word)).collect::<Vec<_>>().join(" "))])
         }
-    }
-}
-
-/// A subject's opens as its facts. A reachable open's Slot is ready, and
-/// the core reads its recipe from its fields; one it has no recipe for is
-/// unavailable there.
-pub(crate) fn publish_opens(subject: &Subject, opens: &[&Open], facts: &mut Facts) {
-    let primary = opens.iter().position(|open| open.command().is_some());
-    if let Some(open) = primary.map(|at| opens[at]) {
-        let argv = open.command().expect("found above");
-        facts.insert(KEY_RECIPE.into(), text(&argv.iter().map(|word| shell_word(word)).collect::<Vec<_>>().join(" ")));
-        if let Some(label) = &open.label {
-            facts.insert(KEY_PRIMARY_LABEL.into(), text(label));
-        }
-    }
-    let mut slots = Vec::new();
-    for (index, open) in opens.iter().enumerate() {
-        if Some(index) == primary {
-            continue;
-        }
-        let key = slot_key(open.label.as_deref().unwrap_or(&open.recipe), &slots);
-        let at = |field: &str| format!("layout.slot.{key}.{field}");
-        facts.insert(at("entity"), MetadataValue::EntityRefs(vec![subject.entity()]));
-        facts.insert(at("facet"), text(&key));
-        facts.insert(at("target"), text(&open.target));
-        facts.insert(at("state"), text(if open.reachable { "ready" } else { "unavailable" }));
-        for (field, value) in recipe_facts(&open.recipe, &open.opening) {
-            facts.insert(at(&field), text(&value));
-        }
-        slots.push(key);
-    }
-    if !slots.is_empty() {
-        facts.insert("layout.version".into(), text(&slots.join(",")));
-        facts.insert("layout.slots".into(), MetadataValue::StringList(slots));
-    }
-}
-
-/// A Facet's recipe as a Slot's facts. A `cleat-session` Facet is opened
-/// through the Tender publication of the Cleat daemon serving it, as a
-/// `cleat-binding`; without a publication labelled `cleat` (a session in no
-/// vessel has only its host's paths) its Slot has no recipe. A command's
-/// line is its `argv`; any other Facet names its recipe's fields as
-/// Wheelhouse's recipes do, so they pass as they are.
-fn recipe_facts(recipe: &str, opening: &Recipe) -> Vec<(String, String)> {
-    let kind = |kind: &str| ("kind".to_owned(), kind.to_owned());
-    match opening {
-        Recipe::Fields(fields) if recipe == "cleat-session" => {
-            let field = |name: &str| fields.iter().find(|(field, _)| field == name).map(|(_, value)| value.clone());
+        // Opened through the Tender publication of the Cleat daemon serving
+        // it; a session in no vessel has only its host's paths, which open
+        // nothing from another machine.
+        ("cleat-session", Opening::Endpoint(fields)) => {
+            let field = |name: &str| match fields.get(name) {
+                Some(Wire::Text(value)) => Some(value.clone()),
+                _ => None,
+            };
             if field("label").as_deref() != Some(CLEAT_PUBLICATION_LABEL) {
-                return Vec::new();
+                return None;
             }
-            let published = ["scope", "name", "session"].into_iter().filter_map(|name| Some((name.to_owned(), field(name)?)));
-            std::iter::once(kind("cleat-binding")).chain(published).collect()
+            Some(vec![
+                (KEY_DIRECT_SCOPE, field("scope")?),
+                (KEY_DIRECT_NAME, field("name")?),
+                (KEY_DIRECT_LABEL, CLEAT_PUBLICATION_LABEL.to_owned()),
+                (KEY_DIRECT_SESSION, field("session")?),
+            ])
         }
-        Recipe::Fields(fields) => std::iter::once(kind(recipe)).chain(fields.iter().cloned()).collect(),
-        Recipe::Command(argv) => {
-            std::iter::once(kind(recipe)).chain(argv.iter().enumerate().map(|(n, word)| (format!("argv.{n}"), word.clone()))).collect()
-        }
+        _ => None,
     }
 }
 
-/// A Slot key for an open named `name`: lower case, any other character
-/// `-`, with a number after a key already `taken`, or the primary's.
-fn slot_key(name: &str, taken: &[String]) -> String {
-    let base: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
-    let mut base: String = base.trim_matches('-').chars().take(56).collect();
-    if base.is_empty() {
-        base = "open".into();
+/// A subject's opens as its facts, from its `facets` in described order:
+/// its own, then those of the rows that are its Facets. Of each kind of
+/// route, the presentation's first is the one it opens through.
+pub(crate) fn publish_opens<'a>(facets: impl IntoIterator<Item = RowFacet<'a>>, facts: &mut Facts) {
+    let groups = group_by_presentation(facets);
+    let opened = groups.iter().find(|group| group.routes.iter().any(|facet| route(facet).is_some()));
+    for facet in opened.into_iter().flat_map(|group| &group.routes) {
+        let Some(route) = route(facet) else { continue };
+        if let Some(label) = &facet.facet.label {
+            facts.entry(KEY_PRIMARY_LABEL.into()).or_insert_with(|| text(label));
+        }
+        for (key, value) in route {
+            facts.entry(key.into()).or_insert_with(|| text(&value));
+        }
     }
-    let taken: BTreeSet<&str> = taken.iter().map(String::as_str).chain([PRIMARY_SLOT]).collect();
-    let mut key = base.clone();
-    let mut n = 2;
-    while taken.contains(key.as_str()) {
-        key = format!("{base}-{n}");
-        n += 1;
-    }
-    key
 }
 
 /// `word` as a shell reads it back as one word.
@@ -155,15 +77,6 @@ fn shell_word(word: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn slot_keys_are_ids_and_never_the_primary() {
-        assert_eq!(slot_key("Terminal", &[]), "terminal");
-        assert_eq!(slot_key("Open in browser!", &[]), "open-in-browser");
-        assert_eq!(slot_key("primary", &[]), "primary-2");
-        assert_eq!(slot_key("—", &[]), "open");
-        assert_eq!(slot_key("Terminal", &["terminal".to_owned()]), "terminal-2");
-    }
 
     #[test]
     fn a_command_line_quotes_only_the_words_a_shell_would_split() {
