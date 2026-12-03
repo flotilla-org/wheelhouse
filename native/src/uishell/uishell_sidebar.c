@@ -3166,6 +3166,10 @@ uishell_sidebar_entry_signal(UIShell_SidebarState *state, RD_WindowState *ws,
   // A row drag ends in a release; it must not also activate the row.
   B32 row_drag = state->row_drag_key.size != 0;
   if(!menu) { uishell_sidebar_row_drag_from(state, ws, node, node_index, sig); }
+  // A press released within the drag threshold is a click even when the
+  // pointer has left the box it pressed: a row with children has a label only
+  // as wide as its text, which a hand's jitter leaves.
+  B32 clicked = ui_clicked(sig) || (ui_released(sig) && length_2f32(ui_drag_delta()) <= UIShell_DragThresholdPT);
   // A run the window has reordered offers Reset order in the row's menu.
   String8 loop = str8_zero(); B32 ordered = 0;
   if(!menu && (ui_right_clicked(sig) || ui_any_ctx_menu_is_open()))
@@ -3182,13 +3186,13 @@ uishell_sidebar_entry_signal(UIShell_SidebarState *state, RD_WindowState *ws,
   if(swallow && ui_released(sig)) { state->header_click_swallow = ui_key_zero(); }
   if(header && !local_group && can_activate)
   {
-    if(ui_clicked(sig) && !row_drag) { action = uishell_sidebar_activate_intent(node); }
+    if(clicked && !row_drag) { action = uishell_sidebar_activate_intent(node); }
   }
   else if(header)
   {
-    if(ui_clicked(sig) && !row_drag && !swallow) { action = uishell_sidebar_toggle_intent(node); }
+    if(clicked && !row_drag && !swallow) { action = uishell_sidebar_toggle_intent(node); }
   }
-  else if(ui_clicked(sig) && !row_drag)
+  else if(clicked && !row_drag)
   {
     if(can_activate) { action = uishell_sidebar_activate_intent(node); }
     else
