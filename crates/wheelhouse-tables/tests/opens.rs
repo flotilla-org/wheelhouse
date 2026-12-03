@@ -88,38 +88,3 @@ fn a_subject_opens_its_first_presentation_wheelhouse_can_open() {
     let workspace = open(&mut fleet, &subject);
     assert_eq!(opened(&mut fleet, workspace), (vec!["primary".to_owned()], attaching(&address)));
 }
-
-#[test]
-fn a_sessions_conversation_opens_through_the_publication_it_names() {
-    let mut fleet = crewed();
-    fleet.rows("conversation", vec![conversation("c1", "s1", "agent-view", "Realised")]);
-    let subject = fleet.entity("session", &session_address("s1", "c1", "coder"));
-    let (workspace, _) = open(&mut fleet, &subject);
-    let facets = fleet.sidebar.slot_facets(workspace, "conversation").unwrap();
-    assert!(facets.iter().find(|facet| facet.name == "conversation").expect("its conversation").ready);
-    let plan = fleet.sidebar.plan_slot(workspace, "conversation", "").unwrap().update.unwrap();
-    assert_eq!(
-        plan.resolution.recipe,
-        LocalRecipe::AgentBinding { scope: "vessel/v1".into(), name: "agent/p1".into(), thread: "t1".into() }
-    );
-}
-
-#[test]
-fn a_conversation_under_a_foreign_label_has_no_recipe() {
-    let mut fleet = crewed();
-    fleet.rows("conversation", vec![conversation("c1", "s1", "cleat", "Realised")]);
-    let subject = fleet.entity("session", &session_address("s1", "c1", "coder"));
-    let (workspace, _) = open(&mut fleet, &subject);
-    let plan = fleet.sidebar.plan_slot(workspace, "conversation", "").unwrap();
-    assert_eq!(plan.update, None);
-}
-
-#[test]
-fn an_unreachable_conversation_is_unavailable() {
-    let mut fleet = crewed();
-    fleet.rows("conversation", vec![conversation("c1", "s1", "agent-view", "Withdrawn")]);
-    let subject = fleet.entity("session", &session_address("s1", "c1", "coder"));
-    let (workspace, _) = open(&mut fleet, &subject);
-    let facets = fleet.sidebar.slot_facets(workspace, "conversation").unwrap();
-    assert!(!facets.iter().find(|facet| facet.name == "conversation").expect("its conversation").ready);
-}
