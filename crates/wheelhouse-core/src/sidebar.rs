@@ -1342,7 +1342,8 @@ impl Sidebar {
     /// Show another Facet of the entity a slot shows, one its layout lists
     /// (see [`WorkspaceSlots::set_facet`](crate::slots::WorkspaceSlots::set_facet)):
     /// a baseline slot keeps following its provider. The Facet a primary
-    /// opens on is its provider's.
+    /// opens on is its provider's: choosing it drops the edit, so the primary
+    /// follows Agent Opens As again, whichever Facet that picks later.
     pub fn set_slot_facet(&mut self, workspace: WorkspaceId, key: &str, facet: &str) -> Result<bool, String> {
         if !self.slot_facets(workspace, key)?.iter().any(|f| f.name == facet) {
             return Err(format!("slot {key:?}'s entity has no Facet {facet:?}"));
