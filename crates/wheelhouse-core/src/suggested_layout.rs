@@ -989,6 +989,12 @@ impl Facts<'_> {
     }
 }
 
+/// Whether `id` can key a provider's slot: one [`parse`] accepts, and not
+/// the primary's.
+pub fn is_slot_key(id: &str) -> bool {
+    id != PRIMARY_SLOT && check_id(KEY_SLOTS, id).is_ok()
+}
+
 /// Slot keys and panel IDs are embedded in fact keys, so they exclude `.`;
 /// user-added slots (`u:3`) can never collide because they contain `:`.
 fn check_id(key: &str, id: &str) -> Result<(), LayoutError> {
