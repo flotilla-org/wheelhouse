@@ -889,6 +889,16 @@ fn a_preferred_facet_that_isnt_ready_falls_back_to_automatic() {
     assert_eq!(primary(&mut sidebar), conversing());
 }
 
+/// With no primary to open on them, a subject's own Facets are its
+/// workspace's Slots, so they stay reachable.
+#[test]
+fn own_facets_are_slots_of_a_workspace_with_no_primary() {
+    let mut facets = own_facets(true, true);
+    facets.set.retain(|key, _| !key.starts_with("workspace.primary."));
+    let sidebar = session(facets);
+    assert_eq!(keys(&sidebar), ["terminal", "conversation"]);
+}
+
 /// Switching the primary is a facet edit, and choosing the Facet it opens
 /// on drops it.
 #[test]
