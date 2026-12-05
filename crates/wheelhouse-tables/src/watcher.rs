@@ -208,7 +208,6 @@ async fn follow(endpoint: &Endpoint, path: &str, came: impl Fn(Came)) {
         // its body, which may be quiet for hours, is not.
         let why = match tokio::time::timeout(READ_TIMEOUT, get(endpoint, path)).await {
             Ok(Ok((response, _connection))) => {
-                wait = FIRST_FOLLOW_WAIT;
                 let mut body = response.into_body();
                 let mut lines = Lines::default();
                 loop {
@@ -217,7 +216,13 @@ async fn follow(endpoint: &Endpoint, path: &str, came: impl Fn(Came)) {
                             // Trailers, which a feed doesn't use, carry no lines.
                             let Ok(data) = frame.into_data() else { continue };
                             match lines.feed(&data) {
-                                Ok(whole) => whole.into_iter().for_each(|line| came(Came::Line(line))),
+                                Ok(whole) => {
+                                    // A feed that ends as soon as it opens waits longer each time.
+                                    if !whole.is_empty() {
+                                        wait = FIRST_FOLLOW_WAIT;
+                                    }
+                                    whole.into_iter().for_each(|line| came(Came::Line(line)));
+                                }
                                 Err(why) => break why,
                             }
                         }
@@ -245,13 +250,15 @@ impl Lines {
     /// The lines `data` completes, or why the feed can't be read on.
     fn feed(&mut self, data: &[u8]) -> Result<Vec<Vec<u8>>, String> {
         let mut whole = Vec::new();
-        for &byte in data {
-            match byte {
-                b'\n' => whole.push(std::mem::take(&mut self.partial)),
-                _ => self.partial.push(byte),
-            }
-            if self.partial.len() > MOST_LINE {
+        let mut pieces = data.split(|&byte| byte == b'\n').peekable();
+        while let Some(piece) = pieces.next() {
+            if self.partial.len() + piece.len() > MOST_LINE {
                 return Err(format!("a line longer than {MOST_LINE} bytes"));
+            }
+            self.partial.extend_from_slice(piece);
+            // Every piece but the last ended at a newline.
+            if pieces.peek().is_some() {
+                whole.push(std::mem::take(&mut self.partial));
             }
         }
         Ok(whole)

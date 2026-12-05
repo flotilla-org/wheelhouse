@@ -283,6 +283,11 @@ impl Remote {
     }
 }
 
+/// The provider says `s` and isn't connected.
+fn status(s: &'static str) -> impl Fn(&Remote) -> bool {
+    move |r| r.provider.status().as_deref() == Some(s) && !r.provider.connected()
+}
+
 /// The provider dials the Binding's Local Endpoint and reads the fake
 /// flotillad's tables through it, with nothing to say.
 #[test]
@@ -296,15 +301,25 @@ fn the_provider_reads_a_remote_flotillads_tables_through_its_binding() {
 #[test]
 fn a_binding_not_following_shows_its_state_until_it_follows() {
     let mut remote = Remote::serve("waits", None, |fake| fake);
-    fn status(s: &'static str) -> impl Fn(&Remote) -> bool {
-        move |r| r.provider.status().as_deref() == Some(s) && !r.provider.connected()
-    }
     remote.until("no Binding", status("waiting: Tender has no Binding of it yet"));
     remote.tender.set(unavailable(UnavailableReason::RouteUnavailable));
     remote.until("no route", status("waiting: no route to its host"));
     remote.tender.set(Some(BindingState::Revoked));
     remote.until("revoked", status("failed: the publication no longer admits this machine"));
     assert!(shown(&remote.sidebar).is_empty());
+    remote.tender.set(available());
+    remote.until("the fleet", Remote::following);
+}
+
+/// A Binding that stops following leaves the provider unconnected, though
+/// its open watches go on, until it follows again.
+#[test]
+fn a_binding_that_stops_following_leaves_the_provider_unconnected() {
+    let mut remote = Remote::serve("stops", available(), |fake| fake);
+    remote.until("the fleet", Remote::following);
+    remote.tender.set(unavailable(UnavailableReason::RouteUnavailable));
+    remote.until("no route", status("waiting: no route to its host"));
+    assert!(remote.fleet(), "the rows it has stay");
     remote.tender.set(available());
     remote.until("the fleet", Remote::following);
 }

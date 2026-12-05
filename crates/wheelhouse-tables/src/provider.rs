@@ -366,11 +366,16 @@ impl Provider {
         self.subjects.snapshot()
     }
 
-    /// The listing came and every listed table's watch is open. Until
-    /// then what the provider gives isn't the whole fleet: a table not yet
-    /// read, or one the server refused, is missing.
+    /// The listing came, every listed table's watch is open, and the
+    /// Binding, if read through one, is following. Until then what the
+    /// provider gives isn't the whole fleet: a table not yet read, or one
+    /// the server refused, is missing, and a Binding not following has
+    /// nothing new to give.
     pub fn connected(&self) -> bool {
-        self.listing.is_some() && self.watches.len() == self.subjects.tables().count() && self.watches.values().all(|w| *w == Watch::Open)
+        self.binding.as_ref().is_none_or(Following::following)
+            && self.listing.is_some()
+            && self.watches.len() == self.subjects.tables().count()
+            && self.watches.values().all(|w| *w == Watch::Open)
     }
 
     /// What the subscription shows, if anything needs saying: how its
