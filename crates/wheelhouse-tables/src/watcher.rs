@@ -214,6 +214,7 @@ async fn follow(endpoint: &Endpoint, path: &str, came: impl Fn(Came)) {
                 loop {
                     match body.frame().await {
                         Some(Ok(frame)) => {
+                            // Trailers, which a feed doesn't use, carry no lines.
                             let Ok(data) = frame.into_data() else { continue };
                             match lines.feed(&data) {
                                 Ok(whole) => whole.into_iter().for_each(|line| came(Came::Line(line))),
