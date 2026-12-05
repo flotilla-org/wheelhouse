@@ -264,6 +264,8 @@ impl Provider {
                 },
                 (FEED, Came::Line(line)) => self.heard(&line),
                 (FEED, Came::Lost(why)) => {
+                    // Each connection to the feed gives Tender's whole state
+                    // again, up to `Current`, so none of it is kept between.
                     if let Some(binding) = &mut self.binding {
                         binding.lost = Some(why);
                         binding.current = false;
