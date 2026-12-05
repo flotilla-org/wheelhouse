@@ -486,8 +486,8 @@ uishell_sidebar_docking_diagnostics(RD_WindowState *ws)
   DockFailure(!uishell_sidebar_saved_header_diagnostics(ws, &split, 1));
   DockFailure(!uishell_sidebar_saved_header_diagnostics(ws, &split, 0));
   DockFailure(!uishell_sidebar_close_middle_diagnostics(ws, &split));
-  // Two adjacent scrolling sections: the core places pinned regions
-  // (controls) first, so they're found by key, not position.
+  // Two adjacent scrolling sections, found by key, not position: the tree
+  // and the one after it.
   RD_PanelAddress first_panel = rd_panel_from_cfg(uishell_sidebar_region_view(window, str8_lit("tree")));
   RD_PanelAddress second_panel = rd_panel_address(sidebar_owner, rd_arrangement_panel_from_id(rd_arrangement_live(sidebar_owner), first_panel.id)->next->id);
   CFG_Node *view = uishell_sidebar_docking_section(first_panel);
@@ -905,20 +905,20 @@ uishell_sidebar_docking_diagnostics(RD_WindowState *ws)
   // Values of display variables that don't persist stay out of the record:
   // restored where the variable persists, it has its default again, while
   // one that persists keeps its value.
-  String8 persisted = str8_lit("display-variable \"show-role-attempts\" type=\"bool\" default=false label=\"Role history\" icon=\"R\" persist=true");
+  String8 persisted = str8_lit("display-variable \"show-finished\" type=\"bool\" default=false label=\"Show finished\" icon=\"F\" persist=true");
   U64 declaration_at = str8_find_needle(daily, 0, persisted, 0);
   DockFailure(declaration_at == daily.size);
-  String8 ephemeral = push_str8f(scratch.arena, "%Sdisplay-variable \"show-role-attempts\" type=\"bool\" default=false label=\"Role history\" icon=\"R\" persist=false%S",
+  String8 ephemeral = push_str8f(scratch.arena, "%Sdisplay-variable \"show-finished\" type=\"bool\" default=false label=\"Show finished\" icon=\"F\" persist=false%S",
                                  str8_prefix(daily, declaration_at), str8_skip(daily, declaration_at+persisted.size));
   error = 0;
   DockFailure(!wheelhouse_configure(display.core, uishell_sidebar_text(ephemeral), &error));
   if(error) { wheelhouse_string_free(error); }
   error = 0;
-  DockFailure(!uishell_sidebar_result(&display, wheelhouse_set_display_variable(display.core, uishell_sidebar_text(str8_lit("show-role-attempts")),
+  DockFailure(!uishell_sidebar_result(&display, wheelhouse_set_display_variable(display.core, uishell_sidebar_text(str8_lit("show-finished")),
                                                                                 uishell_sidebar_text(str8_lit("true")), &error), error));
   uishell_sidebar_refresh(&display);
   S32 issues = uishell_sidebar_docking_variable(&display, str8_lit("show-issues"));
-  DockFailure(issues < 0 || uishell_sidebar_docking_variable(&display, str8_lit("show-role-attempts")) != 1);
+  DockFailure(issues < 0 || uishell_sidebar_docking_variable(&display, str8_lit("show-finished")) != 1);
   record = uishell_sidebar_record_get(scratch.arena, display.core, str8_lit("dashboard"));
   UIShell_SidebarState reread = {.initialized = 1};
   error = 0; reread.core = wheelhouse_create(daily.str, daily.size, &error);
@@ -928,7 +928,7 @@ uishell_sidebar_docking_diagnostics(RD_WindowState *ws)
     uishell_sidebar_text(record), &error), error));
   uishell_sidebar_refresh(&reread);
   DockFailure(uishell_sidebar_docking_variable(&reread, str8_lit("show-issues")) != issues);
-  DockFailure(uishell_sidebar_docking_variable(&reread, str8_lit("show-role-attempts")) != 0);
+  DockFailure(uishell_sidebar_docking_variable(&reread, str8_lit("show-finished")) != 0);
   uishell_sidebar_release(&reread);
   uishell_sidebar_release(&display);
   ws->active_panel = saved_sidebar_focus;
