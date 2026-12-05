@@ -39,6 +39,9 @@ const READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// most: Tender restarting is back within a second or two.
 const FIRST_FOLLOW_WAIT: Duration = Duration::from_millis(250);
 const MOST_FOLLOW_WAIT: Duration = Duration::from_secs(5);
+/// How long a followed feed stays up before its wait starts over, so one
+/// that keeps closing soon after it opens is redialled ever more slowly.
+const FOLLOW_SETTLE: Duration = Duration::from_secs(10);
 /// The largest body a read takes: a listing is far smaller.
 const MOST_READ: usize = 16 << 20;
 /// The longest line a followed feed may send: a Tender event is far
@@ -208,28 +211,27 @@ async fn follow(endpoint: &Endpoint, path: &str, came: impl Fn(Came)) {
         // its body, which may be quiet for hours, is not.
         let why = match tokio::time::timeout(READ_TIMEOUT, get(endpoint, path)).await {
             Ok(Ok((response, _connection))) => {
+                let opened = tokio::time::Instant::now();
                 let mut body = response.into_body();
                 let mut lines = Lines::default();
-                loop {
+                let why = loop {
                     match body.frame().await {
                         Some(Ok(frame)) => {
                             // Trailers, which a feed doesn't use, carry no lines.
                             let Ok(data) = frame.into_data() else { continue };
                             match lines.feed(&data) {
-                                Ok(whole) => {
-                                    // A feed that ends as soon as it opens waits longer each time.
-                                    if !whole.is_empty() {
-                                        wait = FIRST_FOLLOW_WAIT;
-                                    }
-                                    whole.into_iter().for_each(|line| came(Came::Line(line)));
-                                }
+                                Ok(whole) => whole.into_iter().for_each(|line| came(Came::Line(line))),
                                 Err(why) => break why,
                             }
                         }
                         Some(Err(error)) => break error.to_string(),
                         None => break "it ended".to_owned(),
                     }
+                };
+                if opened.elapsed() >= FOLLOW_SETTLE {
+                    wait = FIRST_FOLLOW_WAIT;
                 }
+                why
             }
             Ok(Err(why)) => why,
             Err(_) => format!("no answer within {READ_TIMEOUT:?}"),
@@ -292,7 +294,19 @@ async fn get(endpoint: &Endpoint, path: &str) -> Result<(Response<Incoming>, Con
     };
     match response.0.status() {
         status if status.is_success() => Ok(response),
-        status => Err(format!("HTTP {status}")),
+        status => {
+            // An error body's message, as Tender's `{"code", "message"}` gives it.
+            let (response, _connection) = response;
+            let body = Limited::new(response.into_body(), 4 << 10).collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+            let message = serde_json::from_slice::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|json| json.get("message").and_then(|m| m.as_str()).map(str::to_owned))
+                .filter(|m| !m.is_empty());
+            Err(match message {
+                Some(message) => format!("HTTP {status}: {message}"),
+                None => format!("HTTP {status}"),
+            })
+        }
     }
 }
 

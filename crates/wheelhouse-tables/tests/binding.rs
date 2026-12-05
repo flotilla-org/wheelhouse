@@ -140,6 +140,9 @@ async fn serve_feed(mut conn: Box<dyn Stream>, state: Arc<Mutex<Option<BindingSt
     let line = |event: &Event| serde_json::to_string(event).unwrap() + "\n";
     let mut out = String::from("HTTP/1.1 200 OK\r\ncontent-type: application/jsonl\r\nconnection: close\r\n\r\n");
     out += &line(&Event::Epoch { epoch: "1".into() });
+    // An event this Wheelhouse doesn't know, as a newer Tender may send,
+    // changes nothing.
+    out += "{\"event\":\"something_new\",\"detail\":1}\n";
     let now = state.lock().unwrap().clone();
     if now.is_some() {
         out += &binding_event(now);

@@ -63,8 +63,8 @@ pub enum Route {
 /// The one place that decides where a subscription's tables are read: its
 /// `publication` through Tender, whatever else it names; Flotilla's own
 /// daemon with neither; and never a `daemon` (an ssh endpoint), which
-/// saved subscriptions may still name. `env` finds the local socket; `tender` gives Tender's runtime
-/// directory, asked only for a publication.
+/// saved subscriptions may still name. `env` finds the local socket;
+/// `tender` gives Tender's runtime directory, asked only for a publication.
 pub fn route(
     daemon: &str,
     publication: &str,
