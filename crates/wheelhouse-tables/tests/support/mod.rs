@@ -17,6 +17,7 @@ pub fn listing() -> Listing {
     Listing::from_json(&json!({"kinds": [
         {"kind": "Project", "root": "projects", "tables": ["projects"], "subjects": ["projects"], "facets": ["projects"]},
         {"kind": "Convoy", "root": "convoys", "tables": ["convoys", "convoy", "convoy_subjects"], "subjects": ["convoys", "convoy_subjects"], "facets": ["convoys"]},
+        {"kind": "ChangeRequest", "tables": ["change_request"], "subjects": ["change_request"]},
         {"kind": "AgentSession", "tables": ["agent_session"], "subjects": ["agent_session"], "facets": ["agent_session"]},
         {"kind": "TerminalSession", "tables": ["terminal_session"], "facets": ["terminal_session"]},
         {"kind": "Process", "tables": ["process"], "facets": ["process"]},
@@ -63,6 +64,20 @@ pub fn description(table: &str) -> Json {
             "subject": {"field": "subject"},
             "foreignKeys": [{"fields": ["convoy"], "reference": {"resource": "convoys", "fields": ["metadata.name"]}, "relation": "parent"}],
         }),
+        // Named by its address, which the store declares its subject; its
+        // observations are null until the forge reports them.
+        "change_request" => {
+            let observed = |name: &str, values: &[&str]| json!({"name": name, "type": "string", "constraints": {"enum": values}});
+            json!({
+                "fields": [json!({"name": "address", "type": "address", "constraints": {"required": true}}), field("number", &[]),
+                    observed("state", &["Open", "Draft", "Merged", "Closed"]), observed("checks", &["Pass", "Fail", "Pending"]),
+                    observed("mergeable", &["Mergeable", "Conflicting"]),
+                    observed("review_decision", &["Approved", "ChangesRequested", "Required", "None"]),
+                    json!({"name": "actionable_at_head", "type": "boolean"})],
+                "primaryKey": ["address"],
+                "subject": {"field": "address"},
+            })
+        }
         "terminal_session" => json!({
             "fields": [field("resource.home", &["key"]), field("resource.name", &["key"]), field("agent_session.home", &[]), field("agent_session", &[]),
                 field("identity", &[]), field("scope", &[]), field("name", &[]), field("label", &[]), field("runtime_root", &[]), field("daemon", &[]),
@@ -110,6 +125,15 @@ pub fn session_address(name: &str, convoy: &str, role: &str) -> String {
 /// The `position`th subject `convoy` links, by its address.
 pub fn link(convoy: &str, position: i64, subject: &str, source: &str) -> Json {
     json!({"resource.home": "feta", "convoy": convoy, "position": position, "subject": subject, "source": source})
+}
+
+/// What a forge observed of the change request at `address`: its state,
+/// checks, mergeability, review decision and whether a review asks
+/// something of its head, each null until reported.
+pub fn change_request(address: &str, observed: [Option<&str>; 4], actionable_at_head: Option<bool>) -> Json {
+    let [state, checks, mergeable, review_decision] = observed;
+    json!({"address": address, "number": "5", "state": state, "checks": checks, "mergeable": mergeable,
+        "review_decision": review_decision, "actionable_at_head": actionable_at_head})
 }
 
 /// The provider's subjects, the core they feed, and the time.
