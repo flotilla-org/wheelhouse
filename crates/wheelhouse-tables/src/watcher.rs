@@ -39,6 +39,9 @@ const READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// most: Tender restarting is back within a second or two.
 const FIRST_FOLLOW_WAIT: Duration = Duration::from_millis(250);
 const MOST_FOLLOW_WAIT: Duration = Duration::from_secs(5);
+/// The longest line a followed feed may send: a Tender event is far
+/// shorter, so a longer one is a feed gone wrong, and it is read again.
+const MOST_LINE: usize = 256 << 10;
 
 /// What came for a slot.
 pub(crate) enum Came {
@@ -199,20 +202,20 @@ async fn read(endpoint: &Endpoint, path: &str) -> Result<Vec<u8>, String> {
 async fn follow(endpoint: &Endpoint, path: &str, came: impl Fn(Came)) {
     let mut wait = FIRST_FOLLOW_WAIT;
     loop {
-        let why = match get(endpoint, path).await {
-            Ok((response, _connection)) => {
+        // The headers are bounded, so a feed that never answers is lost;
+        // its body, which may be quiet for hours, is not.
+        let why = match tokio::time::timeout(READ_TIMEOUT, get(endpoint, path)).await {
+            Ok(Ok((response, _connection))) => {
                 wait = FIRST_FOLLOW_WAIT;
                 let mut body = response.into_body();
-                let mut line = Vec::new();
+                let mut lines = Lines::default();
                 loop {
                     match body.frame().await {
                         Some(Ok(frame)) => {
                             let Ok(data) = frame.into_data() else { continue };
-                            for &byte in data.iter() {
-                                match byte {
-                                    b'\n' => came(Came::Line(std::mem::take(&mut line))),
-                                    _ => line.push(byte),
-                                }
+                            match lines.feed(&data) {
+                                Ok(whole) => whole.into_iter().for_each(|line| came(Came::Line(line))),
+                                Err(why) => break why,
                             }
                         }
                         Some(Err(error)) => break error.to_string(),
@@ -220,11 +223,35 @@ async fn follow(endpoint: &Endpoint, path: &str, came: impl Fn(Came)) {
                     }
                 }
             }
-            Err(why) => why,
+            Ok(Err(why)) => why,
+            Err(_) => format!("no answer within {READ_TIMEOUT:?}"),
         };
         came(Came::Lost(why));
         tokio::time::sleep(wait).await;
         wait = (wait * 2).min(MOST_FOLLOW_WAIT);
+    }
+}
+
+/// A feed's bytes as lines, each at most [`MOST_LINE`] long.
+#[derive(Default)]
+struct Lines {
+    partial: Vec<u8>,
+}
+
+impl Lines {
+    /// The lines `data` completes, or why the feed can't be read on.
+    fn feed(&mut self, data: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+        let mut whole = Vec::new();
+        for &byte in data {
+            match byte {
+                b'\n' => whole.push(std::mem::take(&mut self.partial)),
+                _ => self.partial.push(byte),
+            }
+            if self.partial.len() > MOST_LINE {
+                return Err(format!("a line longer than {MOST_LINE} bytes"));
+            }
+        }
+        Ok(whole)
     }
 }
 
@@ -250,12 +277,27 @@ async fn get(endpoint: &Endpoint, path: &str) -> Result<(Response<Incoming>, Con
         #[cfg(unix)]
         Endpoint::Unix(socket) => send(UnixStream::connect(socket).await, request).await?,
         #[cfg(windows)]
-        Endpoint::Pipe(pipe) => send(ClientOptions::new().open(pipe), request).await?,
+        Endpoint::Pipe(pipe) => send(open_pipe(pipe).await, request).await?,
         _ => return Err("reads only a Local Endpoint: a Unix socket, or a named pipe on Windows".into()),
     };
     match response.0.status() {
         status if status.is_success() => Ok(response),
         status => Err(format!("HTTP {status}")),
+    }
+}
+
+/// A named pipe, waiting out a moment when every instance is busy, as one
+/// is while its server makes the next.
+#[cfg(windows)]
+async fn open_pipe(pipe: &std::path::Path) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let mut tries = 0;
+    loop {
+        match ClientOptions::new().open(pipe) {
+            Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY) && tries < 20 => tries += 1,
+            opened => return opened,
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -275,6 +317,15 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_feed_splits_into_lines_and_gives_up_on_one_too_long() {
+        let mut lines = Lines::default();
+        assert_eq!(lines.feed(b"a\nb").unwrap(), [b"a".to_vec()]);
+        assert_eq!(lines.feed(b"c\n\n").unwrap(), [b"bc".to_vec(), Vec::new()]);
+        assert!(lines.feed(&vec![b'x'; MOST_LINE]).is_ok());
+        assert!(lines.feed(b"x").unwrap_err().contains("longer than"));
+    }
 
     #[test]
     fn a_slot_asked_again_gives_nothing_of_its_earlier_request() {

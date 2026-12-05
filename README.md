@@ -314,13 +314,18 @@ producer's shell recipe opens a terminal in its root. It does not use the legacy
 grouping tree in Andamento's Zellij template, which native snapshots deliberately
 omit.
 
-The launcher asks for a subscription to `--publication`, else `WHEELHOUSE_PUBLICATION`
-(another host's flotillad, `tender/<fingerprint>:flotilla/http`), else Flotilla's own
-daemon (`--flotilla_subscription[:<publication>]`), which Wheelhouse adds to the
-Dashboard unless it has one. `--daemon` (else `FLOTILLA_DAEMON`) is only what the UI's
-processes inherit: with it and no publication, the launcher says a daemon over ssh no
-longer subscribes the Dashboard, and adds no subscription. It starts no Flotilla, and
-doesn't rebuild one; a subject's Attach runs `flotilla` from its terminal's `PATH`.
+The launcher asks Wheelhouse for one Flotilla subscription
+(`--flotilla_subscription[:<publication>]`), which Wheelhouse adds to the Dashboard
+unless it has one:
+
+| Flag | Else | Effect |
+|---|---|---|
+| `--publication` | `WHEELHOUSE_PUBLICATION` | Subscribes to another host's flotillad, `tender/<fingerprint>:flotilla/http`. Required on Windows. |
+| neither, nor a daemon | | Subscribes to Flotilla's own daemon on this machine. |
+| `--daemon` | `FLOTILLA_DAEMON` | Only what the UI's processes inherit. With no publication, the launcher says a daemon over ssh no longer subscribes the Dashboard, and adds no subscription. |
+
+It starts no Flotilla, and doesn't rebuild one; a subject's Attach runs `flotilla`
+from its terminal's `PATH`.
 
 ```sh
 # Git facts only; adds no Flotilla subscription (ones the Dashboard has still connect).

@@ -61,9 +61,9 @@ pub enum Route {
 }
 
 /// The one place that decides where a subscription's tables are read: its
-/// `publication` through Tender, Flotilla's own daemon with neither, and
-/// never a `daemon` (an ssh endpoint), which saved subscriptions may still
-/// name. `env` finds the local socket; `tender` gives Tender's runtime
+/// `publication` through Tender, whatever else it names; Flotilla's own
+/// daemon with neither; and never a `daemon` (an ssh endpoint), which
+/// saved subscriptions may still name. `env` finds the local socket; `tender` gives Tender's runtime
 /// directory, asked only for a publication.
 pub fn route(
     daemon: &str,
@@ -71,12 +71,12 @@ pub fn route(
     env: impl Fn(&str) -> Option<OsString>,
     tender: impl FnOnce() -> Result<PathBuf, String>,
 ) -> Result<Route, String> {
-    if !daemon.is_empty() {
-        return Err(OVER_SSH.to_owned());
-    }
     if !publication.is_empty() {
         let runtime = tender().map_err(|e| format!("failed: no Tender runtime directory here ({e})"))?;
         return Binding::new(publication, &runtime).map(Route::Binding);
+    }
+    if !daemon.is_empty() {
+        return Err(OVER_SSH.to_owned());
     }
     if !cfg!(unix) {
         return Err(NO_LOCAL.to_owned());
@@ -211,6 +211,8 @@ pub struct Provider {
     /// The listing is to be read again, while a table is refused.
     relisting: bool,
     binding: Option<Following>,
+    /// A line of Tender's feed couldn't be read, and was said so once.
+    unread: bool,
 }
 
 impl Provider {
@@ -220,7 +222,16 @@ impl Provider {
         let watcher = Watcher::start(Options::new(endpoint), wake)?;
         watcher.read(LISTING, "/tables");
         let subjects = Subjects::new(&Listing::default());
-        Ok(Provider { watcher, subjects, listing: None, watches: BTreeMap::new(), lost: false, relisting: false, binding: None })
+        Ok(Provider {
+            watcher,
+            subjects,
+            listing: None,
+            watches: BTreeMap::new(),
+            lost: false,
+            relisting: false,
+            binding: None,
+            unread: false,
+        })
     }
 
     /// Reads the flotillad behind `binding`'s Local Endpoint, following
@@ -303,8 +314,14 @@ impl Provider {
         }
         let event = match serde_json::from_slice::<TenderEvent>(line) {
             Ok(event) => event,
-            // One Tender added since; the rest of the feed still counts.
-            Err(_) => return,
+            // One Tender added since, or a line gone wrong; the rest of the
+            // feed still counts.
+            Err(error) => {
+                if !std::mem::replace(&mut self.unread, true) {
+                    eprintln!("Tender's feed sent an event this Wheelhouse doesn't read ({error}); it is skipped, as others will be");
+                }
+                return;
+            }
         };
         let was = binding.following();
         binding.heard(event);
@@ -420,7 +437,8 @@ mod tests {
         assert_eq!(binding.endpoint, local(paths::binding_path(Path::new("/run/user/1000/tender"), &id)));
         assert_eq!(binding.control, local("/run/user/1000/tender/control".into()));
         assert_eq!(super::route("ssh://feta", "", env(&home), unused), Err(OVER_SSH.to_owned()));
-        assert_eq!(super::route("ssh://feta", "tender/ab12:flotilla/http", env(&home), unused), Err(OVER_SSH.to_owned()));
+        let both = super::route("ssh://feta", "tender/ab12:flotilla/http", env(&home), runtime);
+        assert!(matches!(both, Ok(Route::Binding(ref b)) if b.publication == id), "a publication wins: {both:?}");
         let own = super::route("", "", env(&home), unused);
         match cfg!(unix) {
             true => {
