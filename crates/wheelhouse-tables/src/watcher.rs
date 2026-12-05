@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use binnacle_described::HostRequest;
 use binnacle_described_http::{Endpoint, Event, Options, Transport};
-use http_body_util::{BodyExt, Empty};
+use http_body_util::{BodyExt, Empty, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::client::conn::http1;
 use hyper::{header, Request, Response};
@@ -39,6 +39,8 @@ const READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// most: Tender restarting is back within a second or two.
 const FIRST_FOLLOW_WAIT: Duration = Duration::from_millis(250);
 const MOST_FOLLOW_WAIT: Duration = Duration::from_secs(5);
+/// The largest body a read takes: a listing is far smaller.
+const MOST_READ: usize = 16 << 20;
 /// The longest line a followed feed may send: a Tender event is far
 /// shorter, so a longer one is a feed gone wrong, and it is read again.
 const MOST_LINE: usize = 256 << 10;
@@ -193,7 +195,7 @@ async fn read_until_served(endpoint: &Endpoint, path: &str) -> Vec<u8> {
 /// only for watches.
 async fn read(endpoint: &Endpoint, path: &str) -> Result<Vec<u8>, String> {
     let (response, _connection) = get(endpoint, path).await?;
-    let body = response.into_body().collect().await.map_err(|e| e.to_string())?.to_bytes();
+    let body = Limited::new(response.into_body(), MOST_READ).collect().await.map_err(|e| e.to_string())?.to_bytes();
     Ok(body.to_vec())
 }
 
