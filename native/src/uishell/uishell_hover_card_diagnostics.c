@@ -464,7 +464,7 @@ uishell_hover_card_diagnostics(RD_WindowState *ws)
   // Render current detail fields through the production body in both states.
   // A LIVE observation exercises the existing preview demand and drawing box,
   // without starting a test terminal or altering the daily-driver inventory.
-  String8 config = str8_cstring((char *)uishell_sidebar_subject_config);
+  String8 config = str8_cstring((char *)uishell_sidebar_daily_config);
   fixture.core = wheelhouse_create(config.str, config.size, 0);
   CardCheck(fixture.core != 0, "render fixture initializes");
   if(fixture.core)

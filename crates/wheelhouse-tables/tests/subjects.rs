@@ -131,7 +131,7 @@ fn a_table_of_several_kinds_gives_each_row_its_addresses_kind() {
         .collect();
     assert_eq!(linked, [named("cr", CR), named("issue", ISSUE)]);
     let card = fleet.sidebar.detail_card(&fleet.entity("cr", CR)).expect("its card");
-    assert_eq!(card.label, CR, "captioned by its address");
+    assert_eq!(card.label, "org/repo!5", "captioned as its forge writes it");
 }
 
 /// A linked change request's chip is coloured by the readiness its
@@ -142,7 +142,7 @@ fn a_change_requests_chip_presents_its_readiness() {
     let mut fleet = crewed();
     fleet.rows("convoy_subjects", vec![link("c1", 0, CR, "operator")]);
     let readiness = |fleet: &Fleet| {
-        let node = find(&fleet.sidebar, "cr", CR).expect("the convoy's change request chip");
+        let node = find(&fleet.sidebar, "cr", &reference(CR)).expect("the convoy's change request chip");
         let card = fleet.sidebar.detail_card(&fleet.entity("cr", CR)).expect("its card");
         let fact = card.fields.iter().find(|f| f.name == "readiness").and_then(|f| f.text.clone());
         assert_eq!(fact.as_deref(), node.content.presented.status.as_deref(), "its card says what its chip presents");

@@ -245,7 +245,7 @@ uishell_sidebar_saved_header_diagnostics(RD_WindowState *ws, UIShell_ControlledS
   cfg_node_unhook(rd_state->cfg, owner, saved_sizing);
   UIShell_SidebarState *saved_sidebar = ws->sidebar;
   UIShell_SidebarState fixture = {.initialized = 1};
-  String8 daily = str8_cstring((char *)uishell_sidebar_subject_config);
+  String8 daily = str8_cstring((char *)uishell_sidebar_daily_config);
   char *error = 0;
   fixture.core = wheelhouse_create(daily.str, daily.size, &error);
   B32 ok = uishell_sidebar_result(&fixture, fixture.core != 0, error);
@@ -350,7 +350,7 @@ uishell_sidebar_close_middle_diagnostics(RD_WindowState *ws, UIShell_ControlledS
   cfg_node_unhook(rd_state->cfg, window, saved_sizing);
   UIShell_SidebarState *saved_sidebar = ws->sidebar;
   UIShell_SidebarState fixture = {.initialized = 1};
-  String8 daily = str8_cstring((char *)uishell_sidebar_subject_config);
+  String8 daily = str8_cstring((char *)uishell_sidebar_daily_config);
   char *error = 0;
   fixture.core = wheelhouse_create(daily.str, daily.size, &error);
   CloseFailure(!uishell_sidebar_result(&fixture, fixture.core != 0, error));
@@ -469,8 +469,8 @@ uishell_sidebar_docking_diagnostics(RD_WindowState *ws)
   CFG_Node *saved_sizing = cfg_node_child_from_string(window, str8_lit("sidebar_layout_sized"));
   cfg_node_unhook(rd_state->cfg, window, saved_sizing);
   UIShell_SidebarState *saved_sidebar = ws->sidebar;
-  B32 saved_fixture = uishell_sidebar_fixture, saved_subject = uishell_sidebar_subject_fixture;
-  uishell_sidebar_fixture = 1; uishell_sidebar_subject_fixture = 0;
+  B32 saved_fixture = uishell_sidebar_fixture;
+  uishell_sidebar_fixture = 1;
   UIShell_ControlledSplit split = uishell_root_controlled_split_from_window(scratch.arena, window);
   UIShell_SidebarState unavailable = {.initialized = 1};
   ws->sidebar = &unavailable;
@@ -751,7 +751,7 @@ uishell_sidebar_docking_diagnostics(RD_WindowState *ws)
   // A display value crosses to a new core instance in the core's dashboard
   // record, imported before the first delta as at startup.
   UIShell_SidebarState display = {0};
-  String8 daily = str8_cstring((char *)uishell_sidebar_subject_config);
+  String8 daily = str8_cstring((char *)uishell_sidebar_daily_config);
   char *error = 0;
   display.core = wheelhouse_create(daily.str, daily.size, &error);
   DockFailure(!uishell_sidebar_result(&display, display.core != 0, error));
@@ -941,7 +941,7 @@ uishell_sidebar_docking_diagnostics(RD_WindowState *ws)
   if(test_positions != &cfg_nil_node) { cfg_node_release(rd_state->cfg, test_positions); }
   if(saved_positions != &cfg_nil_node) { cfg_node_insert_child(rd_state->cfg, window, window->last, saved_positions); }
   uishell_sidebar_release(state);
-  ws->sidebar = saved_sidebar; uishell_sidebar_fixture = saved_fixture; uishell_sidebar_subject_fixture = saved_subject;
+  ws->sidebar = saved_sidebar; uishell_sidebar_fixture = saved_fixture;
   ui_select_state(saved_ui); ui_state_release(test_ui);
   scratch_end(scratch);
   fprintf(stderr, "Sidebar docking diagnostics: %u failures\n", failures);

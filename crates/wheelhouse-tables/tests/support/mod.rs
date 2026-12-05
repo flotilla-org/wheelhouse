@@ -58,7 +58,8 @@ pub fn description(table: &str) -> Json {
         }),
         // A subject table of more than one kind: its description names none.
         "convoy_subjects" => json!({
-            "fields": [field("resource.home", &["key"]), field("convoy", &["key"]), field("position", &["key"]), field("subject", &["caption"]),
+            "fields": [field("resource.home", &["key"]), field("convoy", &["key"]), field("position", &["key"]), field("subject", &[]),
+                field("reference", &["caption"]),
                 field("source", &["badge"])],
             "primaryKey": ["resource.home", "convoy", "position"],
             "subject": {"field": "subject"},
@@ -124,7 +125,18 @@ pub fn session_address(name: &str, convoy: &str, role: &str) -> String {
 
 /// The `position`th subject `convoy` links, by its address.
 pub fn link(convoy: &str, position: i64, subject: &str, source: &str) -> Json {
-    json!({"resource.home": "feta", "convoy": convoy, "position": position, "subject": subject, "source": source})
+    json!({"resource.home": "feta", "convoy": convoy, "position": position, "subject": subject, "reference": reference(subject),
+        "source": source})
+}
+
+/// A linked subject as its forge writes it, which flotillad captions a link
+/// by: `org/repo!5` for `forge:github/repo:org%2Frepo/cr:5`, `org/repo#7`
+/// for an issue.
+pub fn reference(address: &str) -> String {
+    let mut parts = address.split('/');
+    let repo = parts.find_map(|part| part.strip_prefix("repo:")).unwrap_or_default().replace("%2F", "/");
+    let (kind, number) = address.rsplit('/').next().and_then(|last| last.split_once(':')).unwrap_or_default();
+    format!("{repo}{}{number}", if kind == "cr" { "!" } else { "#" })
 }
 
 /// What a forge observed of the change request at `address`: its state,
