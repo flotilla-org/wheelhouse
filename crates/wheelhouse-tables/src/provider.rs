@@ -258,10 +258,15 @@ impl Provider {
     pub fn poll(&mut self) -> Vec<MetadataPatch> {
         for (slot, came) in self.watcher.take() {
             match (slot, came) {
-                (LISTING, Came::Read(body)) => match Listing::from_json_bytes(&body) {
-                    Ok(listing) => self.relist(listing),
-                    Err(error) => eprintln!("flotillad's listing isn't one ({error}); its tables aren't read"),
-                },
+                (LISTING, Came::Read(body)) => {
+                    // Even a listing that doesn't parse ends this read, so a
+                    // refused table still has it read again later.
+                    self.relisting = false;
+                    match Listing::from_json_bytes(&body) {
+                        Ok(listing) => self.relist(listing),
+                        Err(error) => eprintln!("flotillad's listing isn't one ({error}); its tables aren't read"),
+                    }
+                }
                 (FEED, Came::Line(line)) => self.heard(&line),
                 (FEED, Came::Lost(why)) => {
                     // Each connection to the feed gives Tender's whole state
@@ -334,7 +339,6 @@ impl Provider {
     }
 
     fn relist(&mut self, listing: Listing) {
-        self.relisting = false;
         let changed = self.listing.as_ref().is_some_and(|before| *before != listing);
         for table in self.subjects.relist(&listing) {
             self.watcher.close(slot(table));
