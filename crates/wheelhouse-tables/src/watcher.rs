@@ -20,6 +20,7 @@ use hyper::body::{Bytes, Incoming};
 use hyper::client::conn::http1;
 use hyper::{header, Request, Response};
 use hyper_util::rt::TokioIo;
+use tender_types::api;
 use tokio::io::{AsyncRead, AsyncWrite};
 #[cfg(windows)]
 use tokio::net::windows::named_pipe::ClientOptions;
@@ -295,18 +296,21 @@ async fn get(endpoint: &Endpoint, path: &str) -> Result<(Response<Incoming>, Con
     match response.0.status() {
         status if status.is_success() => Ok(response),
         status => {
-            // An error body's message, as Tender's `{"code", "message"}` gives it.
             let (response, _connection) = response;
             let body = Limited::new(response.into_body(), 4 << 10).collect().await.map(|b| b.to_bytes()).unwrap_or_default();
-            let message = serde_json::from_slice::<serde_json::Value>(&body)
-                .ok()
-                .and_then(|json| json.get("message").and_then(|m| m.as_str()).map(str::to_owned))
-                .filter(|m| !m.is_empty());
-            Err(match message {
-                Some(message) => format!("HTTP {status}: {message}"),
-                None => format!("HTTP {status}"),
-            })
+            Err(refusal(Some(status.as_u16()), &body))
         }
+    }
+}
+
+/// Why a watch was refused: the error body's message, else its status.
+pub(crate) fn refusal(status: Option<u16>, body: &[u8]) -> String {
+    let message = serde_json::from_slice::<api::ErrorBody>(body).ok().map(|e| e.message).filter(|m| !m.is_empty());
+    match (status, message) {
+        (Some(status), Some(message)) => format!("HTTP {status}: {message}"),
+        (Some(status), None) => format!("HTTP {status}"),
+        (None, Some(message)) => message,
+        (None, None) => String::from_utf8_lossy(body).into_owned(),
     }
 }
 
@@ -366,5 +370,12 @@ mod tests {
         came.send((1, 1, Came::Event(Event::Ended))).unwrap();
         let slots: Vec<u64> = watcher.take().into_iter().map(|(slot, _)| slot).collect();
         assert_eq!(slots, [0, 1], "slot 0's latest end and slot 1's");
+    }
+
+    #[test]
+    fn a_refusal_says_the_servers_message_or_its_status() {
+        assert_eq!(refusal(Some(403), br#"{"code":"denied","message":"not for host callers"}"#), "HTTP 403: not for host callers");
+        assert_eq!(refusal(Some(404), b"no"), "HTTP 404");
+        assert_eq!(refusal(None, b"no named pipes here"), "no named pipes here");
     }
 }

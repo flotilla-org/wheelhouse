@@ -26,7 +26,7 @@ use tender_types::{paths, BindingState, PublicationId, UnavailableReason};
 use wheelhouse_core::MetadataPatch;
 
 use crate::subjects::{Subjects, TableId};
-use crate::watcher::{Came, Watcher};
+use crate::watcher::{refusal, Came, Watcher};
 use crate::Wake;
 
 /// What a subscription to a daemon reached over ssh shows: Wheelhouse no
@@ -208,7 +208,8 @@ pub struct Provider {
     watches: BTreeMap<TableId, Watch>,
     /// A watch lost its connection since the listing was last read.
     lost: bool,
-    /// The listing is to be read again, while a table is refused.
+    /// The listing is to be read again, while a table is refused. `retry()`
+    /// reads it now instead, which replaces the read waiting in its slot.
     relisting: bool,
     binding: Option<Following>,
     /// A line of Tender's feed couldn't be read, and was said so once.
@@ -392,17 +393,6 @@ impl Provider {
     }
 }
 
-/// Why a watch was refused: the error body's message, else its status.
-fn refusal(status: Option<u16>, body: &[u8]) -> String {
-    let message = serde_json::from_slice::<api::ErrorBody>(body).ok().map(|e| e.message).filter(|m| !m.is_empty());
-    match (status, message) {
-        (Some(status), Some(message)) => format!("HTTP {status}: {message}"),
-        (Some(status), None) => format!("HTTP {status}"),
-        (None, Some(message)) => message,
-        (None, None) => String::from_utf8_lossy(body).into_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,12 +498,5 @@ mod tests {
         let mut lost = following(None);
         lost.lost = Some("connection refused".into());
         assert_eq!(lost.status().as_deref(), Some("waiting: Tender isn't answering here (connection refused)"));
-    }
-
-    #[test]
-    fn a_refusal_says_the_servers_message_or_its_status() {
-        assert_eq!(refusal(Some(403), br#"{"code":"denied","message":"not for host callers"}"#), "HTTP 403: not for host callers");
-        assert_eq!(refusal(Some(404), b"no"), "HTTP 404");
-        assert_eq!(refusal(None, b"no named pipes here"), "no named pipes here");
     }
 }
