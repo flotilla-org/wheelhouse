@@ -38,7 +38,12 @@ pub struct Observed<'a> {
 pub(crate) fn of_row<'a>(cell: impl Fn(&str) -> Option<&'a Value>) -> &'static str {
     let text = |name: &str| cell(name).and_then(compared);
     let (state, checks, mergeable, review_decision) = (text("state"), text("checks"), text("mergeable"), text("review_decision"));
-    let actionable_at_head = text("actionable_at_head").and_then(|text| text.parse().ok());
+    // A boolean column, which compares as `true`/`false`; any case reads.
+    let actionable_at_head = text("actionable_at_head").and_then(|text| match text.to_ascii_lowercase().as_str() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    });
     readiness(&Observed {
         state: state.as_deref(),
         checks: checks.as_deref(),
@@ -164,6 +169,26 @@ mod tests {
             seen.insert(expected);
         }
         assert_eq!(seen.len(), 10, "every readiness is reached: {seen:?}");
+    }
+
+    /// `actionable_at_head` reads from the boolean the table gives, and from
+    /// text in any case.
+    #[test]
+    fn a_review_actionable_at_head_reads_as_the_table_gives_it() {
+        let ready = |actionable: Value| {
+            let cells = [
+                ("state", Value::Text("Open".into())),
+                ("checks", Value::Text("Pass".into())),
+                ("mergeable", Value::Text("Mergeable".into())),
+                ("review_decision", Value::Text("Approved".into())),
+                ("actionable_at_head", actionable),
+            ];
+            of_row(|name| cells.iter().find(|(n, _)| *n == name).map(|(_, v)| v))
+        };
+        assert_eq!(ready(Value::Bool(true)), "awaiting_review_response");
+        assert_eq!(ready(Value::Bool(false)), "ready_to_merge");
+        assert_eq!(ready(Value::Text("True".into())), "awaiting_review_response");
+        assert_eq!(ready(Value::Text("yes".into())), UNKNOWN, "not a boolean: not observed");
     }
 
     /// A variant reads the same however it is spelt: `ChangesRequested`, as

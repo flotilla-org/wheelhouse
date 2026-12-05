@@ -653,6 +653,8 @@ fn subject_lifecycle(subject: &EntityRef, facts: &ResolvedFacts, stale: bool) ->
             let state = metadata_entry_text(facts, KEY_SUBJECT_STATE).unwrap_or_default().to_ascii_lowercase();
             match state.as_str() {
                 "landed" | "abandoned" | "cancelled" | "ended" => SubjectLifecycle::Ended,
+                // A live state proves a subject live only once it's declared,
+                // as a convoy's phase does below; until then it's unknown.
                 "pending" | "active" | "interrupted" | "landing" | "live" if declared => SubjectLifecycle::Live,
                 _ => SubjectLifecycle::Unknown,
             }
