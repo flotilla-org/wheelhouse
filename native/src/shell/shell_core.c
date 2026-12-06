@@ -10507,13 +10507,19 @@ rd_window_frame(void)
     }
     
     //- rjf: draw background color
+    // The border follows the corners the OS rounds the window to: square, it
+    // runs off where they curve and the window is clipped.
+    F32 window_corner_radius = 0.f;
+#if OS_MAC
+    window_corner_radius = mac_wm_window_corner_radius(ws->os);
+#endif
     {
-      dr_rect(wm_client_rect_from_window(ws->os), base_background_color, 0, 0, 0);
+      dr_rect(wm_client_rect_from_window(ws->os), base_background_color, window_corner_radius, 0, 0);
     }
     
     //- rjf: draw window border
     {
-      dr_rect(wm_client_rect_from_window(ws->os), base_border_color, 0, 1.f, border_softness*0.5f);
+      dr_rect(wm_client_rect_from_window(ws->os), base_border_color, window_corner_radius, 1.f, border_softness*0.5f);
     }
     
     //- rjf: recurse & draw
