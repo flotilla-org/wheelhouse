@@ -1634,6 +1634,9 @@ struct UIShell_RtBucket
   U64 colors_hash;
   U64 glyph_epoch;
   U32 width_bits;
+  // Glyphs are rasterized at the window's scale: moving to a display of
+  // another density must redraw them, or they're scaled from the old one.
+  F32 raster_scale;
   B32 incomplete;
   U64 last_frame;
   // Glyph pages it draws from, kept from eviction while it shows.
@@ -6633,13 +6636,14 @@ WH_VIEW_UI_FUNCTION_DEF(rich_text)
       MemoryCopy(&width_bits, &width, sizeof(width_bits));
       U64 stamp = p->layout ? p->layout->stamp : p->node->version ^ ((U64)(U32)height << 32);
       if(b->bucket == 0 || b->incomplete || b->layout_stamp != stamp || b->colors_hash != t->colors_hash ||
-         b->glyph_epoch != glyph_epoch || b->width_bits != width_bits)
+         b->glyph_epoch != glyph_epoch || b->width_bits != width_bits || b->raster_scale != dr_raster_scale())
       {
         uishell_rt_build_bucket(s, b, p->node, p->layout, width, height);
         b->layout_stamp = stamp;
         b->colors_hash = t->colors_hash;
         b->glyph_epoch = uishell_rt_glyph_epoch();
         b->width_bits = width_bits;
+        b->raster_scale = dr_raster_scale();
         // A glyph not placed this frame is drawn by the next.
         if(b->incomplete) { rd_request_frame(); }
       }
