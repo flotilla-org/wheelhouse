@@ -45,10 +45,16 @@ illustrative. They show the shape, not the final grammar.
    flotilla.** Any subject may name a parent, and Wheelhouse follows the
    links as deep as they go. **Addresses stay flat.** An address is an
    identity and a parent is a mutable field, so re-parenting never renames
-   anything.
+   anything. One relation kind holds child, parent and home for every
+   subject (flotilla#4706).
+   - The forge's own parents and a convoy's "produces" are published as
+     derived relations beside the ones people write.
+   - **Projects nest only through `project.yaml` for now** and are fixed in
+     the tree. Their order in a list is a personal view setting.
 5. **What writes through to flotilla:**
    - **To flotilla,** so every machine and session sees it: re-parenting or
-     grouping flotilla subjects, and creating a labelled part.
+     grouping flotilla subjects (projects excepted), and creating a labelled
+     part.
    - **Kept in Wheelhouse:** local groups and workspaces, and references to
      flotilla subjects.
    - **Personal:** view settings (group-by, sort, Show filters, collapse)
@@ -58,11 +64,16 @@ illustrative. They show the shape, not the final grammar.
    children. A parent hidden by a filter (not just collapsed) shows, marked
    as shown because something inside is open. When the workspace closes,
    the tree goes back to the rules. Saved state never changes.
-7. **Flotilla marks which parent link is home.** For a change request it is
-   the convoy that produces it, and convoys that only work on it hold
-   references. With no mark, Wheelhouse uses a stable order: the first
-   parent by address. Re-homing a subject for yourself is a personal
-   override.
+7. **Flotilla marks which parent link is home.**
+   - By default, for a change request, home is the convoy that produces
+     it. Convoys that only work on it hold references.
+   - **A person's move wins home.** It is written to flotilla like any
+     re-parenting.
+   - A change request moved away from its producing convoy still shows
+     under that convoy as a reference, and the convoy's exit conditions are
+     unchanged.
+   - With no mark, Wheelhouse uses a stable order: the first parent by
+     address.
 
 ### Drawing it
 
@@ -220,9 +231,10 @@ view parent="convoy:big-task" { show "sessions" }
 ## Work this needs
 
 - **Flotilla:**
-  - a generic parent relation, with parent as a mutable field;
-  - a home mark on parent links;
-  - a write path for re-parenting.
+  - flotilla#4706: one relation kind for parent and home, with derived
+    relations and a write path from Wheelhouse;
+  - flotilla#4707: `web_url` on the issues table;
+  - flotilla#4695: a convoy offers Attach only when it has a terminal.
 - **Wheelhouse core:**
   - the rule engine and the flat row list;
   - reveal, summary rows and group nodes;
