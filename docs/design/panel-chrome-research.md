@@ -322,3 +322,11 @@ https://grafana.com/docs/grafana/latest/dashboards/use-dashboards/
 - Have panels and views *declare* their actions, identity and status with placement hints (`primary`, `secondary`, `overflow`) instead of drawing them. A later "big picture" or touch shell can then render them as ornaments, radial menus or a QAM overlay.
 - Keep Harpoon-style ordinal marks and typed quick-switch prefixes over semantic metadata (kind: terminal / web / agent / log; status: waiting). Expose each as a stable URI so that external launchers (Raycast deeplinks, Stream Deck, Talon) can target "agent chat waiting for input #2".
 - Store layouts as named presets, separate from user edits, with "reset to preset". This leaves room for a 10-foot preset (one maximized view plus a strip) and a phone preset (single view plus a switcher) without designing them now.
+
+---
+
+## Notes from the first review (2026-12-06)
+
+- A panel that hides its strip still needs a quick way to change view: a hotkey to cycle or pick its views, with a brief HUD. It must be a Cmd/Ctrl chord, since terminals and agents take the bare keys. (Prototype: ⌥] / ⌥[ / ⌥1–9.)
+- Side tabs: both a side list and rotated text (JetBrains-style stripes) are valid options. Keep both as tab styles.
+- Beyond hiding the strip, the panel title itself could be left out when the context makes it obvious, e.g. a chart whose axis or legend already names it. The first version could use simple rules. Later, a small decision model (e.g. Jev) could decide, through a service located via Tender. Several other presentation decisions will likely go the same way. Needs thought; no rush.
