@@ -325,8 +325,16 @@ def vertex_strides(shaders):
     for (shader, target), info in sorted(shaders.items()):
         if target != 'hlsl' or 'vs_main' not in info['entry_points']:
             continue
-        sizes = {semantic_str(sem): SCALAR_BYTES.get(sig[0], 0) * sig[1]
-                 for _, sem, _, sig in info['entry_points']['vs_main'][0] if sem}
+        sizes = {}
+        for _, sem, _, sig in info['entry_points']['vs_main'][0]:
+            if not sem:
+                continue
+            if sig[0] not in SCALAR_BYTES:
+                # A stride counted from a 0-byte guess would fail its
+                # StaticAssert with a number nobody could explain.
+                raise SystemExit('%s: vertex attribute %s has scalar type %s, which SCALAR_BYTES lacks'
+                                 % (shader, semantic_str(sem), sig[0]))
+            sizes[semantic_str(sem)] = SCALAR_BYTES[sig[0]] * sig[1]
         for c_size, sems in VERTEX_BUFFERS.get(shader, []):
             sems = [semantic_str(split_semantic(s)) for s in sems]
             if all(s in sizes for s in sems):
