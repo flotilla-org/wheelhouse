@@ -163,9 +163,7 @@ impl Seat {
 
     /// Its children's, for a node already placed.
     fn under(parent: &PlacementNode) -> Self {
-        // A node in a card is drawn a step out from its depth.
-        let in_card = parent.depth > 0 && parent.indent != indent_half_steps(parent.depth);
-        let seat = Self { in_card, depth: parent.depth, ..Self::top(Role::Section) };
+        let seat = Self { in_card: parent.in_card, depth: parent.depth, ..Self::top(Role::Section) };
         seat.child(parent.role, parent.collapsed, parent.children.iter().filter(|child| child.entity.kind == system::GROUP).count())
     }
 
@@ -211,6 +209,7 @@ impl Seat {
     fn place(&self, node: &mut PlacementNode, role: Role) {
         node.role = if role.is_row() && self.chip(node) { Role::Chip } else { role };
         node.depth = self.depth;
+        node.in_card = self.in_card;
         node.indent = indent_half_steps(self.depth - u32::from(self.in_card && self.depth > 0));
         // A card opens and closes on any children; a row only on those that
         // are rows while it's open: a subject chip stays a chip either way.
@@ -226,8 +225,6 @@ impl Seat {
 fn is_subject(kind: &str) -> bool {
     matches!(kind, "cr" | "issue")
 }
-
-impl Seat {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlacementNode {
@@ -270,6 +267,9 @@ pub struct PlacementNode {
     /// It has children to show and hide: it draws a disclosure.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub discloses: bool,
+    /// A card above it holds it: what its indent is a step less for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_card: bool,
     /// Retained even when collapsed, for inspection and native input handling.
     pub children: Vec<Rc<PlacementNode>>,
 }
@@ -494,6 +494,7 @@ impl SurfaceSnapshot {
                 depth: 0,
                 indent: 0,
                 discloses: false,
+                in_card: false,
                 children: Vec::new(),
             }));
         }
@@ -910,6 +911,7 @@ fn resolve_node(
         depth: 0,
         indent: 0,
         discloses: false,
+        in_card: false,
         children,
     })
 }

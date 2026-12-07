@@ -90,8 +90,10 @@ fn every_level_has_its_depth_and_deep_levels_compress() {
         node = child(&node, &format!("s{depth}"));
         assert_eq!((node.role, node.depth, node.indent), (Role::Row, depth, indent_half_steps(depth - 1)), "{:?}", node.entity);
     }
-    // No cap: past three steps each level is half a step further in.
-    assert_eq!(node.indent, 7 + 1);
+    // No cap: past three steps each level is half a step further in. The
+    // deepest is six steps in, five past its card's title: 3 whole + 2 half.
+    assert_eq!(node.indent, indent_half_steps(5));
+    assert_eq!(indent_half_steps(5), 2 * 3 + 2);
 }
 
 #[test]
@@ -111,7 +113,8 @@ fn inline_leaves_are_chips_in_a_card_or_as_subjects_or_while_collapsed() {
     assert_eq!(child(&convoy, "note").role, Role::Chip);
     // A node with children is never a chip.
     assert_eq!(child(&convoy, "s2").role, Role::Row);
-    // It discloses its rows; the deepest step has none.
+    // It discloses its rows, collapsed or not (its caret stays); the
+    // deepest step has none.
     assert!(convoy.discloses);
     assert!(!child(&child(&child(&child(&child(&convoy, "s2"), "s3"), "s4"), "s5"), "s6").discloses);
 }
