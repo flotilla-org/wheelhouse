@@ -40,6 +40,8 @@ internal WM_NativeSurface wm_native_surface(WM_Window window) { return wm_backen
 internal void wm_window_presented(WM_Window window) { return wm_backend->window_presented(window); }
 internal B32 wm_window_frame_ready(WM_Window window) { return wm_backend->window_frame_ready(window); }
 internal B32 wm_window_frame_pending(WM_Window window) { return wm_backend->window_frame_pending(window); }
+internal WM_Window wm_window_popup(WM_Window owner, B32 shown, Rng2F32 rect) { return wm_backend->window_popup(owner, shown, rect); }
+internal Rng2F32 wm_window_popup_bounds(WM_Window owner) { return wm_backend->window_popup_bounds(owner); }
 internal WM_ExtWindow wm_focused_external_window(void) { return wm_backend->focused_external_window( ); }
 internal void wm_focus_external_window(WM_ExtWindow ext_window) { return wm_backend->focus_external_window(ext_window); }
 internal WM_MonitorArray wm_push_monitors_array(Arena *arena) { return wm_backend->push_monitors_array(arena); }

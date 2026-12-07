@@ -8232,6 +8232,14 @@ rd_window_frame(void)
       if(rd_state->frame_replay.inject_input) { ws->ui_events = rd_state->frame_replay.events; }
       ui_begin_build(ws->os, &ws->ui_events, &icon_info, ws->theme, &animation_info, rd_state->frame_dt, rd_state->frame_dt);
       ui_state->scroll_bars_reserved = wm_get_system_info()->scroll_bars_always_shown;
+      // PROTOTYPE (#841): with popup windows, the context menu may reach past
+      // the window to the screen's edges.
+      if(rd_setting_b32_from_name(str8_lit("popup_windows")) && wm_window_match(ws->popup_os, wm_window_zero()))
+      {
+        ws->popup_os = wm_window_popup(ws->os, 0, r2f32p(0, 0, 0, 0));
+      }
+      ui_state->ctx_menu_bounds = (rd_setting_b32_from_name(str8_lit("popup_windows")) && !wm_window_match(ws->popup_os, wm_window_zero()) ?
+                                   wm_window_popup_bounds(ws->os) : r2f32p(0, 0, 0, 0));
       if(rd_state->frame_replay.suppress_input) { ui_state->mouse = v2f32(-10000, -10000); }
       if(rd_state->frame_replay.inject_input) { ui_state->mouse = rd_state->frame_replay.mouse; }
       ui_push_font(rd_font_from_slot(RD_FontSlot_Main));
@@ -10473,6 +10481,27 @@ rd_window_frame(void)
   //- rjf: @window_frame_part draw UI
   //
   ws->draw_bucket = dr_bucket_make();
+  // PROTOTYPE (#841): an open context menu draws into its own popup window,
+  // placed over it with room for its shadow, in that window's coordinates.
+  UI_Box *popup_root = &ui_nil_box;
+  ws->popup_bucket = 0;
+  if(!wm_window_match(ws->popup_os, wm_window_zero()))
+  {
+    UI_Box *menu_root = ws->ui->ctx_menu_root;
+    B32 shown = (rd_setting_b32_from_name(str8_lit("popup_windows")) &&
+                 !ui_box_is_nil(menu_root) && (ws->ui->ctx_menu_open || ws->ui->ctx_menu_open_t > 0.01f) &&
+                 dim_2f32(menu_root->rect).x > 1 && dim_2f32(menu_root->rect).y > 1);
+    if(shown)
+    {
+      F32 margin = 16.f;
+      ws->popup_rect = r2f32p(floor_f32(menu_root->rect.x0-margin), floor_f32(menu_root->rect.y0-margin),
+                              ceil_f32(menu_root->rect.x1+margin), ceil_f32(menu_root->rect.y1+margin));
+      if(r_handle_match(ws->popup_r, r_handle_zero())) { ws->popup_r = r_window_equip(ws->popup_os); }
+      ws->popup_bucket = dr_bucket_make();
+      popup_root = menu_root;
+    }
+    wm_window_popup(ws->os, shown, ws->popup_rect);
+  }
   DR_BucketScope(ws->draw_bucket)
     ProfScope("draw UI")
   {
@@ -10537,8 +10566,17 @@ rd_window_frame(void)
     B32 surface_child_changed_stack[8] = {0};
     U64 surface_box_count = 0;
     if(rd_state->preview_render_budget) { rd_workspace_surface_schedule(ws); }
+    B32 in_popup = 0;
     for(UI_Box *box = ui_root_from_state(ws->ui); !ui_box_is_nil(box);)
     {
+      // PROTOTYPE (#841): the popup's subtree draws into the popup's bucket.
+      if(box == popup_root)
+      {
+        dr_push_bucket(ws->popup_bucket);
+        dr_push_xform2d(make_translate_3x3f32(v2f32(-ws->popup_rect.x0, -ws->popup_rect.y0)));
+        in_popup = 1;
+      }
+
       // rjf: get corner radii
       F32 box_corner_radii[Corner_COUNT] =
       {
@@ -10607,7 +10645,8 @@ rd_window_frame(void)
         Mat3x3F32 scale_xform = make_scale_3x3f32(v2f32(1-box->squish, 1-box->squish));
         Mat3x3F32 origin2box_xform = make_translate_3x3f32(v2f32(box->rect.x0 + box_dim.x/2 - anchor_off.x, box->rect.y0 - anchor_off.y));
         Mat3x3F32 xform = mul_3x3f32(origin2box_xform, mul_3x3f32(scale_xform, box2origin_xform));
-        dr_push_xform2d(xform);
+        // Composed with the transform already in place (a popup's offset).
+        dr_push_xform2d(mul_3x3f32(dr_top_xform2d(), xform));
         dr_push_tex2d_sample_kind(R_Tex2DSampleKind_Linear);
       }
       
@@ -10622,7 +10661,7 @@ rd_window_frame(void)
       // rjf: blur background
       // (skipped inside a surface bracket - a blur pass would sever the surface's
       // UI pass & its result would composite under, not into, the surface)
-      if(do_background_blur && box->flags & UI_BoxFlag_DrawBackgroundBlur && surface_box_count == 0)
+      if(do_background_blur && box->flags & UI_BoxFlag_DrawBackgroundBlur && surface_box_count == 0 && !in_popup)
       {
         R_PassParams_Blur *params = dr_blur(pad_2f32(box->rect, 1.f), box->blur_size*(1-box->transparency), 0);
         MemoryCopyArray(params->corner_radii, box_corner_radii);
@@ -10861,6 +10900,8 @@ rd_window_frame(void)
       {
         Rng2F32 top_clip = dr_top_clip();
         Rng2F32 new_clip = (box->flags & UI_BoxFlag_ClipToRect) ? box->rect : pad_2f32(box->rect, -1);
+        // Clips are in the target's pixels, untransformed: a popup's are offset.
+        if(in_popup) { new_clip = shift_2f32(new_clip, v2f32(-ws->popup_rect.x0, -ws->popup_rect.y0)); }
         if(top_clip.x1 != 0 || top_clip.y1 != 0)
         {
           new_clip = intersect_2f32(new_clip, top_clip);
@@ -11117,6 +11158,14 @@ rd_window_frame(void)
           if(b->transparency != 0)
           {
             dr_pop_transparency();
+          }
+
+          // PROTOTYPE (#841): leaving the popup's subtree
+          if(b == popup_root && in_popup)
+          {
+            dr_pop_xform2d();
+            dr_pop_bucket();
+            in_popup = 0;
           }
         }
       }
@@ -12863,6 +12912,8 @@ rd_window_state_release(RD_WindowState *ws)
   rd_drag_kill_from_window(ws->cfg_id);
   uishell_sidebar_release(ws->sidebar);
   ui_state_release(ws->ui);
+  if(!r_handle_match(ws->popup_r, r_handle_zero())) { r_window_unequip(ws->popup_os, ws->popup_r); }
+  if(!wm_window_match(ws->popup_os, wm_window_zero())) { wm_window_close(ws->popup_os); }
   r_window_unequip(ws->os, ws->r);
   wm_window_close(ws->os);
   arena_release(ws->drop_completion_arena);
@@ -14097,6 +14148,12 @@ rd_frame(void)
         dr_submit_bucket(w->os, w->r, w->draw_bucket);
         r_window_end_frame(w->os, w->r);
         wm_window_presented(w->os);
+        if(w->popup_bucket != 0 && !r_handle_match(w->popup_r, r_handle_zero()))
+        {
+          r_window_begin_frame(w->popup_os, w->popup_r);
+          dr_submit_bucket(w->popup_os, w->popup_r, w->popup_bucket);
+          r_window_end_frame(w->popup_os, w->popup_r);
+        }
         w->render_pending = 0;
       }
     }

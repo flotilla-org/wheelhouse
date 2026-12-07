@@ -892,6 +892,11 @@ struct RD_WindowState
 
   // rjf: per-frame drawing state
   DR_Bucket *draw_bucket;
+  // PROTOTYPE (#841): the context menu drawn in a popup window of its own.
+  WM_Window popup_os;
+  R_Handle popup_r;
+  DR_Bucket *popup_bucket; // this frame's popup drawing, or 0
+  Rng2F32 popup_rect;      // in client coordinates
 
   // surface render-target cache, keyed by content (box key); see
   // UI_BoxFlag_RenderToSurface & the draw-walk surface bracketing

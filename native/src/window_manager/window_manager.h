@@ -339,6 +339,15 @@ internal void           wm_window_presented(WM_Window window);
 // managers without such a signal are always ready and never pending.
 internal B32            wm_window_frame_ready(WM_Window window);
 internal B32            wm_window_frame_pending(WM_Window window);
+// A window's popup: an ephemeral, borderless window that shows part of the
+// owner's UI past the owner's edges (a menu). It never takes focus; its input
+// arrives as the owner's events, in owner coordinates. Each owner has at most
+// one, made on first use and closed with the owner. `rect` is in the owner's
+// client coordinates. Zero where the window manager has no popups.
+internal WM_Window      wm_window_popup(WM_Window owner, B32 shown, Rng2F32 rect);
+// Where a popup may go, in the owner's client coordinates: the usable part of
+// the owner's screen, or the owner's client rect without popups.
+internal Rng2F32        wm_window_popup_bounds(WM_Window owner);
 
 ////////////////////////////////
 //~ rjf: @os_hooks External Windows (Implemented Per-OS)

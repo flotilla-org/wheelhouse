@@ -1421,6 +1421,11 @@ ui_end_build(void)
     if(!ui_box_is_nil(root))
     {
       Rng2F32 window_rect = wm_client_rect_from_window(ui_window());
+      // A menu in a popup window may reach past the window, to the screen's edges.
+      if(root == ui_state->ctx_menu_root && ui_state->ctx_menu_bounds.x1 > ui_state->ctx_menu_bounds.x0)
+      {
+        window_rect = ui_state->ctx_menu_bounds;
+      }
       Rng2F32 root_rect = root->rect;
       if(root == ui_state->tooltip_root && force_contain[idx])
       {

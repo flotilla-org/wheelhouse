@@ -808,6 +808,7 @@ struct UI_State
   B32 ctx_menu_anchor_above;
   B32 ctx_menu_open;
   B32 next_ctx_menu_open;
+  Rng2F32 ctx_menu_bounds; // where the menu may go; the window when empty
   F32 ctx_menu_open_t;
   UI_Key ctx_menu_key;
   B32 ctx_menu_changed;

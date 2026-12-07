@@ -193,6 +193,8 @@ WM_Key_COUNT,
 #define wm_window_presented WM_HOOK_NAME(window_presented)
 #define wm_window_frame_ready WM_HOOK_NAME(window_frame_ready)
 #define wm_window_frame_pending WM_HOOK_NAME(window_frame_pending)
+#define wm_window_popup WM_HOOK_NAME(window_popup)
+#define wm_window_popup_bounds WM_HOOK_NAME(window_popup_bounds)
 #define wm_focused_external_window WM_HOOK_NAME(focused_external_window)
 #define wm_focus_external_window WM_HOOK_NAME(focus_external_window)
 #define wm_push_monitors_array WM_HOOK_NAME(push_monitors_array)
@@ -254,6 +256,8 @@ internal WM_NativeSurface wm_native_surface(WM_Window window);\
 internal void wm_window_presented(WM_Window window);\
 internal B32 wm_window_frame_ready(WM_Window window);\
 internal B32 wm_window_frame_pending(WM_Window window);\
+internal WM_Window wm_window_popup(WM_Window owner, B32 shown, Rng2F32 rect);\
+internal Rng2F32 wm_window_popup_bounds(WM_Window owner);\
 internal WM_ExtWindow wm_focused_external_window(void);\
 internal void wm_focus_external_window(WM_ExtWindow ext_window);\
 internal WM_MonitorArray wm_push_monitors_array(Arena *arena);\
@@ -315,6 +319,8 @@ WM_NativeSurface (*native_surface)(WM_Window window);\
 void (*window_presented)(WM_Window window);\
 B32 (*window_frame_ready)(WM_Window window);\
 B32 (*window_frame_pending)(WM_Window window);\
+WM_Window (*window_popup)(WM_Window owner, B32 shown, Rng2F32 rect);\
+Rng2F32 (*window_popup_bounds)(WM_Window owner);\
 WM_ExtWindow (*focused_external_window)(void);\
 void (*focus_external_window)(WM_ExtWindow ext_window);\
 WM_MonitorArray (*push_monitors_array)(Arena *arena);\
@@ -376,6 +382,8 @@ wm_##prefix##_native_surface,\
 wm_##prefix##_window_presented,\
 wm_##prefix##_window_frame_ready,\
 wm_##prefix##_window_frame_pending,\
+wm_##prefix##_window_popup,\
+wm_##prefix##_window_popup_bounds,\
 wm_##prefix##_focused_external_window,\
 wm_##prefix##_focus_external_window,\
 wm_##prefix##_push_monitors_array,\

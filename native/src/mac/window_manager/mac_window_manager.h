@@ -18,6 +18,7 @@
 #import <AppKit/NSAccessibility.h>
 #import <AppKit/NSAlert.h>
 #import <AppKit/NSApplication.h>
+#import <AppKit/NSColor.h>
 #import <AppKit/NSCursor.h>
 #import <AppKit/NSDragging.h>
 #import <AppKit/NSEvent.h>
@@ -25,6 +26,7 @@
 #import <AppKit/NSMenu.h>
 #import <AppKit/NSMenuItem.h>
 #import <AppKit/NSOpenPanel.h>
+#import <AppKit/NSPanel.h>
 #import <AppKit/NSPasteboard.h>
 #import <AppKit/NSScreen.h>
 #import <AppKit/NSView.h>
@@ -113,6 +115,10 @@ struct MAC_WM_Window
   Rng2F32 title_bar_client_areas[MAC_WM_TITLE_BAR_CLIENT_AREA_CAP];
   B32 close_requested;
   B32 lose_focus_requested;
+  // A popup (wm_window_popup) is not in the window list: its events and
+  // lookups resolve to its owner.
+  MAC_WM_Window *popup;
+  MAC_WM_Window *owner;
 };
 
 typedef struct MAC_WM_State MAC_WM_State;
@@ -175,6 +181,7 @@ internal B32 mac_wm_window_pos_is_native_title_bar_control_area(MAC_WM_Window *w
 internal B32 mac_wm_window_pos_is_title_bar_client_area(MAC_WM_Window *window, Vec2F32 pos);
 internal Rng2F32 mac_wm_rect_from_ns_rect(NSRect rect);
 internal Vec2F32 mac_wm_client_pos_from_ns_point(MAC_WM_Window *window, NSPoint point);
+internal Vec2F32 mac_wm_client_pos_from_event(MAC_WM_Window *window, NSEvent *event);
 internal NSString *mac_wm_ns_string_from_string8(Arena *arena, String8 string);
 internal WM_Modifiers mac_wm_modifiers_from_ns_flags(NSEventModifierFlags flags);
 internal WM_Key mac_wm_key_from_key_code(unsigned short key_code, B32 *right_sided_out);
