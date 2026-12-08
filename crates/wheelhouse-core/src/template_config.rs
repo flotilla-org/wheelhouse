@@ -363,6 +363,19 @@ impl ExternalTemplateConfig {
                         region.name
                     )));
                 }
+                // Each subject has one home: two regions drawing the same
+                // roots would place each twice.
+                if let Some(other) = self
+                    .regions
+                    .iter()
+                    .take_while(|other| !std::ptr::eq(*other, region))
+                    .find(|other| other.roots.as_deref() == Some(roots))
+                {
+                    return Err(TemplateConfigError::Validation(format!(
+                        "regions {} and {} both name roots {roots}; each roots block is drawn once",
+                        other.name, region.name
+                    )));
+                }
             }
         }
         self.tree.validate(&visibility_names)?;

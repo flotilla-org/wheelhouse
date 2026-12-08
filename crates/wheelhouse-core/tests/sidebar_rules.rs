@@ -10,7 +10,7 @@ use common::{entity, patch, refs, text, Feed};
 use wheelhouse_core::presentation::{PlacementNode, PresentationState, Role, Section, SurfaceSnapshot, UNPLACED_WORKSPACES_SECTION};
 use wheelhouse_core::sidebar::{Action, Workspace};
 use wheelhouse_core::stream::StreamView;
-use wheelhouse_core::{tab_workspace_id, EntityRef, MetadataPatch, MetadataTarget, MetadataValue, Sidebar};
+use wheelhouse_core::{tab_workspace_id, DisplayVariableValue, EntityRef, MetadataPatch, MetadataTarget, MetadataValue, Sidebar};
 
 const DAILY_DRIVER: &str = include_str!("../../../data/sidebar/daily-driver.kdl");
 
@@ -335,4 +335,251 @@ fn deltas_build_the_snapshot() {
     sidebar.feed(500, [subject("session", "s", "coder", [a.clone()], "Ended")]);
     sidebar.observe(vec![], vec![]);
     check(&mut sidebar, &mut view, "the session ending and the orphan closing");
+}
+
+/// One thing done to a sidebar, to do again to a fresh one.
+#[derive(Clone)]
+enum Step {
+    Feed(u64, Vec<MetadataPatch>),
+    Observe(Vec<Workspace>),
+    Variable(&'static str, bool),
+}
+
+/// A sidebar kept across steps, and what was done to it: after each step,
+/// its kept evaluation must give what a fresh sidebar given the same steps
+/// gives.
+struct Twin {
+    sidebar: Sidebar,
+    steps: Vec<Step>,
+}
+
+impl Twin {
+    fn new() -> Self {
+        Self { sidebar: Sidebar::new(DAILY_DRIVER).unwrap(), steps: vec![] }
+    }
+
+    fn apply(sidebar: &mut Sidebar, step: &Step) {
+        match step {
+            Step::Feed(now, patches) => sidebar.feed(*now, patches.clone()),
+            Step::Observe(workspaces) => sidebar.observe(workspaces.clone(), vec![]),
+            Step::Variable(name, value) => sidebar.set_display_variable(name, Some(DisplayVariableValue::Bool(*value))).unwrap(),
+        }
+    }
+
+    /// Do `step`, then check the kept sidebar against a fresh one.
+    fn step(&mut self, what: &str, step: Step) -> SurfaceSnapshot {
+        Self::apply(&mut self.sidebar, &step);
+        self.steps.push(step);
+        let mut fresh = Sidebar::new(DAILY_DRIVER).unwrap();
+        for step in &self.steps {
+            Self::apply(&mut fresh, step);
+        }
+        let kept = self.sidebar.snapshot();
+        assert_eq!(StreamView::of(&kept), StreamView::of(&fresh.snapshot()), "kept and fresh differ after {what}");
+        kept.surface
+    }
+
+    fn feed(&mut self, what: &str, now: u64, patches: impl IntoIterator<Item = MetadataPatch>) -> SurfaceSnapshot {
+        self.step(what, Step::Feed(now, patches.into_iter().collect()))
+    }
+}
+
+fn landed(id: &str, parent: EntityRef) -> MetadataPatch {
+    subject("convoy", id, id, [parent], "Landed")
+}
+
+/// Every node presenting `entity` at home.
+fn homes(snapshot: &SurfaceSnapshot, entity: &EntityRef) -> Vec<PlacementNode> {
+    appearances(snapshot, entity).into_iter().filter(|node| !node.reference).collect()
+}
+
+/// An open subject stays at its home whatever would hide it there: a
+/// session that ends while its workspace is open, a landed convoy with Show
+/// finished off, an issue with Issues off. Closed, each is hidden.
+#[test]
+fn an_open_subject_stays_under_its_parent_whatever_hides_it() {
+    let (p, c) = (entity("project", "p"), entity("convoy", "c"));
+    let (session, done, issue) = (entity("session", "s"), entity("convoy", "done"), entity("issue", "i"));
+    let mut twin = Twin::new();
+    twin.feed(
+        "the fleet",
+        100,
+        [
+            project(),
+            convoy("c", p.clone()),
+            subject("session", "s", "coder", [c.clone()], "Live"),
+            landed("done", p.clone()),
+            subject("issue", "i", "I", [c.clone()], "Open"),
+            bind(1, &session),
+            bind(2, &done),
+            bind(3, &issue),
+        ],
+    );
+    twin.step("Issues off", Step::Variable("show-issues", false));
+    let closed = twin.feed("the session ending", 200, [subject("session", "s", "coder", [c.clone()], "Ended")]);
+    for entity in [&session, &done, &issue] {
+        assert!(appearances(&closed, entity).is_empty(), "closed, {entity:?} is hidden");
+    }
+    let open: Vec<Workspace> =
+        (1..=3).map(|tab| Workspace { position: tab as usize - 1, selected: tab == 1, ..workspace(tab, &format!("w{tab}")) }).collect();
+    let shown = twin.step("their workspaces opening", Step::Observe(open));
+    let project_node = tree(&shown).nodes.iter().find(|node| node.entity == p).unwrap().clone();
+    let convoy_node = child(&project_node, &c);
+    assert_eq!(segment(&child(&convoy_node, &session)), "session", "the ended session stays under its convoy");
+    assert_eq!(segment(&child(&project_node, &done)), "convoy", "the landed convoy stays under its project");
+    assert_eq!(segment(&child(&convoy_node, &issue)), "issue", "the issue stays under its convoy");
+    for entity in [&session, &done, &issue] {
+        assert_eq!(appearances(&shown, entity).len(), 1, "{entity:?} once, at home, not at the top");
+    }
+    assert!(tree(&shown).nodes.iter().all(|node| node.entity == p), "nothing jumps to the top");
+    let closed = twin.step("their workspaces closing", Step::Observe(vec![]));
+    for entity in [&done, &issue] {
+        assert!(appearances(&closed, entity).is_empty(), "closed again, {entity:?} is hidden");
+    }
+}
+
+/// A subject is home under its first parent by address that is shown: a
+/// sub-convoy whose first parent has landed (and is hidden) is home under
+/// the other, with its children; a shown parent that sorts first takes it
+/// home, and it is home again under the other when that parent goes.
+#[test]
+fn home_is_the_first_parent_shown() {
+    let p = entity("project", "p");
+    let (a, b, sub, cr) = (entity("convoy", "a"), entity("convoy", "b"), entity("convoy", "sub"), entity("cr", "r"));
+    let mut twin = Twin::new();
+    let shown = twin.feed(
+        "a sub-convoy whose first parent has landed",
+        100,
+        [
+            project(),
+            landed("a", p.clone()),
+            convoy("b", p.clone()),
+            subject("convoy", "sub", "sub", [a.clone(), b.clone()], "Active"),
+            subject("cr", "r", "R", [sub.clone()], "Open"),
+        ],
+    );
+    let home = homes(&shown, &sub);
+    assert_eq!(home.len(), 1);
+    assert_eq!(home[0].key.0.iter().map(|segment| segment.entity.id.as_str()).collect::<Vec<_>>(), ["p", "b", "sub"]);
+    assert_eq!(child(&home[0], &cr).role, Role::Chip, "its children come with it");
+
+    let shown = twin.step("its first parent shown", Step::Variable("show-finished", true));
+    let home = homes(&shown, &sub);
+    assert_eq!(home[0].key.0[1].entity, a, "home under the first parent by address once it is shown");
+    let under_b = child(&child(&tree(&shown).nodes[0], &b), &sub);
+    assert!(under_b.reference && under_b.children.is_empty());
+    twin.step("Show finished off", Step::Variable("show-finished", false));
+
+    // A shown parent that sorts first comes, and goes.
+    let a0 = entity("convoy", "a0");
+    let shown = twin.feed(
+        "a parent that sorts first",
+        200,
+        [convoy("a0", p.clone()), subject("convoy", "sub", "sub", [a0.clone(), a.clone(), b.clone()], "Active")],
+    );
+    assert_eq!(homes(&shown, &sub)[0].key.0[1].entity, a0);
+    assert!(child(&child(&tree(&shown).nodes[0], &b), &sub).reference);
+    let shown = twin.feed("that parent landing", 300, [landed("a0", p.clone())]);
+    assert_eq!(homes(&shown, &sub)[0].key.0[1].entity, b);
+    assert_eq!(appearances(&shown, &sub).len(), 1);
+}
+
+/// What the tree shows, kept across changes, is what a fresh sidebar shows:
+/// re-parenting, a home parent hidden, a parent that sorts first, a
+/// filtered subject opened and closed, and the Show toggles.
+#[test]
+fn kept_evaluation_matches_a_fresh_one() {
+    let p = entity("project", "p");
+    let (a, b, r) = (entity("convoy", "a"), entity("convoy", "b"), entity("cr", "r"));
+    let mut twin = Twin::new();
+    twin.feed(
+        "the fleet",
+        100,
+        [
+            project(),
+            convoy("a", p.clone()),
+            convoy("b", p.clone()),
+            subject("cr", "r", "R", [b.clone()], "Open"),
+            subject("issue", "i", "I", [a.clone()], "Open"),
+            subject("session", "s", "coder", [b.clone()], "Live"),
+        ],
+    );
+    twin.feed("re-parenting", 200, [subject("cr", "r", "R", [a.clone()], "Open")]);
+    twin.feed("a second parent", 300, [subject("cr", "r", "R", [a.clone(), b.clone()], "Open")]);
+    twin.feed("the home parent hidden", 400, [landed("a", p.clone())]);
+    twin.feed(
+        "a parent that sorts first",
+        500,
+        [convoy("a0", p.clone()), subject("cr", "r", "R", [entity("convoy", "a0"), a.clone(), b.clone()], "Open")],
+    );
+    twin.step("Issues off", Step::Variable("show-issues", false));
+    twin.feed("the issue bound", 600, [bind(4, &entity("issue", "i"))]);
+    twin.step("the issue opened", Step::Observe(vec![workspace(4, "issue")]));
+    twin.step("Show finished on", Step::Variable("show-finished", true));
+    twin.step("Show finished off", Step::Variable("show-finished", false));
+    twin.step("the issue closed", Step::Observe(vec![]));
+    twin.step("Issues on", Step::Variable("show-issues", true));
+    let shown = twin.feed("the cr closing its links", 700, [subject("cr", "r", "R", [b.clone()], "Open")]);
+    assert_eq!(homes(&shown, &r)[0].key.0[1].entity, b);
+}
+
+/// Each roots block is drawn by one region, and an entity two roots entries
+/// match is placed once, by the first.
+#[test]
+fn a_root_has_one_home() {
+    let shared = DAILY_DRIVER.replace(
+        r#"region "git" root-template="wheelhouse/git" form="compact" placement="git""#,
+        r#"region "git" root-template="wheelhouse/git" form="compact" roots="tree""#,
+    );
+    assert_ne!(shared, DAILY_DRIVER);
+    let error = Sidebar::new(&shared).err().expect("two regions drawing one roots block are refused");
+    assert!(error.to_string().contains("both name roots tree"), "{error}");
+
+    let twice = DAILY_DRIVER.replace(
+        r#"roots "tree" {
+  kind "project" order="display.label"
+}"#,
+        r#"roots "tree" {
+  kind "project" order="display.label"
+  kind "project" name="again"
+}"#,
+    );
+    assert_ne!(twice, DAILY_DRIVER);
+    let mut sidebar = Sidebar::new(&twice).unwrap();
+    sidebar.feed(100, [project(), convoy("c", entity("project", "p"))]);
+    let snapshot = sidebar.snapshot().surface;
+    let placed = appearances(&snapshot, &entity("project", "p"));
+    assert_eq!(placed.len(), 1);
+    assert_eq!(segment(&placed[0]), "project");
+}
+
+/// A reference (`.ref`) meets a rule's matches only on its own placement
+/// facts, not on the target's it carries for presentation.
+#[test]
+fn a_reference_matches_on_its_own_facts_only() {
+    let config = DAILY_DRIVER.replace(
+        r#"  children {
+    any order=".position" natural=true
+  }"#,
+        r#"  children {
+    kind ".ref" name="live-ref" {
+      match "subject.state" value="Live"
+    }
+    kind ".workspace" order=".position" natural=true
+  }"#,
+    );
+    assert_ne!(config, DAILY_DRIVER);
+    let mut sidebar = Sidebar::new(&config).unwrap();
+    let local = |kind: &str, id: &str| EntityRef::local(kind, id);
+    let facts = |pairs: &[(&str, MetadataValue)]| pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect::<BTreeMap<_, _>>();
+    let (section, group, pin) = (local(".section", "s"), local(".group", "g"), local(".ref", "pin"));
+    let session = entity("session", "s");
+    sidebar.feed(100, [project(), convoy("c", entity("project", "p")), subject("session", "s", "coder", [entity("convoy", "c")], "Live")]);
+    sidebar.set_local(section.clone(), facts(&[("display.label", text("S"))])).unwrap();
+    sidebar.set_local(group.clone(), facts(&[(".section", refs(section)), ("display.label", text("G"))])).unwrap();
+    sidebar.set_local(pin.clone(), facts(&[(".group", refs(group.clone())), (".target", refs(session))])).unwrap();
+    let snapshot = sidebar.snapshot().surface;
+    // Its target is Live, but the reference itself has no state: the entry
+    // listing references doesn't match it, so it isn't shown.
+    assert!(appearances(&snapshot, &pin).is_empty(), "a reference isn't matched on its target's facts");
 }

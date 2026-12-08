@@ -80,8 +80,9 @@ display-variable "show-issues" type="bool" default=true label="Issues" icon="I" 
 
 display-variable "show-finished" type="bool" default=false label="Show finished" icon="F" persist=true
 
-// First matching rule wins: finished subjects follow Show finished. Hidden
-// open workspaces remain in the fallback.
+// First matching rule wins: finished subjects follow Show finished, issues
+// Show issues. An open subject stays at its home whatever this says, and a
+// subject hidden with its parent shows at the top of the tree while open.
 visibility "wheelhouse/activity" {
   when kind="convoy" visible-when="show-finished" { match "subject.state" value="Landed"; }
   when kind="convoy" visible-when="show-finished" { match "subject.state" value="Abandoned"; }
