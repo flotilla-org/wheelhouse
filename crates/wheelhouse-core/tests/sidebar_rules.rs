@@ -14,6 +14,12 @@ use wheelhouse_core::{tab_workspace_id, DisplayVariableValue, EntityRef, Metadat
 
 const DAILY_DRIVER: &str = include_str!("../../../data/sidebar/daily-driver.kdl");
 
+/// The daily driver with LF line ends, for tests that edit its text: a
+/// Windows checkout's copy has CRLF ones.
+fn daily_driver() -> String {
+    DAILY_DRIVER.replace("\r\n", "\n")
+}
+
 /// A subject as flotillad's tables publish it: its label, parents and state.
 fn subject<const N: usize>(kind: &str, id: &str, label: &str, parents: [EntityRef; N], state: &str) -> MetadataPatch {
     let mut facts = vec![("display.label", text(label)), ("subject.state", text(state))];
@@ -527,15 +533,15 @@ fn kept_evaluation_matches_a_fresh_one() {
 /// match is placed once, by the first.
 #[test]
 fn a_root_has_one_home() {
-    let shared = DAILY_DRIVER.replace(
+    let shared = daily_driver().replace(
         r#"region "git" root-template="wheelhouse/git" form="compact" placement="git""#,
         r#"region "git" root-template="wheelhouse/git" form="compact" roots="tree""#,
     );
-    assert_ne!(shared, DAILY_DRIVER);
+    assert_ne!(shared, daily_driver());
     let error = Sidebar::new(&shared).err().expect("two regions drawing one roots block are refused");
     assert!(error.to_string().contains("both name roots tree"), "{error}");
 
-    let twice = DAILY_DRIVER.replace(
+    let twice = daily_driver().replace(
         r#"roots "tree" {
   kind "project" order="display.label"
 }"#,
@@ -544,7 +550,7 @@ fn a_root_has_one_home() {
   kind "project" name="again"
 }"#,
     );
-    assert_ne!(twice, DAILY_DRIVER);
+    assert_ne!(twice, daily_driver());
     let mut sidebar = Sidebar::new(&twice).unwrap();
     sidebar.feed(100, [project(), convoy("c", entity("project", "p"))]);
     let snapshot = sidebar.snapshot().surface;
@@ -557,7 +563,7 @@ fn a_root_has_one_home() {
 /// facts, not on the target's it carries for presentation.
 #[test]
 fn a_reference_matches_on_its_own_facts_only() {
-    let config = DAILY_DRIVER.replace(
+    let config = daily_driver().replace(
         r#"  children {
     any order=".position" natural=true
   }"#,
@@ -568,7 +574,7 @@ fn a_reference_matches_on_its_own_facts_only() {
     kind ".workspace" order=".position" natural=true
   }"#,
     );
-    assert_ne!(config, DAILY_DRIVER);
+    assert_ne!(config, daily_driver());
     let mut sidebar = Sidebar::new(&config).unwrap();
     let local = |kind: &str, id: &str| EntityRef::local(kind, id);
     let facts = |pairs: &[(&str, MetadataValue)]| pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect::<BTreeMap<_, _>>();
