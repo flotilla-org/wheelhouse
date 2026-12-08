@@ -196,7 +196,8 @@ WM_HookTable:
   {window_presented                             `void` `WM_Window window` `window`}
   {window_frame_ready                           `B32` `WM_Window window` `window`}
   {window_frame_pending                         `B32` `WM_Window window` `window`}
-  {window_popup                                 `WM_Window` `WM_Window owner, B32 shown, Rng2F32 rect` `owner, shown, rect`}
+  {window_popup_open                            `WM_Window` `WM_Window owner, U32 layer` `owner, layer`}
+  {window_popup_place                           `void` `WM_Window popup, B32 shown, Rng2F32 rect` `popup, shown, rect`}
   {window_popup_bounds                          `Rng2F32` `WM_Window owner` `owner`}
   {focused_external_window                      `WM_ExtWindow` `void` ` `}
   {focus_external_window                        `void` `WM_ExtWindow ext_window` `ext_window`}

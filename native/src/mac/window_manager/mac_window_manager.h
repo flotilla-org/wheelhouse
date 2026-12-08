@@ -115,10 +115,12 @@ struct MAC_WM_Window
   Rng2F32 title_bar_client_areas[MAC_WM_TITLE_BAR_CLIENT_AREA_CAP];
   B32 close_requested;
   B32 lose_focus_requested;
-  // A popup (wm_window_popup) is not in the window list: its events and
-  // lookups resolve to its owner.
-  MAC_WM_Window *popup;
+  // Popups (wm_window_popup_open) are not in the window list: their events
+  // and lookups resolve to their owner.
+  MAC_WM_Window *first_popup;
+  MAC_WM_Window *next_popup;
   MAC_WM_Window *owner;
+  U32 popup_layer;
 };
 
 typedef struct MAC_WM_State MAC_WM_State;

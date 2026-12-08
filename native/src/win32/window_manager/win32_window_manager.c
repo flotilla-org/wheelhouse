@@ -1501,11 +1501,16 @@ wm_backing_scale_from_window(WM_Window handle)
 }
 
 // Nothing to tell the window manager once a frame is presented.
-// No popups yet: menus stay inside their window.
+// No popups yet: menus, tooltips and cards stay inside their window.
 internal WM_Window
-wm_window_popup(WM_Window owner, B32 shown, Rng2F32 rect)
+wm_window_popup_open(WM_Window owner, U32 layer)
 {
   return wm_window_zero();
+}
+
+internal void
+wm_window_popup_place(WM_Window popup, B32 shown, Rng2F32 rect)
+{
 }
 
 internal Rng2F32

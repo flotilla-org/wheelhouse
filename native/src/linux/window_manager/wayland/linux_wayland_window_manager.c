@@ -1148,11 +1148,16 @@ wm_window_frame_pending(WM_Window handle)
 // The frame just committed carried the callback requested after the frame
 // before it; the one requested now goes out with the next. Requested any
 // earlier, it would go out with whatever commit came first.
-// No popups yet: menus stay inside their window.
+// No popups yet: menus, tooltips and cards stay inside their window.
 internal WM_Window
-wm_window_popup(WM_Window owner, B32 shown, Rng2F32 rect)
+wm_window_popup_open(WM_Window owner, U32 layer)
 {
   return wm_window_zero();
+}
+
+internal void
+wm_window_popup_place(WM_Window popup, B32 shown, Rng2F32 rect)
+{
 }
 
 internal Rng2F32

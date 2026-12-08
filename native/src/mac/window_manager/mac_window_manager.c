@@ -229,12 +229,16 @@ mac_wm_window_from_ns_window(NSWindow *ns_window)
   {
     for(MAC_WM_Window *window = mac_wm_state->first_window; window != 0; window = window->next)
     {
-      if(window->ns_window == ns_window ||
-         (window->popup != 0 && window->popup->ns_window == ns_window))
+      if(window->ns_window == ns_window)
       {
         result = window;
         break;
       }
+      for(MAC_WM_Window *popup = window->first_popup; popup != 0; popup = popup->next_popup)
+      {
+        if(popup->ns_window == ns_window) { result = window; break; }
+      }
+      if(result != 0) { break; }
     }
   }
   return result;
@@ -807,26 +811,27 @@ mac_wm_window_alloc(void)
 }
 
 internal void
-mac_wm_popup_release(MAC_WM_Window *owner)
+mac_wm_popup_release(MAC_WM_Window *popup)
 {
-  MAC_WM_Window *popup = owner->popup;
-  if(popup != 0)
+  MAC_WM_Window *owner = popup->owner;
+  for(MAC_WM_Window **p = &owner->first_popup; *p != 0; p = &(*p)->next_popup)
   {
-    owner->popup = 0;
-    [owner->ns_window removeChildWindow:popup->ns_window];
-    MAC_WM_ContentView *content_view = (MAC_WM_ContentView *)[popup->ns_window contentView];
-    content_view->window = 0;
-    [popup->ns_window close];
-    [popup->ns_window release];
-    popup->ns_window = 0;
-    SLLStackPush(mac_wm_state->free_window, popup);
+    if(*p == popup) { *p = popup->next_popup; break; }
   }
+  [owner->ns_window removeChildWindow:popup->ns_window];
+  MAC_WM_ContentView *content_view = (MAC_WM_ContentView *)[popup->ns_window contentView];
+  content_view->window = 0;
+  [popup->ns_window close];
+  [popup->ns_window release];
+  popup->ns_window = 0;
+  popup->owner = 0;
+  SLLStackPush(mac_wm_state->free_window, popup);
 }
 
 internal void
 mac_wm_window_release(MAC_WM_Window *window)
 {
-  mac_wm_popup_release(window);
+  while(window->first_popup != 0) { mac_wm_popup_release(window->first_popup); }
   MAC_WM_Window *focus_after_close = 0;
   if(mac_wm_state->focused_window == window)
   {
@@ -1027,7 +1032,7 @@ wm_window_close(WM_Window handle)
   MAC_WM_Window *window = mac_wm_window_from_handle(handle);
   if(window != 0 && window->owner != 0)
   {
-    mac_wm_popup_release(window->owner);
+    mac_wm_popup_release(window);
   }
   else if(window != 0)
   {
@@ -1328,39 +1333,57 @@ wm_window_presented(WM_Window handle)
 }
 
 internal WM_Window
-wm_window_popup(WM_Window owner_handle, B32 shown, Rng2F32 rect)
+wm_window_popup_open(WM_Window owner_handle, U32 layer)
 {
   MAC_WM_Window *owner = mac_wm_window_from_handle(owner_handle);
   if(owner == 0 || owner->owner != 0) { return wm_window_zero(); }
-  MAC_WM_Window *popup = owner->popup;
-  if(popup == 0)
+  MAC_WM_Window *popup = mac_wm_state->free_window;
+  if(popup != 0) { SLLStackPop(mac_wm_state->free_window); }
+  else { popup = push_array_no_zero(mac_wm_state->arena, MAC_WM_Window, 1); }
+  MemoryZeroStruct(popup);
+  popup->owner = owner;
+  popup->popup_layer = layer;
+  popup->next_popup = owner->first_popup;
+  owner->first_popup = popup;
+  // Borderless panels never become key, so the owner keeps the keyboard.
+  NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 16, 16)
+                                              styleMask:(NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel)
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
+  [panel setReleasedWhenClosed:NO];
+  [panel setOpaque:NO];
+  // Not clearColor: AppKit keeps repainting a window with that background.
+  [panel setBackgroundColor:[NSColor colorWithCalibratedWhite:0 alpha:0.001]];
+  [panel setHasShadow:NO];
+  // A card is a child window at the owner's level: above the owner, below
+  // other apps. Menus and tooltips float over everything while the app is
+  // active, like the system's menus.
+  if(layer == WM_PopupLayer_Card)
   {
-    popup = mac_wm_state->free_window;
-    if(popup != 0) { SLLStackPop(mac_wm_state->free_window); }
-    else { popup = push_array_no_zero(mac_wm_state->arena, MAC_WM_Window, 1); }
-    MemoryZeroStruct(popup);
-    popup->owner = owner;
-    owner->popup = popup;
-    // Borderless panels never become key, so the owner keeps the keyboard.
-    NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 16, 16)
-                                                styleMask:(NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel)
-                                                  backing:NSBackingStoreBuffered
-                                                    defer:NO];
-    [panel setReleasedWhenClosed:NO];
-    [panel setOpaque:NO];
-    // Not clearColor: AppKit keeps repainting a window with that background.
-    [panel setBackgroundColor:[NSColor colorWithCalibratedWhite:0 alpha:0.001]];
-    [panel setHasShadow:NO];
-    [panel setLevel:NSPopUpMenuWindowLevel];
-    [panel setHidesOnDeactivate:YES];
-    [panel setAcceptsMouseMovedEvents:YES];
-    [panel setBecomesKeyOnlyIfNeeded:YES];
-    MAC_WM_ContentView *content_view = [[MAC_WM_ContentView alloc] initWithFrame:NSMakeRect(0, 0, 16, 16)];
-    content_view->window = popup;
-    [panel setContentView:content_view];
-    [content_view release];
-    popup->ns_window = panel;
+    [panel setLevel:NSNormalWindowLevel];
+    [panel setHidesOnDeactivate:NO];
   }
+  else
+  {
+    [panel setLevel:NSPopUpMenuWindowLevel + (layer == WM_PopupLayer_Tooltip ? 1 : 0)];
+    [panel setHidesOnDeactivate:YES];
+  }
+  [panel setAcceptsMouseMovedEvents:YES];
+  [panel setBecomesKeyOnlyIfNeeded:YES];
+  MAC_WM_ContentView *content_view = [[MAC_WM_ContentView alloc] initWithFrame:NSMakeRect(0, 0, 16, 16)];
+  content_view->window = popup;
+  [panel setContentView:content_view];
+  [content_view release];
+  popup->ns_window = panel;
+  return mac_wm_handle_from_window(popup);
+}
+
+internal void
+wm_window_popup_place(WM_Window popup_handle, B32 shown, Rng2F32 rect)
+{
+  MAC_WM_Window *popup = mac_wm_window_from_handle(popup_handle);
+  if(popup == 0 || popup->owner == 0) { return; }
+  MAC_WM_Window *owner = popup->owner;
   NSWindow *ns_popup = popup->ns_window;
   if(shown)
   {
@@ -1382,7 +1405,6 @@ wm_window_popup(WM_Window owner_handle, B32 shown, Rng2F32 rect)
     [owner->ns_window removeChildWindow:ns_popup];
     [ns_popup orderOut:0];
   }
-  return mac_wm_handle_from_window(popup);
 }
 
 internal Rng2F32

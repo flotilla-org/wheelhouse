@@ -339,12 +339,22 @@ internal void           wm_window_presented(WM_Window window);
 // managers without such a signal are always ready and never pending.
 internal B32            wm_window_frame_ready(WM_Window window);
 internal B32            wm_window_frame_pending(WM_Window window);
-// A window's popup: an ephemeral, borderless window that shows part of the
-// owner's UI past the owner's edges (a menu). It never takes focus; its input
-// arrives as the owner's events, in owner coordinates. Each owner has at most
-// one, made on first use and closed with the owner. `rect` is in the owner's
-// client coordinates. Zero where the window manager has no popups.
-internal WM_Window      wm_window_popup(WM_Window owner, B32 shown, Rng2F32 rect);
+// A window's popups: ephemeral, borderless windows that show parts of the
+// owner's UI past the owner's edges (menus, tooltips, cards). They never take
+// focus; their input arrives as the owner's events, in owner coordinates. An
+// owner may have several; each closes with wm_window_close or with its owner.
+// Zero where the window manager has no popups.
+// `layer` orders them and says how they behave (WM_PopupLayer).
+typedef enum WM_PopupLayer
+{
+  WM_PopupLayer_Card,    // above the owner only; stays while the app is inactive
+  WM_PopupLayer_Menu,    // above other windows; hides while the app is inactive
+  WM_PopupLayer_Tooltip, // above menus
+}
+WM_PopupLayer;
+internal WM_Window      wm_window_popup_open(WM_Window owner, U32 layer);
+// Shows a popup at `rect`, in its owner's client coordinates, or hides it.
+internal void           wm_window_popup_place(WM_Window popup, B32 shown, Rng2F32 rect);
 // Where a popup may go, in the owner's client coordinates: the usable part of
 // the owner's screen, or the owner's client rect without popups.
 internal Rng2F32        wm_window_popup_bounds(WM_Window owner);
