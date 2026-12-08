@@ -45,7 +45,8 @@ struct UIShell_SidebarNode
   // How the core says it is drawn (WHEELHOUSE_ROLE_*), how many steps in
   // from its section, its indentation in half steps, whether it has
   // children to show and hide, and whether it shows its subject away from
-  // the subject's home (a reference).
+  // the subject's home (a reference). Nothing draws `reference` yet: the
+  // row is drawn as at home until #835 (part 2) marks it.
   uint32_t role;
   uint32_t depth;
   uint32_t indent;

@@ -303,7 +303,8 @@ pub struct Node {
     pub indent: u32,
     /// It has children to show and hide.
     pub discloses: bool,
-    /// It shows its subject away from the subject's home.
+    /// It shows its subject away from the subject's home. The web client
+    /// doesn't draw it yet (#835, part 2).
     pub reference: bool,
 }
 

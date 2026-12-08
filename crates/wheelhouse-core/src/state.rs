@@ -321,16 +321,15 @@ struct RootsMemo {
     nodes: Vec<TreeMemo>,
 }
 
-/// A roots entry's matches this evaluation, before its nodes: what it
-/// read, all it matched, those no earlier entry placed, and its nodes from
-/// last time by entity.
-#[derive(Default)]
+/// A roots entry's matches this evaluation, before its nodes: the entry,
+/// what it read, all it matched, those no earlier entry placed, and its
+/// nodes from last time by entity.
 struct RootsPlan<'e> {
+    entry: &'e ChildEntry,
     reads: LoopReads,
     matches: Vec<usize>,
     placed: Vec<usize>,
     earlier: FastHashMap<EntityRef, TreeMemo>,
-    entry: Option<&'e ChildEntry>,
 }
 
 /// A region's evaluation, kept for the next: its loops', or its tree's.
@@ -2574,9 +2573,8 @@ impl ControllerState {
                 .iter()
                 .zip(loops)
                 .map(|(entry, definition)| {
-                    let mut plan = self.roots_matches(catalog, index, definition, prior.next());
+                    let mut plan = self.roots_matches(catalog, index, entry, definition, prior.next());
                     plan.placed = plan.matches.iter().copied().filter(|&position| rooted.insert(position)).collect();
-                    plan.entry = Some(entry);
                     plan
                 })
                 .collect();
@@ -2643,16 +2641,18 @@ impl ControllerState {
         &self,
         catalog: &CatalogEvaluation,
         index: &PlacementIndex,
+        entry: &'e ChildEntry,
         definition: &PlacementLoop,
         prior: Option<RootsMemo>,
     ) -> RootsPlan<'e> {
         let scope = Scope::default();
         match prior {
             Some(memo) if memo.reads.valid(&scope, index) => RootsPlan {
+                entry,
                 reads: memo.reads,
                 matches: memo.matches,
+                placed: vec![],
                 earlier: memo.nodes.into_iter().map(|node| (node.placement.entity.clone(), node)).collect(),
-                ..RootsPlan::default()
             },
             prior => {
                 let mut reads = LoopReads::default();
@@ -2660,7 +2660,7 @@ impl ControllerState {
                 let earlier = prior
                     .map(|memo| memo.nodes.into_iter().map(|node| (node.placement.entity.clone(), node)).collect())
                     .unwrap_or_default();
-                RootsPlan { reads, matches, earlier, ..RootsPlan::default() }
+                RootsPlan { entry, reads, matches, placed: vec![], earlier }
             }
         }
     }
@@ -2668,8 +2668,8 @@ impl ControllerState {
     /// A roots entry's nodes, at the top of the tree: those of its matches no
     /// earlier entry placed, each reusing its node from last time.
     fn evaluate_roots(&self, cx: &TreeContext, plan: RootsPlan) -> RootsMemo {
-        let RootsPlan { reads, matches, placed, mut earlier, entry } = plan;
-        let placed_by = PlacedBy::entry(entry.expect("a planned roots entry"), false);
+        let RootsPlan { entry, reads, matches, placed, mut earlier } = plan;
+        let placed_by = PlacedBy::entry(entry, false);
         let top = PlacementKey::default();
         let nodes = placed
             .into_iter()
@@ -2697,7 +2697,8 @@ impl ControllerState {
     ) -> (TreeMemo, bool) {
         let entity = &cx.catalog.entities[position];
         let rule = tree_rule(cx.tree, entity);
-        let reusable = prior.as_ref().is_some_and(|node| {
+        let mut prior = prior;
+        let reusable = prior.take_if(|node| {
             Rc::ptr_eq(&node.facts, &entity.facts)
                 && node.placed_by == placed_by
                 && node.placement.placement.as_ref().is_some_and(|key| key.0.split_last().is_some_and(|(_, above)| above == parent.0))
@@ -2707,12 +2708,12 @@ impl ControllerState {
                     node.related.iter().all(|reads| reads.valid(&related, cx.index))
                 }
         });
-        if reusable {
-            let mut node = prior.expect("reusable implies prior");
+        if let Some(mut node) = reusable {
             if placed_by.reference || ancestors.len() >= MAX_TREE_DEPTH {
                 return (node, false);
             }
-            let key = node.placement.placement.clone().expect("a placed entity has a key");
+            // Reusable only with a key under `parent`, checked just above.
+            let key = node.placement.placement.clone().expect("a reusable node has a key");
             ancestors.push(entity.entity.clone());
             let children = std::mem::take(&mut node.children);
             if node.reads.iter().all(|read| cx.index.unchanged(read)) {
@@ -3016,7 +3017,7 @@ impl ControllerState {
                             node = Some(&nodes[index]);
                             nodes = &nodes[index].children;
                         }
-                        Some((at, path, node?.placement.clone().expect("a placed entity has a key")))
+                        Some((at, path, node?.placement.clone()?))
                     })
                 })
         });
