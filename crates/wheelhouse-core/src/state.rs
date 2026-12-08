@@ -22,6 +22,10 @@ pub(crate) struct PlacementAnnotation {
     /// From its loop: collapsed unless toggled (PlacementLoop::default_collapsed).
     pub default_collapsed: bool,
     pub related_detail: Vec<TemplateConfigRenderedField>,
+    /// The role a tree rule gives it (`role`), if one does.
+    pub role: Option<Role>,
+    /// It shows a subject away from its home (tree rules: one home each).
+    pub reference: bool,
 }
 use crate::lifecycle::{close_kind, LiveWorkspace};
 use crate::{FactMap, FastHashMap, FastHashSet};
@@ -52,11 +56,14 @@ use crate::template_config::{
 use crate::WorkspaceId;
 use crate::{
     managed::{DesiredContent, Resolved},
-    presentation::{system, PresentationState, SurfaceContext, SurfaceKept, SurfaceSnapshot},
+    presentation::{system, PresentationState, Role, SurfaceContext, SurfaceKept, SurfaceSnapshot},
     records::{recordable, DashboardState, SubjectRecord},
     sidebar_arrangement::RegionHints,
     suggested_layout::{self, LayoutError, SuggestedLayout},
-    template_config::{PlacementLoop, TemplateVariableType},
+    template_config::{
+        ChildEntry, PlacementLoop, PlacementPredicate, RuleDefinition, RuleRole, TemplateVariableType, TreeRules, TREE_DEFAULT_SEGMENT,
+        TREE_ORPHAN_SEGMENT,
+    },
     ControllerBootstrapSnapshot, ControllerViewModel, DisplayVariableValue, EffectiveKdl, EffectiveNodeVariables, EffectiveVariableValue,
     EntityRef, LatentMaterializationState, LatentTab, MaterializeLatentRequest, MetadataControls, MetadataEntry, MetadataIdentity,
     MetadataPatch, MetadataSourceEntry, MetadataTarget, MetadataTriState, MetadataValue, MetadataValueUpdate, NodeKey,
@@ -95,6 +102,10 @@ const KEY_CONVOY_PHASE: &str = "flotilla.convoy.phase";
 /// A subject's state as flotillad's tables name it: a convoy's phase
 /// (`Landed`), an agent session's state (`Ended`).
 const KEY_SUBJECT_STATE: &str = "subject.state";
+/// A subject's parents, as flotillad's tables name them.
+const KEY_SUBJECT_PARENT: &str = "subject.parent";
+/// The project a local workspace lives with, by its ID.
+const KEY_FLOTILLA_PROJECT: &str = "flotilla.project";
 const KEY_CONVOY_SUPERSEDED: &str = "flotilla.convoy.superseded";
 const FOCUSED_CWD_PRECEDENCE: i64 = 100;
 const NORMAL_CWD_PRECEDENCE: i64 = 0;
@@ -255,6 +266,78 @@ impl LoopMemo {
     fn placed(&self) -> impl Iterator<Item = Rc<EvaluatedPlacement>> + '_ {
         self.nodes.iter().map(|node| node.placement.clone())
     }
+}
+
+/// How a tree node was placed: by which entry (its key segment), drawn how,
+/// and whether away from its home. A node is kept only while it is placed
+/// the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PlacedBy {
+    name: String,
+    role: Option<RuleRole>,
+    inline: bool,
+    collapsed: bool,
+    tier: Option<AbbreviationTier>,
+    reference: bool,
+}
+
+impl PlacedBy {
+    fn entry(entry: &ChildEntry, reference: bool) -> Self {
+        Self { name: entry.name.clone(), role: entry.role, inline: entry.inline, collapsed: entry.collapsed, tier: entry.tier, reference }
+    }
+
+    /// The default rule's placement, under key segment `name`.
+    fn default(tree: &TreeRules, name: &str, reference: bool) -> Self {
+        let role = tree.default.as_ref().and_then(|rule| rule.role);
+        Self { name: name.to_owned(), role, inline: false, collapsed: false, tier: None, reference }
+    }
+}
+
+/// A tree node's evaluation, kept for the next: its placement, what its
+/// related detail read, the parent-link postings its children came from,
+/// and theirs. A reference has no children.
+#[derive(Debug)]
+struct TreeMemo {
+    position: usize,
+    facts: Rc<ResolvedFacts>,
+    placed_by: PlacedBy,
+    placement: Rc<EvaluatedPlacement>,
+    related: Vec<LoopReads>,
+    related_binding: String,
+    reads: Vec<PostingRead>,
+    children: Vec<TreeMemo>,
+}
+
+/// A roots entry's matches, kept for the next evaluation.
+#[derive(Debug, Default)]
+struct RootsMemo {
+    reads: LoopReads,
+    nodes: Vec<TreeMemo>,
+}
+
+/// A region's evaluation, kept for the next: its loops', or its tree's.
+#[derive(Debug)]
+enum RegionMemo {
+    Loops(Vec<LoopMemo>),
+    Tree(Vec<RootsMemo>),
+}
+
+/// What the tree shows besides its roots, kept for the next evaluation:
+/// open subjects whose parents aren't shown, and the default group they
+/// went into.
+#[derive(Debug, Default)]
+struct OrphansKept {
+    nodes: FastHashMap<EntityRef, TreeMemo>,
+    graft: Option<Graft>,
+}
+
+/// A region's top-level placement holding the default group (`original`),
+/// the orphans grafted into the group, and the result.
+#[derive(Debug)]
+struct Graft {
+    original: Rc<EvaluatedPlacement>,
+    orphans: Vec<Rc<EvaluatedPlacement>>,
+    grafted: Rc<EvaluatedPlacement>,
 }
 
 /// One match's evaluation, kept for the next: its placement, what its
@@ -556,6 +639,70 @@ impl PlacementIndex {
             PostingRead::Absent(key) => !self.by_fact.contains_key(&**key),
         }
     }
+}
+
+/// How deep the tree goes: a cycle the ancestor check misses stops here.
+const MAX_TREE_DEPTH: usize = 64;
+
+/// What evaluating a region's tree reads.
+struct TreeContext<'a, 'f> {
+    catalog: &'a CatalogEvaluation,
+    index: &'a PlacementIndex,
+    form: &'f str,
+    tree: &'a TreeRules,
+}
+
+/// Whether `entity` meets constant matches: its kind, its ID, or a fact's
+/// text as the index has it.
+fn entity_meets(entity: &CatalogEntity, predicates: &[PlacementPredicate]) -> bool {
+    predicates.iter().all(|predicate| {
+        let Some(value) = predicate.value.as_deref() else {
+            return false;
+        };
+        match predicate.key.as_str() {
+            KEY_ENTITY_KIND => entity.entity.kind == value,
+            KEY_ENTITY_ID => entity.entity.id == value,
+            key => entity.facts.get(key).and_then(|fact| indexed_text(&fact.value)).as_deref() == Some(value),
+        }
+    })
+}
+
+/// The rule `entity` follows: the first that matches it, else the default.
+fn tree_rule<'t>(tree: &'t TreeRules, entity: &CatalogEntity) -> Option<&'t RuleDefinition> {
+    tree.rules.iter().find(|rule| entity_meets(entity, &rule.predicates)).or(tree.default.as_ref())
+}
+
+/// Whether a roots entry lists `entity`: the top of the tree is its home.
+fn is_tree_root(tree: &TreeRules, entity: &CatalogEntity) -> bool {
+    tree.roots
+        .iter()
+        .flat_map(|roots| &roots.entries)
+        .any(|entry| entry.kind.as_ref().is_some_and(|kind| *kind == entity.entity.kind) && entity_meets(entity, &entry.predicates))
+}
+
+/// The path, by child index from the top, to where `entity` is placed at
+/// home, depth first.
+fn home_path(nodes: &[Rc<EvaluatedPlacement>], entity: &EntityRef) -> Option<Vec<usize>> {
+    for (index, node) in nodes.iter().enumerate() {
+        if node.entity == *entity && !node.annotation.reference {
+            return Some(vec![index]);
+        }
+        if let Some(mut path) = home_path(&node.children, entity) {
+            path.insert(0, index);
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// `node` with `orphans` after the children of the node at `path` below it.
+fn graft(node: &Rc<EvaluatedPlacement>, path: &[usize], orphans: &[Rc<EvaluatedPlacement>]) -> Rc<EvaluatedPlacement> {
+    let mut grafted = (**node).clone();
+    match path.split_first() {
+        Some((&index, rest)) => grafted.children[index] = graft(&grafted.children[index], rest, orphans),
+        None => grafted.children.extend(orphans.iter().cloned()),
+    }
+    Rc::new(grafted)
 }
 
 fn visibility_rule_matches(entity: &CatalogEntity, rule: &PlacementVisibilityRule) -> bool {
@@ -934,7 +1081,7 @@ struct Kept {
     resolutions: RefCell<(u64, Resolutions)>,
     /// Each region's loops as last evaluated (`evaluate_regions`), with
     /// what they were evaluated under.
-    placements: RefCell<Option<(PlacementInputs, Vec<Vec<LoopMemo>>)>>,
+    placements: RefCell<Option<(PlacementInputs, Vec<RegionMemo>, OrphansKept)>>,
     /// Each placed node's variables (`resolve_placement_variables`).
     variables: RefCell<VariablesKept>,
     /// Each placed node's resolution (`SurfaceSnapshot::resolve`).
@@ -1793,7 +1940,15 @@ impl ControllerState {
         let placement_index: &PlacementIndex = &index;
         drop(index_phase);
         let placements_phase = profile::span("placements");
-        let surface_regions = self.evaluate_regions(region_catalog_entities, placement_index);
+        // Selection belongs to the workspace subject, not shared action targets.
+        let identities = self.workspace_identities();
+        let open =
+            if self.template_catalog.as_ref().is_some_and(|templates| templates.regions().iter().any(|region| region.roots.is_some())) {
+                Self::open_entities(catalog, placement_index, &evaluation.live, &identities)
+            } else {
+                BTreeSet::new()
+            };
+        let surface_regions = self.evaluate_regions(catalog, placement_index, &open);
         drop(placements_phase);
         let variables_phase = profile::span("placement-variables");
         let root = template_config.effective_variables.iter().find(|variables| variables.node == NodeKey::Root).cloned();
@@ -1852,8 +2007,7 @@ impl ControllerState {
         // Reuse this build's resolved facts. Re-running activation resolution for
         // every displayed entity would rebuild the catalog once per node.
         let live = &evaluation.live;
-        // Selection belongs to the workspace subject, not shared action targets.
-        let WorkspaceIdentities { subjects, hosts: host_entities } = self.workspace_identities();
+        let WorkspaceIdentities { subjects, hosts: host_entities } = identities;
         let mut exact = BTreeMap::new();
         for workspace in &self.tabs {
             // A tab's subject and its host entity (distinct entities) are each
@@ -1942,7 +2096,12 @@ impl ControllerState {
                 })
                 .map(|e| e.entity.clone())
                 .collect::<Vec<_>>();
-            surface.cover_workspaces(&self.tabs, &host_entities, &default_groups, &stale, &close);
+            let tree = self
+                .template_catalog
+                .as_ref()
+                .and_then(|templates| templates.regions().iter().find(|region| region.roots.is_some()))
+                .map(|region| region.name.as_str());
+            surface.cover_workspaces(&self.tabs, &host_entities, &default_groups, tree, &stale, &close);
             surface.diagnostics.extend(model.template_config.warnings.iter().cloned());
         }
         model
@@ -1955,6 +2114,40 @@ impl ControllerState {
             model.inspected_node = client.inspected_node.clone();
         }
         model
+    }
+
+    /// The catalog's entities open in a workspace: each workspace's subject
+    /// and host entity, and any whose action target is open, its own or
+    /// one made from its identity.
+    fn open_entities(
+        catalog: &CatalogEvaluation,
+        index: &PlacementIndex,
+        live: &BTreeMap<String, PresentationState>,
+        identities: &WorkspaceIdentities,
+    ) -> BTreeSet<EntityRef> {
+        let mut open: BTreeSet<EntityRef> = identities
+            .subjects
+            .values()
+            .chain(identities.hosts.values())
+            .filter(|entity| catalog.position(entity).is_some())
+            .cloned()
+            .collect();
+        for target in live.keys() {
+            let (positions, _) = index.lookup(KEY_ACTION_TARGET, IndexedValue::Scalar(Arc::from(target.as_str())));
+            open.extend(positions.iter().map(|&position| catalog.entities[position].entity.clone()));
+            // `kind:id` for a local entity, `kind:id@provider` for another.
+            let Some((kind, rest)) = target.split_once(':') else {
+                continue;
+            };
+            let made = std::iter::once(EntityRef::local(kind, rest))
+                .chain(rest.rsplit_once('@').map(|(id, provider)| EntityRef::new(provider, kind, id)));
+            for entity in made {
+                if catalog.entity(&entity).is_some_and(|entity| !entity.facts.contains_key(KEY_ACTION_TARGET)) {
+                    open.insert(entity);
+                }
+            }
+        }
+        open
     }
 
     /// The workspace bound to `entity` as its subject, preferring the selected
@@ -2301,10 +2494,11 @@ impl ControllerState {
     /// kept: a loop whose reads are unchanged keeps its matches, and an entity
     /// whose facts are unchanged keeps its display, so only paths to what
     /// changed are evaluated again.
-    fn evaluate_regions(&self, entities: &[CatalogEntity], index: &PlacementIndex) -> Vec<EvaluatedSection> {
-        let Some(catalog) = self.template_catalog.as_ref() else {
+    fn evaluate_regions(&self, catalog: &CatalogEvaluation, index: &PlacementIndex, live: &BTreeSet<EntityRef>) -> Vec<EvaluatedSection> {
+        let Some(templates) = self.template_catalog.as_ref() else {
             return vec![];
         };
+        let entities = &catalog.entities;
         let inputs = PlacementInputs {
             template_generation: self.template_generation,
             index_epoch: index.epoch,
@@ -2313,39 +2507,421 @@ impl ControllerState {
             retained: self.retained_subjects.keys().cloned().collect(),
         };
         let mut kept = self.kept.placements.borrow_mut();
-        let previous = match kept.take() {
-            Some((at, regions)) if at == inputs => regions,
-            _ => vec![],
+        let (previous, mut orphans) = match kept.take() {
+            Some((at, regions, orphans)) if at == inputs => (regions, orphans),
+            _ => (vec![], OrphansKept::default()),
         };
         let mut previous = previous.into_iter();
-        let mut memos = Vec::with_capacity(catalog.regions().len());
-        let sections = catalog
+        let mut memos = Vec::with_capacity(templates.regions().len());
+        let mut sections: Vec<EvaluatedSection> = templates
             .regions()
             .iter()
             .map(|definition| {
-                let mut prior = previous.next().unwrap_or_default().into_iter();
-                let mut loops = vec![];
-                if let Some(placement) = definition.placement.as_deref().and_then(|name| catalog.placement(name)) {
-                    let cx = PlacementContext { entities, index, form: &definition.form };
-                    for loop_definition in &placement.loops {
-                        let (memo, _) =
-                            self.evaluate_loop(&cx, loop_definition, &Scope::default(), &PlacementKey::default(), 0, prior.next());
-                        loops.push(memo);
+                let prior = previous.next();
+                let (memo, placed) = if let Some((entries, loops)) = definition.roots.as_deref().and_then(|name| templates.roots(name)) {
+                    let mut prior = match prior {
+                        Some(RegionMemo::Tree(roots)) => roots.into_iter(),
+                        _ => vec![].into_iter(),
+                    };
+                    let cx = TreeContext { catalog, index, form: &definition.form, tree: templates.tree() };
+                    let roots: Vec<RootsMemo> = entries
+                        .iter()
+                        .zip(loops)
+                        .map(|(entry, definition)| self.evaluate_roots(&cx, entry, definition, prior.next()))
+                        .collect();
+                    let placed = roots.iter().flat_map(|roots| roots.nodes.iter().map(|node| node.placement.clone())).collect();
+                    (RegionMemo::Tree(roots), placed)
+                } else {
+                    let mut prior = match prior {
+                        Some(RegionMemo::Loops(loops)) => loops.into_iter(),
+                        _ => vec![].into_iter(),
+                    };
+                    let mut loops = vec![];
+                    if let Some(placement) = definition.placement.as_deref().and_then(|name| templates.placement(name)) {
+                        let cx = PlacementContext { entities, index, form: &definition.form };
+                        for loop_definition in &placement.loops {
+                            let (memo, _) =
+                                self.evaluate_loop(&cx, loop_definition, &Scope::default(), &PlacementKey::default(), 0, prior.next());
+                            loops.push(memo);
+                        }
                     }
-                }
+                    let placed = loops.iter().flat_map(LoopMemo::placed).collect();
+                    (RegionMemo::Loops(loops), placed)
+                };
                 let metadata =
                     FactMap::from([("presentation.template".into(), MetadataValue::Text(definition.root_template.as_str().into()))]);
-                let section = EvaluatedSection {
+                memos.push(memo);
+                EvaluatedSection {
                     definition: definition.clone(),
                     root: self.resolve_template_slot(TemplateConfigSlot::Compact, TemplateConfigNodeKind::Entity, &metadata),
-                    entities: loops.iter().flat_map(LoopMemo::placed).collect(),
-                };
-                memos.push(loops);
-                section
+                    entities: placed,
+                }
             })
             .collect();
-        *kept = Some((inputs, memos));
+        self.place_orphans(&mut sections, catalog, index, live, &mut orphans);
+        *kept = Some((inputs, memos, orphans));
         sections
+    }
+
+    /// A roots entry's matches, at the top of the tree, reusing `prior`
+    /// (its matches last time) while what it read is unchanged.
+    fn evaluate_roots(&self, cx: &TreeContext, entry: &ChildEntry, definition: &PlacementLoop, prior: Option<RootsMemo>) -> RootsMemo {
+        let scope = Scope::default();
+        let placed_by = PlacedBy::entry(entry, false);
+        let top = PlacementKey::default();
+        match prior {
+            Some(memo) if memo.reads.valid(&scope, cx.index) => {
+                let nodes = memo
+                    .nodes
+                    .into_iter()
+                    .map(|node| self.evaluate_tree_node(cx, node.position, placed_by.clone(), &top, &mut vec![], Some(node)).0)
+                    .collect();
+                RootsMemo { reads: memo.reads, nodes }
+            }
+            prior => {
+                let mut earlier: FastHashMap<EntityRef, TreeMemo> = prior
+                    .map(|memo| memo.nodes.into_iter().map(|node| (node.placement.entity.clone(), node)).collect())
+                    .unwrap_or_default();
+                let mut reads = LoopReads::default();
+                let matches = self.placement_matches(definition, &cx.catalog.entities, cx.index, &scope, &mut reads);
+                let nodes = matches
+                    .into_iter()
+                    .map(|position| {
+                        let prior = earlier.remove(&cx.catalog.entities[position].entity);
+                        self.evaluate_tree_node(cx, position, placed_by.clone(), &top, &mut vec![], prior).0
+                    })
+                    .collect();
+                RootsMemo { reads, nodes }
+            }
+        }
+    }
+
+    /// Evaluate the entity at `position` as a tree node placed by
+    /// `placed_by` under `parent`, below `ancestors`, reusing `prior` while
+    /// its facts, placement and related reads are unchanged, and its
+    /// children while the parent-link postings they came from are. Returns
+    /// whether its placement differs from `prior`'s.
+    fn evaluate_tree_node(
+        &self,
+        cx: &TreeContext,
+        position: usize,
+        placed_by: PlacedBy,
+        parent: &PlacementKey,
+        ancestors: &mut Vec<EntityRef>,
+        prior: Option<TreeMemo>,
+    ) -> (TreeMemo, bool) {
+        let entity = &cx.catalog.entities[position];
+        let rule = tree_rule(cx.tree, entity);
+        let reusable = prior.as_ref().is_some_and(|node| {
+            Rc::ptr_eq(&node.facts, &entity.facts)
+                && node.placed_by == placed_by
+                && node.placement.placement.as_ref().is_some_and(|key| key.0.split_last().is_some_and(|(_, above)| above == parent.0))
+                && {
+                    let related = Scope::default();
+                    let related = related.within(&node.related_binding, entity, true);
+                    node.related.iter().all(|reads| reads.valid(&related, cx.index))
+                }
+        });
+        if reusable {
+            let mut node = prior.expect("reusable implies prior");
+            if placed_by.reference || ancestors.len() >= MAX_TREE_DEPTH {
+                return (node, false);
+            }
+            let key = node.placement.placement.clone().expect("a placed entity has a key");
+            ancestors.push(entity.entity.clone());
+            let children = std::mem::take(&mut node.children);
+            if node.reads.iter().all(|read| cx.index.unchanged(read)) {
+                node.children = children
+                    .into_iter()
+                    .map(|child| self.evaluate_tree_node(cx, child.position, child.placed_by.clone(), &key, ancestors, Some(child)).0)
+                    .collect();
+            } else {
+                (node.children, node.reads) = self.tree_children(cx, entity, rule, &key, ancestors, children);
+            }
+            ancestors.pop();
+            let same = node.children.len() == node.placement.children.len()
+                && node.children.iter().zip(&node.placement.children).all(|(child, before)| Rc::ptr_eq(&child.placement, before));
+            if !same {
+                let mut placement = (*node.placement).clone();
+                placement.children = node.children.iter().map(|child| child.placement.clone()).collect();
+                node.placement = Rc::new(placement);
+            }
+            return (node, !same);
+        }
+
+        let mut display = self.display_entity(entity);
+        display.form = cx.form.to_owned();
+        display.tier = placed_by.tier;
+        let mut key = parent.clone();
+        key.0.push(PlacementSegment { loop_name: placed_by.name.clone(), entity: entity.entity.clone() });
+        let (related_detail, related, related_binding) = self.related_detail_fields(&display, entity, &cx.catalog.entities, cx.index);
+        // The entry placing it says how it draws, else its own rule.
+        let role = placed_by.role.or(rule.and_then(|rule| rule.role));
+        let layout = match role {
+            Some(RuleRole::Section) => Some("section".to_owned()),
+            Some(RuleRole::Chip) => Some("inline".to_owned()),
+            _ => placed_by.inline.then(|| "inline".to_owned()),
+        };
+        display.annotation = PlacementAnnotation {
+            layout,
+            default_collapsed: placed_by.collapsed,
+            related_detail,
+            role: role.map(|role| match role {
+                RuleRole::Card => Role::Card,
+                RuleRole::Row => Role::Row,
+                RuleRole::Chip => Role::Chip,
+                RuleRole::Section => Role::Section,
+            }),
+            reference: placed_by.reference,
+        };
+        display.placement = Some(key.clone());
+        if let Some(name) = rule.and_then(|rule| rule.apply_template.as_deref()) {
+            if self.template_catalog.is_some() && self.apply_template(&mut display, name, cx.form).is_none() {
+                Self::unknown_template(&mut display, name);
+            }
+        }
+        let earlier = prior.map(|node| node.children).unwrap_or_default();
+        // A reference leads to its subject's home, where its children are.
+        let (children, reads) = if placed_by.reference || ancestors.len() >= MAX_TREE_DEPTH {
+            (vec![], vec![])
+        } else {
+            ancestors.push(entity.entity.clone());
+            let children = self.tree_children(cx, entity, rule, &key, ancestors, earlier);
+            ancestors.pop();
+            children
+        };
+        display.children = children.iter().map(|child| child.placement.clone()).collect();
+        let node = TreeMemo {
+            position,
+            facts: entity.facts.clone(),
+            placed_by,
+            placement: Rc::new(display),
+            related,
+            related_binding,
+            reads,
+            children,
+        };
+        (node, true)
+    }
+
+    /// The children of `entity`, following `rule`: every entity whose
+    /// parent links name it, each placed by the first entry of the rule that
+    /// lists its kind and whose matches it meets (none it meets: not shown),
+    /// else, when no entry lists it, by the default rule. Each is home here
+    /// if this is its first parent by address, else a reference. In entry
+    /// order, each entry's ordered by its `order`, then those no entry
+    /// lists. Returns them, with the postings they were found in.
+    fn tree_children(
+        &self,
+        cx: &TreeContext,
+        entity: &CatalogEntity,
+        rule: Option<&RuleDefinition>,
+        key: &PlacementKey,
+        ancestors: &mut Vec<EntityRef>,
+        earlier: Vec<TreeMemo>,
+    ) -> (Vec<TreeMemo>, Vec<PostingRead>) {
+        let mut reads = vec![];
+        let mut candidates = vec![];
+        for link in [KEY_SUBJECT_PARENT, system::SECTION, system::GROUP] {
+            let (positions, read) = cx.index.lookup(link, IndexedValue::Entity(entity.entity.clone()));
+            candidates.extend_from_slice(positions);
+            reads.push(read);
+        }
+        // A local workspace names the project it lives with by its ID.
+        if entity.entity.kind == "project" {
+            let (positions, read) = cx.index.lookup(KEY_FLOTILLA_PROJECT, IndexedValue::Scalar(Arc::from(entity.entity.id.as_str())));
+            candidates.extend(positions.iter().filter(|&&position| cx.catalog.entities[position].entity.kind == system::WORKSPACE));
+            reads.push(read);
+        }
+        candidates.sort_unstable();
+        candidates.dedup();
+        let entries = rule.map_or(&[][..], |rule| &rule.children);
+        let show_finished = self.show_finished();
+        // One run per entry, then the unlisted.
+        let mut runs: Vec<Vec<(usize, PlacedBy)>> = vec![vec![]; entries.len() + 1];
+        for position in candidates {
+            let child = &cx.catalog.entities[position];
+            if child.entity == entity.entity || ancestors.contains(&child.entity) {
+                continue;
+            }
+            let ended = self.ended_subjects.contains(&child.entity);
+            let retained = self.retained_subjects.contains_key(&child.entity);
+            if ended && !retained && !show_finished {
+                continue;
+            }
+            // An open ended workspace keeps its subject reachable on its
+            // path, whatever would hide it (as `placement_matches`).
+            let open_ended = ended && retained;
+            let reference = self.tree_home(cx, child).as_ref() != Some(&entity.entity) || is_tree_root(cx.tree, child);
+            let mut listed = entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.kind.as_ref().is_none_or(|kind| *kind == child.entity.kind))
+                .peekable();
+            if listed.peek().is_none() {
+                runs[entries.len()].push((position, PlacedBy::default(cx.tree, TREE_DEFAULT_SEGMENT, reference)));
+                continue;
+            }
+            let Some((at, chosen)) = listed.find(|(_, entry)| open_ended || entity_meets(child, &entry.predicates)) else {
+                continue;
+            };
+            let visible = chosen
+                .visibility
+                .as_ref()
+                .is_none_or(|name| cx.index.visibility.get(name).and_then(|visible| visible.get(position)).copied().unwrap_or(false));
+            if !open_ended && (chosen.hidden || !visible) {
+                continue;
+            }
+            runs[at].push((position, PlacedBy::entry(chosen, reference)));
+        }
+        let mut earlier: FastHashMap<EntityRef, TreeMemo> = earlier.into_iter().map(|node| (node.placement.entity.clone(), node)).collect();
+        let default_order = cx.tree.default.as_ref().map_or(&[][..], |rule| &rule.order);
+        let mut children = vec![];
+        for (at, mut run) in runs.into_iter().enumerate() {
+            let order = entries.get(at).map_or(default_order, |entry| &entry.order);
+            run.sort_by(|(left, _), (right, _)| placement_entity_order(&cx.catalog.entities[*left], &cx.catalog.entities[*right], order));
+            for (position, placed_by) in run {
+                let prior = earlier.remove(&cx.catalog.entities[position].entity);
+                children.push(self.evaluate_tree_node(cx, position, placed_by, key, ancestors, prior).0);
+            }
+        }
+        (children, reads)
+    }
+
+    /// The parent `child` is home under: the first by address of its
+    /// parents in the catalog. Its parents are its `subject.parent`s, a
+    /// local group's `.section`, a workspace's or reference's `.group`, and
+    /// the project a local workspace lives with; a reference (`.ref`) has
+    /// only its own `.group`, not its target's.
+    fn tree_home(&self, cx: &TreeContext, child: &CatalogEntity) -> Option<EntityRef> {
+        let refs = |key: &str| match child.facts.get(key).map(|entry| &entry.value) {
+            Some(MetadataValue::EntityRefs(refs)) => refs.as_slice(),
+            _ => &[],
+        };
+        let links: &[&str] =
+            if child.entity.kind == system::REF { &[system::GROUP] } else { &[KEY_SUBJECT_PARENT, system::SECTION, system::GROUP] };
+        let mut home = links.iter().flat_map(|key| refs(key)).filter(|parent| cx.catalog.position(parent).is_some()).min().cloned();
+        if child.entity.kind == system::WORKSPACE {
+            if let Some(project) = metadata_entry_text(&child.facts, KEY_FLOTILLA_PROJECT) {
+                let (positions, _) = cx.index.lookup(KEY_ENTITY_ID, IndexedValue::Scalar(Arc::from(project)));
+                let projects =
+                    positions.iter().map(|&position| &cx.catalog.entities[position].entity).filter(|parent| parent.kind == "project");
+                home = home.into_iter().chain(projects.cloned()).min();
+            }
+        }
+        home
+    }
+
+    /// Open subjects the tree doesn't show at home, because their parents
+    /// aren't shown: each goes, as the default rule places it, to the top
+    /// of the first tree region, or a local workspace to the default group
+    /// (`.default`) when one is shown. Only while it is open (in `live`).
+    fn place_orphans(
+        &self,
+        sections: &mut [EvaluatedSection],
+        catalog: &CatalogEvaluation,
+        index: &PlacementIndex,
+        live: &BTreeSet<EntityRef>,
+        kept: &mut OrphansKept,
+    ) {
+        let mut prior = std::mem::take(&mut kept.nodes);
+        let (Some(templates), Some(top_at)) =
+            (self.template_catalog.as_ref(), sections.iter().position(|section| section.definition.roots.is_some()))
+        else {
+            kept.graft = None;
+            return;
+        };
+        fn collect(nodes: &[Rc<EvaluatedPlacement>], placed: &mut FastHashSet<EntityRef>) {
+            for node in nodes {
+                if !node.annotation.reference {
+                    placed.insert(node.entity.clone());
+                }
+                collect(&node.children, placed);
+            }
+        }
+        let mut placed = FastHashSet::default();
+        for section in sections.iter().filter(|section| section.definition.roots.is_some()) {
+            collect(&section.entities, &mut placed);
+        }
+        let orphans: Vec<usize> =
+            live.iter().filter(|entity| !placed.contains(*entity)).filter_map(|entity| catalog.position(entity)).collect();
+        if orphans.is_empty() {
+            kept.graft = None;
+            return;
+        }
+        // The default group: the first shown at home, in catalog order.
+        let group = catalog
+            .entities
+            .iter()
+            .filter(|entity| {
+                entity.entity.kind == system::GROUP
+                    && matches!(entity.facts.get(system::DEFAULT).map(|fact| &fact.value), Some(MetadataValue::Bool(true)))
+                    && placed.contains(&entity.entity)
+            })
+            .find_map(|group| {
+                sections.iter().enumerate().find_map(|(at, section)| Some((at, home_path(&section.entities, &group.entity)?)))
+            });
+        let group_key = group.as_ref().map(|(at, path)| {
+            let mut nodes = &sections[*at].entities;
+            let mut node = &nodes[path[0]];
+            for &index in &path[1..] {
+                nodes = &node.children;
+                node = &nodes[index];
+            }
+            node.placement.clone().expect("a placed entity has a key")
+        });
+        let tree = templates.tree();
+        let (mut top, mut grouped) = (vec![], vec![]);
+        for position in orphans {
+            let entity = &catalog.entities[position];
+            if placed.contains(&entity.entity) {
+                // An orphan placed before it holds it.
+                continue;
+            }
+            let in_group = entity.entity.kind == system::WORKSPACE && group_key.is_some();
+            let (form, parent) = match (&group, &group_key) {
+                (Some((at, _)), Some(key)) if in_group => (sections[*at].definition.form.as_str(), key.clone()),
+                _ => (sections[top_at].definition.form.as_str(), PlacementKey::default()),
+            };
+            let cx = TreeContext { catalog, index, form, tree };
+            let mut ancestors = parent.0.iter().map(|segment| segment.entity.clone()).collect();
+            let placed_by = PlacedBy::default(tree, TREE_ORPHAN_SEGMENT, false);
+            let (node, _) = self.evaluate_tree_node(&cx, position, placed_by, &parent, &mut ancestors, prior.remove(&entity.entity));
+            collect(std::slice::from_ref(&node.placement), &mut placed);
+            if in_group {
+                grouped.push(node);
+            } else {
+                top.push(node);
+            }
+        }
+        // One home: an orphan an orphan placed after it holds goes.
+        let mut held = FastHashSet::default();
+        for node in top.iter().chain(&grouped) {
+            collect(&node.placement.children, &mut held);
+        }
+        top.retain(|node| !held.contains(&node.placement.entity));
+        grouped.retain(|node| !held.contains(&node.placement.entity));
+        sections[top_at].entities.extend(top.iter().map(|node| node.placement.clone()));
+        kept.graft = match group.filter(|_| !grouped.is_empty()) {
+            Some((at, path)) => {
+                let original = sections[at].entities[path[0]].clone();
+                let orphans: Vec<_> = grouped.iter().map(|node| node.placement.clone()).collect();
+                let grafted = match kept.graft.take() {
+                    Some(before)
+                        if Rc::ptr_eq(&before.original, &original)
+                            && before.orphans.len() == orphans.len()
+                            && before.orphans.iter().zip(&orphans).all(|(a, b)| Rc::ptr_eq(a, b)) =>
+                    {
+                        before.grafted
+                    }
+                    _ => graft(&original, &path[1..], &orphans),
+                };
+                sections[at].entities[path[0]] = grafted.clone();
+                Some(Graft { original, orphans, grafted })
+            }
+            None => None,
+        };
+        kept.nodes = top.into_iter().chain(grouped).map(|node| (node.placement.entity.clone(), node)).collect();
     }
 
     /// Evaluate one loop in `scope`, reusing `prior` (this loop's evaluation
@@ -2471,8 +3047,12 @@ impl ControllerState {
         let related_phase = profile::span("placement-related-detail");
         let (related_detail, related, related_binding) = self.related_detail_fields(&display, entity, cx.entities, cx.index);
         drop(related_phase);
-        display.annotation =
-            PlacementAnnotation { layout: definition.layout.clone(), default_collapsed: definition.default_collapsed, related_detail };
+        display.annotation = PlacementAnnotation {
+            layout: definition.layout.clone(),
+            default_collapsed: definition.default_collapsed,
+            related_detail,
+            ..Default::default()
+        };
         display.placement = Some(key.clone());
 
         let mut child_loops = ChildLoops::Own;
@@ -2481,30 +3061,14 @@ impl ControllerState {
         let applied_phase = profile::span("placement-applied-template");
         if let Some(requested) = definition.apply_template.as_deref() {
             let template_name = if requested.is_empty() { format!("{}/line", entity.entity.kind) } else { requested.to_owned() };
-            if let Some(catalog) = self.template_catalog.as_ref() {
-                if let Some(address) = catalog.placement_template_address(&template_name, &display.metadata) {
-                    let resolved_slot = self.applied_template(catalog, &template_name, &display.metadata);
-                    if let Some(slot) = resolved_slot {
-                        display.templates.compact = Some(slot.clone());
-                        if cx.form != DISPLAY_FORM_COMPACT {
-                            display.templates.detail = Some(slot);
-                        }
-                    }
+            if self.template_catalog.is_some() {
+                if let Some(address) = self.apply_template(&mut display, &template_name, cx.form) {
                     child_loops = ChildLoops::Template(address);
                     // Applied templates intentionally start a new lexical environment.
                     fresh = true;
                     binding = template_name.split('/').next().unwrap_or(&template_name).to_owned();
                 } else if !requested.is_empty() {
-                    let slot = Rc::new(ResolvedTemplateSlot {
-                        template_name: "<resolve-error>".to_owned(),
-                        fields: vec![],
-                        render_ready: None,
-                        setters: vec![],
-                        effective_kdl: Default::default(),
-                        resolve_error: Some(format!("unknown applied template {template_name}")),
-                    });
-                    display.templates.compact = Some(slot.clone());
-                    display.templates.detail = Some(slot);
+                    Self::unknown_template(&mut display, &template_name);
                     child_loops = ChildLoops::None;
                 }
             }
@@ -2530,6 +3094,36 @@ impl ControllerState {
             children,
         };
         (node, true)
+    }
+
+    /// Give `display` the fields of template `name`, applied: in its compact
+    /// slot, and its detail slot too when the region's form isn't compact.
+    /// Returns where the template is, or None when no layer that applies to
+    /// it declares one.
+    fn apply_template(&self, display: &mut EvaluatedPlacement, name: &str, form: &str) -> Option<TemplateAddress> {
+        let catalog = self.template_catalog.as_ref()?;
+        let address = catalog.placement_template_address(name, &display.metadata)?;
+        if let Some(slot) = self.applied_template(catalog, name, &display.metadata) {
+            display.templates.compact = Some(slot.clone());
+            if form != DISPLAY_FORM_COMPACT {
+                display.templates.detail = Some(slot);
+            }
+        }
+        Some(address)
+    }
+
+    /// Show that template `name`, asked for, doesn't exist.
+    fn unknown_template(display: &mut EvaluatedPlacement, name: &str) {
+        let slot = Rc::new(ResolvedTemplateSlot {
+            template_name: "<resolve-error>".to_owned(),
+            fields: vec![],
+            render_ready: None,
+            setters: vec![],
+            effective_kdl: Default::default(),
+            resolve_error: Some(format!("unknown applied template {name}")),
+        });
+        display.templates.compact = Some(slot.clone());
+        display.templates.detail = Some(slot);
     }
 
     /// The loops nested under a match of `definition`.
@@ -2742,8 +3336,15 @@ impl ControllerState {
             return;
         };
         let address = Rc::as_ptr(placement);
+        // What a node resolves to depends on its placement and the values it
+        // inherits: a parent resolved again to the same values keeps it.
         let memo = match prior.remove(&address) {
-            Some(memo) if Rc::ptr_eq(&memo.placement, placement) && Rc::ptr_eq(&memo.parent, parent) => memo,
+            Some(mut memo)
+                if Rc::ptr_eq(&memo.placement, placement) && (Rc::ptr_eq(&memo.parent, parent) || memo.parent.values == parent.values) =>
+            {
+                memo.parent = parent.clone();
+                memo
+            }
             _ => {
                 let node = NodeKey::Placement(key.clone());
                 let template = if placement.form == DISPLAY_FORM_COMPACT {
@@ -3046,6 +3647,16 @@ impl ControllerState {
         let Some(catalog) = self.template_catalog.as_ref() else {
             return Vec::new();
         };
+        // A tree's roots host local sections when the rule their kind follows
+        // draws a section.
+        let tree = catalog.tree();
+        let draws_sections = |entry: &ChildEntry| {
+            let rule = tree
+                .rules
+                .iter()
+                .find(|rule| rule.predicates.iter().any(|p| p.key == KEY_ENTITY_KIND && p.value.as_ref() == entry.kind.as_ref()));
+            entry.role.or(rule.or(tree.default.as_ref()).and_then(|rule| rule.role)) == Some(RuleRole::Section)
+        };
         catalog
             .regions()
             .iter()
@@ -3057,7 +3668,12 @@ impl ControllerState {
                     .placement
                     .as_deref()
                     .and_then(|name| catalog.placement(name))
-                    .is_some_and(|placement| hosts_sections(&placement.loops)),
+                    .is_some_and(|placement| hosts_sections(&placement.loops))
+                    || region
+                        .roots
+                        .as_deref()
+                        .and_then(|name| catalog.roots(name))
+                        .is_some_and(|(entries, _)| entries.iter().any(draws_sections)),
             })
             .collect()
     }
@@ -4296,10 +4912,19 @@ impl ControllerState {
                 slot_census(census, "template resolutions", slot);
             }
         }
-        if let Some((_, regions)) = kept.placements.borrow().as_ref() {
-            for memo in regions.iter().flatten() {
-                memo.census(census);
+        if let Some((_, regions, orphans)) = kept.placements.borrow().as_ref() {
+            for region in regions {
+                match region {
+                    RegionMemo::Loops(loops) => loops.iter().for_each(|memo| memo.census(census)),
+                    RegionMemo::Tree(roots) => {
+                        for memo in roots {
+                            memo.reads.census(census);
+                            memo.nodes.iter().for_each(|node| node.census(census));
+                        }
+                    }
+                }
             }
+            orphans.nodes.values().for_each(|node| node.census(census));
         }
         for memo in kept.variables.borrow().nodes.values() {
             if census.first(&memo.resolved) {
@@ -4327,6 +4952,26 @@ impl LoopMemo {
             census.string("placement memo: bindings", &node.related_binding);
             node.children.iter().for_each(|child| child.census(census));
         }
+    }
+}
+
+#[cfg(test)]
+impl TreeMemo {
+    fn census(&self, census: &mut Census) {
+        if census.first(&self.placement) {
+            self.placement.census(census, "placements");
+        }
+        self.related.iter().for_each(|reads| reads.census(census));
+        census.string("placement memo: bindings", &self.placed_by.name);
+        census.string("placement memo: bindings", &self.related_binding);
+        for read in &self.reads {
+            if let PostingRead::Absent(key) = read {
+                if census.first(key) {
+                    census.string("placement memo: reads", &key.0);
+                }
+            }
+        }
+        self.children.iter().for_each(|child| child.census(census));
     }
 }
 

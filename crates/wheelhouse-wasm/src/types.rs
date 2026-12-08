@@ -303,6 +303,8 @@ pub struct Node {
     pub indent: u32,
     /// It has children to show and hide.
     pub discloses: bool,
+    /// It shows its subject away from the subject's home.
+    pub reference: bool,
 }
 
 impl From<&NodeContent> for Node {
@@ -325,6 +327,7 @@ impl From<&NodeContent> for Node {
             depth: n.depth,
             indent: n.indent,
             discloses: n.discloses,
+            reference: n.reference,
         }
     }
 }
