@@ -91,7 +91,7 @@ global U64 uishell_sidebar_rows_built;
 // Set by a diagnostic: each row built, by its key's hash, with its slot (whose
 // rect is its layout once the build ends).
 typedef struct UIShell_SidebarBuiltRow UIShell_SidebarBuiltRow;
-struct UIShell_SidebarBuiltRow { UIShell_SidebarBuiltRow *next; U64 key; UI_Box *slot; };
+struct UIShell_SidebarBuiltRow { UIShell_SidebarBuiltRow *next; U64 key; UI_Box *slot; B32 plain; }; // plain: culled out of view
 global Arena *uishell_sidebar_row_log_arena;
 global UIShell_SidebarBuiltRow *uishell_sidebar_row_log;
 // Optional fixture-only hit rectangles for the external mouse/clipboard test.
@@ -4816,8 +4816,9 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
           String8 node_key = uishell_sidebar_string(node.key);
           // Only a plain row is a spacer: a card's height is its content's,
           // and the focused row is built wherever it is.
-          if(cull && !node.is_section && project_owner[i] != i && u64_hash_from_str8(node_key) != states[n]->nav_row &&
-             !uishell_sidebar_inline_height(state, node_key))
+          B32 plain = !node.is_section && project_owner[i] != i && u64_hash_from_str8(node_key) != states[n]->nav_row &&
+            !uishell_sidebar_inline_height(state, node_key);
+          if(cull && plain)
           {
             UIShell_LocalPin *ghost = uishell_sidebar_tree_ghost(split->owner_cfg, node);
             // The height the sizing pass gave it.
@@ -5027,7 +5028,7 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
             if(uishell_sidebar_row_log_arena)
             {
               UIShell_SidebarBuiltRow *logged = push_array(uishell_sidebar_row_log_arena, UIShell_SidebarBuiltRow, 1);
-              logged->key = u64_hash_from_str8(node_key); logged->slot = slot;
+              logged->key = u64_hash_from_str8(node_key); logged->slot = slot; logged->plain = plain;
               SLLStackPush(uishell_sidebar_row_log, logged);
             }
             // A row that has just taken keyboard focus out of view scrolls in.

@@ -87,7 +87,7 @@ uishell_sidebar_benchmark_build(RD_WindowState *ws, CFG_Node *window, UIShell_Co
 
 // Rows out of view are spacers (#500): at the top, middle and end of the
 // Projects body, every row a full build shows is built where it was, and
-// far fewer rows are built. A row given keyboard focus out of view scrolls
+// no plain row is built further than a row out of view. A row given keyboard focus out of view scrolls
 // in, and stays built when the view scrolls away from it.
 internal B32
 uishell_sidebar_benchmark_culling(RD_WindowState *ws, CFG_Node *window, UIShell_ControlledSplit *split)
@@ -151,8 +151,20 @@ uishell_sidebar_benchmark_culling(RD_WindowState *ws, CFG_Node *window, UIShell_
           break;
         }
       }
+      // Every plain row built is in view or within a row of it: the rest
+      // built (cards, the focused row) are built wherever they are.
+      for(UIShell_SidebarBuiltRow *r = uishell_sidebar_row_log; ok && r; r = r->next)
+      {
+        F32 margin = dim_2f32(r->slot->rect).y+0.5f;
+        if(r->plain && uishell_sidebar_benchmark_within(r->slot, body) &&
+           (r->slot->rect.y1 < body->rect.y0-margin || r->slot->rect.y0 > body->rect.y1+margin))
+        {
+          ok = 0;
+          fprintf(stderr, "FAIL sidebar culling at %g: a row out of view (%g..%g) is built\n", offsets[o], r->slot->rect.y0, r->slot->rect.y1);
+        }
+      }
     }
-    if(!shown || built[1]*4 > built[0])
+    if(!shown || built[1] >= built[0])
     { ok = 0; fprintf(stderr, "FAIL sidebar culling at %g: %llu rows shown, %llu built of %llu\n", offsets[o], (unsigned long long)shown, (unsigned long long)built[1], (unsigned long long)built[0]); }
     fprintf(stderr, "SIDEBAR_CULL offset=%g shown=%llu built=%llu full=%llu\n", offsets[o], (unsigned long long)shown, (unsigned long long)built[1], (unsigned long long)built[0]);
   }
