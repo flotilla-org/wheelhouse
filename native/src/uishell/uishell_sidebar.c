@@ -43,12 +43,14 @@ struct UIShell_SidebarNode
   WheelhouseText short_label;
   WheelhouseText medium_label;
   // How the core says it is drawn (WHEELHOUSE_ROLE_*), how many steps in
-  // from its section, its indentation in half steps, and whether it has
-  // children to show and hide.
+  // from its section, its indentation in half steps, whether it has
+  // children to show and hide, and whether it shows its subject away from
+  // the subject's home (a reference).
   uint32_t role;
   uint32_t depth;
   uint32_t indent;
   uint32_t discloses;
+  uint32_t reference;
 };
 
 // What a click asks of the core: an intent on a node's key or entity
@@ -900,7 +902,7 @@ uishell_sidebar_node(UIShell_SidebarState *state, U64 i, UIShell_SidebarNode *ou
     .collapsed = v.collapsed, .pinned = v.pinned, .default_host = v.default_host, .has_order = v.has_order,
     .order = v.order, .field_count = v.field_count, .detail_count = v.detail_count, .control_count = v.control_count,
     .status = v.status, .attention = v.attention, .icon = v.icon, .short_label = v.short_label, .medium_label = v.medium_label,
-    .role = v.role, .depth = v.depth, .indent = v.indent, .discloses = v.discloses,
+    .role = v.role, .depth = v.depth, .indent = v.indent, .discloses = v.discloses, .reference = v.reference,
   };
   return 1;
 }
@@ -6027,13 +6029,34 @@ uishell_sidebar_motion_diagnostics(RD_WindowState *ws, UIShell_ControlledSplit *
   return ok;
 }
 
-// Real section bodies keep pixel fractions independently, across idle frames.
+// Repositories for the Git section, from a provider of their own so they
+// can be taken away again (`present` 0): enough that it scrolls, as the
+// fixture's Projects does.
+internal void
+uishell_sidebar_fixture_repos(UIShell_SidebarState *state, B32 present)
+{
+  WheelhouseText provider = uishell_sidebar_text(str8_lit("scroll-fixture"));
+  for(U32 i = 0; present && i < 12; i++)
+  {
+    Temp temp = scratch_begin(0, 0);
+    String8 patch = push_str8f(temp.arena, "{\"target\":{\"kind\":\"entity\",\"value\":{\"kind\":\"repo\",\"id\":\"scroll-repo-%u\"}},"
+      "\"source_id\":\"scroll-fixture\",\"set\":{\"display.label\":{\"value\":{\"type\":\"text\",\"value\":\"repo %u\"}}},\"unset\":[]}", i, i);
+    wheelhouse_apply_patch_json(state->core, 0, provider, uishell_sidebar_text(patch), 0);
+    scratch_end(temp);
+  }
+  if(!present) { wheelhouse_provider_retract(state->core, provider, 0); }
+  uishell_sidebar_refresh(state);
+}
+
+// Real section bodies keep pixel fractions independently, across idle frames:
+// Projects and Git, given repositories to scroll.
 internal B32
 uishell_sidebar_scroll_diagnostics(RD_WindowState *ws, UIShell_ControlledSplit *split)
 {
   UI_State *saved = ui_state, *test = ui_state_alloc();
   ui_select_state(test);
   UIShell_SidebarState *state = uishell_sidebar_init(ws);
+  uishell_sidebar_fixture_repos(state, 1);
   UI_Key keys[2] = {0};
   F32 expected[2] = {0};
   U32 found = 0, failures = 0;
@@ -6083,6 +6106,7 @@ uishell_sidebar_scroll_diagnostics(RD_WindowState *ws, UIShell_ControlledSplit *
       }
     }
   }
+  uishell_sidebar_fixture_repos(state, 0);
   ui_select_state(saved);
   ui_state_release(test);
   fprintf(stderr, "Sidebar precise scroll diagnostics: %u failures\n", failures);

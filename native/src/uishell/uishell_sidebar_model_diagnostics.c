@@ -253,33 +253,33 @@ uishell_sidebar_model_scenario(B32 compact_always)
   char *ids[] = {"project:p/convoy:build", "project:p/convoy:multi", "project:p/convoy:readiness"};
   for(U64 i = 0; i < ArrayCount(ids); i++) { uishell_sidebar_model_rename(scratch.arena, &run, "convoy", ids[i], push_str8f(scratch.arena, "~%I64u", i)); }
   for(U64 i = 0; i < ArrayCount(ids); i++) { uishell_sidebar_model_rename(scratch.arena, &run, "convoy", ids[i], push_str8f(scratch.arena, "!%I64u", i)); }
-  // A template whose sessions placement is a tree: sections change and
-  // two share a placement, so their nodes share keys.
-  String8 needle = str8_lit("placement=\"sessions\"");
+  // A template whose git region draws the tree too: sections change and
+  // two share the tree's roots, so their nodes share keys.
+  String8 needle = str8_lit("placement=\"git\"");
   U64 at = str8_find_needle(config, 0, needle, 0);
   if(at < config.size)
   {
-    String8 tree = push_str8f(scratch.arena, "%Splacement=\"tree\"%S", str8_prefix(config, at), str8_skip(config, at+needle.size));
+    String8 tree = push_str8f(scratch.arena, "%Sroots=\"tree\"%S", str8_prefix(config, at), str8_skip(config, at+needle.size));
     wheelhouse_configure(run.core, uishell_sidebar_text(tree), 0);
     uishell_sidebar_model_follow(scratch.arena, &run, "a new template");
     wheelhouse_configure(run.core, uishell_sidebar_text(config), 0);
     uishell_sidebar_model_follow(scratch.arena, &run, "the template again");
   }
-  else { fprintf(stderr, "FAIL sidebar model: the template has no sessions placement\n"); run.failures++; }
-  // One whose git region comes before the tree and which has no sessions
+  else { fprintf(stderr, "FAIL sidebar model: the template has no git placement\n"); run.failures++; }
+  // One whose git region comes before the tree and which has no local
   // region: sections move, go, and come back.
   {
     String8 tree = uishell_sidebar_model_line(config, str8_lit("region \"tree\""));
-    String8 sessions = uishell_sidebar_model_line(config, str8_lit("region \"sessions\""));
     String8 git = uishell_sidebar_model_line(config, str8_lit("region \"git\""));
-    if(tree.size && sessions.size && git.size && tree.str+tree.size == sessions.str && sessions.str < git.str)
+    String8 local = uishell_sidebar_model_line(config, str8_lit("region \"local\""));
+    if(tree.size && git.size && local.size && tree.str < git.str && git.str < local.str)
     {
-      U64 t = tree.str-config.str, s_end = sessions.str+sessions.size-config.str, g = git.str-config.str;
-      String8 moved = push_str8f(scratch.arena, "%S%S%S%S%S", str8_prefix(config, t), git, tree,
-        str8_substr(config, r1u64(s_end, g)), str8_skip(config, g+git.size));
+      U64 t = tree.str-config.str, g = git.str-config.str, l = local.str-config.str;
+      String8 moved = push_str8f(scratch.arena, "%S%S%S%S%S", str8_prefix(config, t), git, str8_substr(config, r1u64(t, g)),
+        str8_substr(config, r1u64(g+git.size, l)), str8_skip(config, l+local.size));
       wheelhouse_configure(run.core, uishell_sidebar_text(moved), 0);
       uishell_sidebar_model_follow(scratch.arena, &run, "a template with sections moved and gone");
-      if(uishell_sidebar_model_section(&run.model, str8_lit("sessions"))) { fprintf(stderr, "FAIL sidebar model: the sessions section stayed\n"); run.failures++; }
+      if(uishell_sidebar_model_section(&run.model, str8_lit("local"))) { fprintf(stderr, "FAIL sidebar model: the local section stayed\n"); run.failures++; }
       wheelhouse_configure(run.core, uishell_sidebar_text(config), 0);
       uishell_sidebar_model_follow(scratch.arena, &run, "the template again");
     }
