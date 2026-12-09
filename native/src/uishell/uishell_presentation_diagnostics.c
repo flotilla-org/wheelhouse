@@ -168,11 +168,13 @@ uishell_skipped_frame_diagnostics(void)
   { fprintf(stderr, "skipped frames: occlusion not reported here; covered-window check skipped\n"); }
   else
   {
-    U64 begin = now_time_us();
-    for(U64 i = 0; i < 20; i += 1) { update(); }
+    // Shorter than the relink interval, so the link the later checks use
+    // isn't one made while the window was covered.
+    U64 begin = now_time_us(), builds = 0;
+    while(now_time_us()-begin < R_MTL_DISPLAY_RELINK_INTERVAL_US/2) { update(); builds += 1; }
     U64 elapsed = now_time_us()-begin;
-    B32 prompt = elapsed < 20*2*RD_UNSEEN_FRAME_INTERVAL_US;
-    fprintf(stderr, "skipped frames: 20 builds of a covered window took %llu ms: %s\n", elapsed/1000, prompt ? "passed" : "FAILED");
+    B32 prompt = builds >= (elapsed/RD_UNSEEN_FRAME_INTERVAL_US)/2;
+    fprintf(stderr, "skipped frames: a covered window built %llu times in %llu ms: %s\n", builds, elapsed/1000, prompt ? "passed" : "FAILED");
     ok = ok && prompt;
   }
   [cover close];
