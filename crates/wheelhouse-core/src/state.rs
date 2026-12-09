@@ -2757,7 +2757,9 @@ impl ControllerState {
         display.form = cx.form.to_owned();
         display.tier = placed_by.tier;
         // Kept by its subject at home, and by its parent and subject
-        // elsewhere (sidebar-rules.md, decision 14).
+        // elsewhere (sidebar-rules.md, decision 14). Unique: a subject is
+        // home once, and is placed at most once under a parent
+        // (`tree_children` takes each child once, by one entry).
         let key = match ancestors.last() {
             Some(above) if placed_by.reference => PlacementKey::Reference { parent: above.clone(), subject: entity.entity.clone() },
             _ => PlacementKey::Subject(entity.entity.clone()),
