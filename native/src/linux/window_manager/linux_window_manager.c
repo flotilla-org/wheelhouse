@@ -49,6 +49,7 @@ wm_x11_has_argb_visual(U64 visual_id)
 internal void
 wm_x11_set_popup_visual(U64 visual_id)
 {
+  // Renderer initialization registers a single visual for this display.
   lnx_wm_state->popup_visual = lnx_wm_argb_visual((VisualID)visual_id);
 }
 
@@ -1052,6 +1053,7 @@ wm_window_popup_open(WM_Window owner, U32 layer)
   }
 
   Window root = DefaultRootWindow(display);
+  // The shared colormap lives for the X connection, like the default cursors.
   if(lnx_wm_state->popup_colormap == None)
   {
     lnx_wm_state->popup_colormap = XCreateColormap(display, root, visual, AllocNone);
@@ -1343,7 +1345,8 @@ wm_get_events(Arena *arena, B32 wait)
   U64 timeout_us = wait ? wm_take_wait_timeout_us() : 0;
   U64 until_us = timeout_us == max_U64 ? max_U64 : now_time_us() + timeout_us;
   // With an ARGB visual but no XFixes, check selection ownership once a second
-  // while idle. An unchanged selection does not schedule a frame.
+  // even while idle, so an in-window popup can migrate when compositing starts.
+  // An unchanged selection does not schedule a frame.
   const U64 compositor_poll_interval_us = 1000000;
   B32 poll_compositor = lnx_wm_state->popup_visual != 0 && lnx_wm_state->compositor_event_type == 0;
   U64 now = now_time_us();
