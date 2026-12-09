@@ -105,7 +105,7 @@ def check_popup(binary, root, compositor):
     trace = root / 'wayland.log'
     dashboard = root / 'dashboard'
     text = {'content': {'Local': {'Url': {'url': 'wheelhouse:text'}}}, 'presentation': 'text'}
-    width, height = 560, 400
+    width, height = 560, 300
     workspace = workspace_seed.seed(dashboard, root / 'presentation' / 'wayland-popups.wheelhouse',
                                     [text], size=(width, height), label='Popup diagnostic')
     (dashboard / 'id').write_text('wayland-popups')
@@ -133,7 +133,7 @@ def check_popup(binary, root, compositor):
         x, y = owner_position(trace, owner[1], screen_w, screen_h)
 
         # Leave room to click beyond the owner, but too little to fit the natural menu.
-        left, top = screen_w - width - 120, 200
+        left, top = screen_w - width - 120, screen_h - height - 10
         pointer('mousemove', x + width // 2, y + height // 2, 'keydown', 'Alt', 'mousedown', 1,
                 'sleep', 0.15, 'mousemove', x + width // 2 + 20, y + height // 2,
                 'sleep', 0.15, 'mousemove', left + width // 2, top + height // 2,
@@ -152,7 +152,9 @@ def check_popup(binary, root, compositor):
         config = wait_for(lambda: protocol(r'xdg_popup[#@]\d+\.configure\((-?\d+), (-?\d+), (\d+), (\d+)\)', offset),
                           'the compositor popup configure', app, compositor)
         px, py, pw, ph = map(int, config.groups())
-        assert px < int(anchor[1]) - 16, f'labwc did not slide the menu: {config[0]}'
+        ax, ay, aw, ah = map(int, anchor.groups())
+        assert px < ax - 16, f'labwc did not slide the menu: {config[0]}'
+        assert py < ay, f'labwc did not flip the menu above its anchor: {config[0]}'
         assert px + pw - 32 > width, f'the usable popup did not extend past the owner: {config[0]}'
 
         # The second row duplicates the tab. Click its right side, outside the owner's surface.
@@ -176,7 +178,6 @@ def check_popup(binary, root, compositor):
         print(f'PASS Wayland panel menu: {config[0]}, outside click duplicated the tab')
 
         # A press-opened menu grabs with that press's serial and an outside press dismisses it.
-        ax, ay, aw, ah = map(int, anchor.groups())
         offset = trace.stat().st_size
         pointer('mousemove', x + ax + aw // 2, y + ay + ah // 2, 'mousedown', 1)
         try:
