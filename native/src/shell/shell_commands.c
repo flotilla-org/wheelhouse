@@ -1187,11 +1187,15 @@ uishell_dispatch_panel_command(String8 name)
         }
       }
 
-      if(panel->tab_edge == RD_TabEdge_Bottom && split_axis == Axis2_X)
+      // A strip that runs along the split carries on into the new panel, so
+      // the two strips make one line: a bottom strip split side by side, a
+      // side strip split one above the other. A top strip is the default.
+      Axis2 strip_run = (panel->tab_edge == RD_TabEdge_Left || panel->tab_edge == RD_TabEdge_Right) ? Axis2_Y : Axis2_X;
+      if(panel->tab_edge != RD_TabEdge_Top && split_axis == strip_run)
       {
         UIShell_RegsScope(.panel = new_panel_address)
         {
-          uishell_push_cmd_current(str8_lit("tab_bar_bottom"));
+          uishell_push_cmd_current(push_str8f(scratch.arena, "tab_bar_%S", rd_tab_edge_names[panel->tab_edge]));
         }
       }
     }

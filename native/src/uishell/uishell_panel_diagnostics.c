@@ -525,6 +525,24 @@ uishell_tab_list_diagnostics(RD_WindowState *ws)
             fprintf(stderr, "%s tab list %.*s %.*s: dragging the divider widens the strip and keeps its width (%.0f -> %.0f, %.0f; %.2fem)\n",
                     resized ? "PASS" : "FAIL", str8_varg(style), str8_varg(edge), width0, dragging, width1, kept_em);
             failures += !resized;
+
+            //- A divider drag whose strip leaves the side mid-drag ends there:
+            // the strip, back on the side, keeps its width.
+            Vec2F32 grab2 = center_2f32(ui_box_from_key(ui_key_from_stringf(rd_panel_ui_key(left), "tab_strip_divider"))->rect);
+            Vec2F32 to2 = v2f32(grab2.x + outward, grab2.y);
+            uishell_tab_list_frames(scratch, ws, window, owner, 1, grab2, (UI_Event){.kind = UI_EventKind_Press, .key = WM_Key_LeftMouseButton, .pos = grab2, .timestamp_us = 40000000});
+            uishell_tab_list_frames(scratch, ws, window, owner, 2, to2, (UI_Event){.kind = UI_EventKind_MouseMove, .pos = to2, .timestamp_us = 40020000});
+            B32 was_dragging = rd_state->tab_strip_drag.active;
+            rd_panel_tab_edge_set(left, RD_TabEdge_Top);
+            uishell_tab_list_frames(scratch, ws, window, owner, 1, to2, (UI_Event){.kind = UI_EventKind_Release, .key = WM_Key_LeftMouseButton, .pos = to2, .timestamp_us = 40040000});
+            rd_panel_tab_edge_set(left, edge_kind);
+            uishell_tab_list_settle(scratch, ws, window, owner);
+            F32 width2 = dim_2f32(uishell_tab_list_strip).x;
+            B32 ended = was_dragging && !rd_state->tab_strip_drag.active && abs_f32(width2 - width1) <= 1.f &&
+              abs_f32(rd_panel_presentation(left).tab_strip_em - kept_em) < 0.01f;
+            fprintf(stderr, "%s tab list %.*s %.*s: a divider drag ends when the strip leaves the side mid-drag (%.0f -> %.0f)\n",
+                    ended ? "PASS" : "FAIL", str8_varg(style), str8_varg(edge), width1, width2);
+            failures += !ended;
           }
 
           //- A tab dragged from the other panel opens a slot where the
@@ -839,6 +857,34 @@ uishell_panel_diagnostics(RD_WindowState *ws)
       tree.root->first->tabs.count == 1 && tree.root->last->tabs.count == 1;
     fprintf(stderr, "%s split/move direction %u preserves both views\n", valid ? "PASS" : "FAIL", i);
     failures += !valid;
+    cfg_node_release(rd_state->cfg, split_owner);
+  }
+  // A split carries a strip that runs along it into the new panel: a bottom
+  // strip split side by side, a side strip split one above the other.
+  for EachIndex(e, RD_TabEdge_COUNT) for(U32 i = 0; i < ArrayCount(directions); i++)
+  {
+    CFG_Node *split_owner = cfg_node_new(rd_state->cfg, window, str8_lit("workspace"));
+    RD_PanelAddress root = rd_fixture_leaf(rd_fixture_owner(split_owner));
+    CFG_Node *moving = rd_fixture_view(root, str8_lit("terminal_fixture"), str8_zero(), 1);
+    rd_fixture_view(root, str8_lit("terminal_fixture"), str8_zero(), 0);
+    rd_panel_tab_edge_set(root, (RD_TabEdge)e);
+    UIShell_CmdList saved = rd_state->cmds[0];
+    rd_state->cmds[0] = (UIShell_CmdList){0};
+    UIShell_RegsScope(.window = ws->cfg_id, .panel = root, .dst_panel = root,
+                     .view = rd_view_address_from_cfg(moving), .dir2 = directions[i])
+    { uishell_dispatch_panel_command(str8_lit("split_panel")); }
+    String8 carried = {0};
+    for(UIShell_CmdNode *c = rd_state->cmds[0].first; c != 0; c = c->next)
+    {
+      if(str8_match(str8_prefix(c->cmd.name, 8), str8_lit("tab_bar_"), 0) && !rd_panel_address_match(c->cmd.regs->panel, root)) { carried = c->cmd.name; }
+    }
+    rd_state->cmds[0] = saved;
+    Axis2 run = (e == RD_TabEdge_Left || e == RD_TabEdge_Right) ? Axis2_Y : Axis2_X;
+    B32 expect = e != RD_TabEdge_Top && axis2_from_dir2(directions[i]) == run;
+    B32 right = expect ? str8_match(carried, push_str8f(scratch.arena, "tab_bar_%S", rd_tab_edge_names[e]), 0) : carried.size == 0;
+    fprintf(stderr, "%s split direction %u of a %.*s strip %s (%.*s)\n", right ? "PASS" : "FAIL", i, str8_varg(rd_tab_edge_names[e]),
+            expect ? "carries the edge to the new panel" : "leaves the new panel's edge alone", str8_varg(carried));
+    failures += !right;
     cfg_node_release(rd_state->cfg, split_owner);
   }
   // Commands must enforce the same validity as drag queries. Exercise real

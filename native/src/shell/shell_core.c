@@ -4569,7 +4569,8 @@ rd_cfg_setting_home(CFG_Node *cfg, String8 name)
 // `tab_strip_width` a side strip's width in ems (the style's default when
 // absent). A record saved before #858 marks a bottom edge with the flag
 // `tabs_on_bottom`; it reads as `tab_edge: bottom`, and is rewritten so
-// before the presentation file is saved (rd_panel_presentation_migrate). A panel's record goes when its arrangement is saved without it,
+// before the presentation file is saved (rd_panel_presentation_migrate).
+// A panel's record goes when its arrangement is saved without it,
 // and moves with the tabs of a panel lifted into a split
 // (rd_arrangement_add). A `floating` record, from before Floating Panels
 // were removed, goes at the next sweep (rd_presentation_sweep).
@@ -6512,6 +6513,10 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
     Vec4F32 panel_frame_color = ui_color_from_name(str8_lit("border"));
     F32 panel_inset_px = rd_panel_inset_px(ui_top_font_size());
     RD_TabStyle *tab_style = rd_tab_style_from_name(rd_setting_from_name(str8_lit("tab_style")));
+    // A side strip's divider drag ends, keeping nothing, if its panel closes
+    // mid-drag (or, below, its strip leaves the side): nothing builds the
+    // divider to end it.
+    if(rd_state->tab_strip_drag.active && !rd_panel_exists(rd_state->tab_strip_drag.panel)) { rd_state->tab_strip_drag.active = 0; }
     if(content_rect.x1 > content_rect.x0 && content_rect.y1 > content_rect.y0)
     {
       Vec2F32 content_rect_dim = dim_2f32(content_rect);
@@ -6578,6 +6583,8 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
           if(rd_tab_edge_is_side(tab_edge)) { tab_edge = RD_TabEdge_Top; }
         }
         plan->tab_edge = tab_edge;
+        if(rd_state->tab_strip_drag.active && rd_panel_address_match(rd_state->tab_strip_drag.panel, panel->address) && !rd_tab_edge_is_side(tab_edge))
+        { rd_state->tab_strip_drag.active = 0; }
         Axis2 tab_across = rd_tab_edge_across(tab_edge);
         Side tab_side = rd_tab_edge_side(tab_edge);
         F32 tab_thickness = plan->tab_bar_vheight;
@@ -7317,7 +7324,7 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
               }
               // Every edge but the strip's own.
               String8 edge_cmds[RD_TabEdge_COUNT] = {str8_lit("tab_bar_top"), str8_lit("tab_bar_bottom"), str8_lit("tab_bar_left"), str8_lit("tab_bar_right")};
-              U32 edge_codepoints[RD_TabEdge_COUNT] = {'t', 'b', 'l', 'g'};
+              U32 edge_codepoints[RD_TabEdge_COUNT] = {'t', 'b', 'l', 'i'};
               String8 panel_cmds[2 + RD_TabEdge_COUNT] = {str8_lit("new_panel_right"), str8_lit("new_panel_down")};
               U32 panel_codepoints[ArrayCount(panel_cmds)] = {'r', 'w'};
               U64 panel_cmd_count = 2;
