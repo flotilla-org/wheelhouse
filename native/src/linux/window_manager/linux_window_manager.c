@@ -1344,12 +1344,13 @@ wm_get_events(Arena *arena, B32 wait)
   U64 until_us = timeout_us == max_U64 ? max_U64 : now_time_us() + timeout_us;
   // With an ARGB visual but no XFixes, check selection ownership once a second
   // while idle. An unchanged selection does not schedule a frame.
+  const U64 compositor_poll_interval_us = 1000000;
   B32 poll_compositor = lnx_wm_state->popup_visual != 0 && lnx_wm_state->compositor_event_type == 0;
   U64 now = now_time_us();
   if(poll_compositor && now >= lnx_wm_state->compositor_check_us)
   {
     lnx_wm_refresh_compositor(arena, &evts);
-    lnx_wm_state->compositor_check_us = now + 1000000;
+    lnx_wm_state->compositor_check_us = now + compositor_poll_interval_us;
   }
   for(;XPending(lnx_wm_state->display) > 0 || (wait && evts.count == 0);)
   {
@@ -1374,7 +1375,7 @@ wm_get_events(Arena *arena, B32 wait)
         if(now >= lnx_wm_state->compositor_check_us)
         {
           lnx_wm_refresh_compositor(arena, &evts);
-          lnx_wm_state->compositor_check_us = now + 1000000;
+          lnx_wm_state->compositor_check_us = now + compositor_poll_interval_us;
         }
         if(now < until_us && evts.count == 0) { continue; }
       }
