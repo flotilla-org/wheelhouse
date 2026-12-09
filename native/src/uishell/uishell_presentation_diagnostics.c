@@ -212,10 +212,14 @@ uishell_skipped_frame_diagnostics(void)
   // A link that keeps firing is kept.
   {
     CAMetalDisplayLink *firing_link = mtl_window->display_link;
+    U64 steps_before = uishell_skipped_frame_step, unpresented_before = uishell_skipped_frame_unpresented;
+    B32 visible = !!([native->ns_window occlusionState] & NSWindowOcclusionStateVisible);
     U64 begin = now_time_us();
     while(now_time_us()-begin < 2*R_MTL_DISPLAY_RELINK_INTERVAL_US) { update(); }
     B32 kept = mtl_window->display_link == firing_link;
-    fprintf(stderr, "skipped frames: a firing display link is kept: %s\n", kept ? "passed" : "FAILED");
+    U64 steps = uishell_skipped_frame_step-steps_before, unpresented = uishell_skipped_frame_unpresented-unpresented_before;
+    fprintf(stderr, "skipped frames: a firing display link is kept (%llu of %llu builds unpresented, visible %d then %d): %s\n",
+            unpresented, steps, visible, !!([native->ns_window occlusionState] & NSWindowOcclusionStateVisible), kept ? "passed" : "FAILED");
     ok = ok && kept;
   }
   rd_state->frame_replay.prepare_window = 0;
