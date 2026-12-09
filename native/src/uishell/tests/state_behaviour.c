@@ -2626,6 +2626,26 @@ entry_point(CmdLine *cmdline)
     String8 after = data_from_file_path(scratch.arena, path);
     // Its bytes are the core's; only that they changed is Wheelhouse's to see.
     StateCheck(after.size && !str8_match(after, before, 0));
+
+    // A write that fails (here a directory where the record goes; on
+    // Windows, a reader holding the file) is tried again a second later,
+    // with nothing else changing.
+    state_click(ws, toggle);
+    delete_file_at_path(path);
+    String8 blocker = push_str8f(scratch.arena, "%S/blocker", path);
+    make_directory(path);
+    write_data_to_file_path(blocker, str8_lit("x"));
+    now += 10000;
+    uishell_sidebar_records_save(state, now, 0);
+    uishell_sidebar_records_save(state, now+1000, 0);
+    StateCheck(folder_path_exists(path));
+    delete_file_at_path(blocker);
+    rmdir((char *)path.str);
+    uishell_sidebar_records_save(state, now+1500, 0);
+    StateCheck(!file_path_exists(path));
+    uishell_sidebar_records_save(state, now+2000, 0);
+    String8 retried = data_from_file_path(scratch.arena, path);
+    StateCheck(retried.size && !str8_match(retried, after, 0));
   }
 
   //- The Dashboard directory named on the command line holds the records;
