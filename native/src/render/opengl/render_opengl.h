@@ -316,6 +316,7 @@ struct R_OGL_Window
 {
   R_OGL_Window *next;
   R_Handle os;
+  B32 transparent;
   // The window's size in points, and its targets' in pixels: points times
   // the backing scale, which is 1 except on Wayland's high-density outputs.
   Vec2F32 last_client_rect_dim;
@@ -323,6 +324,7 @@ struct R_OGL_Window
   F32 last_backing_scale;
   B32 transparent;
   B32 opaque_wayland;
+  B32 x11_popup;
   R_OGL_RenderTarget stage_target;
   R_OGL_RenderTarget stage_scratch_target;
   R_OGL_RenderTarget geo3d_target; // Geo3D passes draw here, then composite into the stage or a surface
@@ -344,6 +346,7 @@ struct R_OGL_State
   R_OGL_Window *free_window;
   R_OGL_Tex2D *free_tex2d;
   GLuint shaders[R_OGL_ShaderKind_COUNT];
+  GLuint popup_present;
   GLuint all_purpose_vao;
   GLuint white_texture;
   GLuint surface_fbo; // shared fbo for surface render targets; the target texture is attached per-pass
