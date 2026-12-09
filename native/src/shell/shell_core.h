@@ -668,6 +668,9 @@ struct RD_DropCompletionTask
 // background workspace surfaces rendered per window per frame
 #define RD_WORKSPACE_SURFACE_ADMISSIONS 4
 
+// the most often frames build while no window can present them
+#define RD_UNSEEN_FRAME_INTERVAL_US 100000
+
 typedef struct RD_WorkspaceSurfaceEntry RD_WorkspaceSurfaceEntry;
 struct RD_WorkspaceSurfaceEntry
 {

@@ -13077,7 +13077,18 @@ rd_frame(void)
       B32 wait = pumped || (rd_state->num_frames_requested == 0 && !DEV_always_refresh) || (any_pending && !any_ready);
       // A timed request bounds the wait; when it comes due the next pass
       // requests its frame.
-      if(wait && rd_state->frame_deadline_us != 0) { wm_set_wait_deadline(rd_state->frame_deadline_us); }
+      U64 wait_deadline_us = wait ? rd_state->frame_deadline_us : 0;
+      // A request no window can present (each one covered or its display
+      // asleep, with no drawable coming) builds unseen, and an unseen build
+      // doesn't use up the request. Pace those builds rather than pumping
+      // without a wait: input still wakes the pump at once.
+      if(!wait && !any_ready && !any_pending)
+      {
+        wait = 1;
+        U64 unseen_due_us = now_time_us() + RD_UNSEEN_FRAME_INTERVAL_US;
+        wait_deadline_us = rd_state->frame_deadline_us != 0 ? Min(rd_state->frame_deadline_us, unseen_due_us) : unseen_due_us;
+      }
+      if(wait && wait_deadline_us != 0) { wm_set_wait_deadline(wait_deadline_us); }
       WM_EventList batch = wm_get_events(scratch.arena, wait);
       events.frame_ready |= batch.frame_ready;
       wm_event_list_concat_in_place(&events, &batch);
