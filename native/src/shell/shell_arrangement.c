@@ -256,6 +256,8 @@ rd_panel_tree_from_arrangement(Arena *arena, RD_PanelOwner owner, RD_Arrangement
       RD_PanelPresentation presentation = rd_panel_presentation_hook(d->address);
       if(presentation.focused) { tree.focused = d; }
       if(presentation.tabs_on_bottom) { d->tab_side = Side_Max; }
+      if(presentation.tabs_on_left)  { d->tab_side_edge = 1; d->tab_side = Side_Min; }
+      if(presentation.tabs_on_right) { d->tab_side_edge = 1; d->tab_side = Side_Max; }
     }
     for(RD_ArrangementTab *tab = s->first_tab; tab != 0; tab = tab->next)
     {

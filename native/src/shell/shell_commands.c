@@ -94,6 +94,8 @@ uishell_shell_panel_menu_specs(void)
     UIShell_MenuSep(),
     UIShell_MenuCmd("tab_bar_top", 0),
     UIShell_MenuCmd("tab_bar_bottom", 0),
+    UIShell_MenuCmd("tab_bar_left", 0),
+    UIShell_MenuCmd("tab_bar_right", 0),
   };
   local_persist RD_AppMenuSpec specs[] =
   {
@@ -1020,10 +1022,28 @@ uishell_dispatch_tab_command(String8 name)
   else if(str8_match(name, str8_lit("tab_bar_top"), 0))
   {
     rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_bottom"), 0);
+    rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_left"), 0);
+    rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_right"), 0);
   }
   else if(str8_match(name, str8_lit("tab_bar_bottom"), 0))
   {
-    if(rd_panel_exists(uishell_regs()->panel)) { rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_bottom"), 1); }
+    if(rd_panel_exists(uishell_regs()->panel))
+    {
+      rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_left"), 0);
+      rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_right"), 0);
+      rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_bottom"), 1);
+    }
+  }
+  // SPIKE (#830): side edges.
+  else if(str8_match(name, str8_lit("tab_bar_left"), 0) || str8_match(name, str8_lit("tab_bar_right"), 0))
+  {
+    if(rd_panel_exists(uishell_regs()->panel))
+    {
+      B32 left = str8_match(name, str8_lit("tab_bar_left"), 0);
+      rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_bottom"), 0);
+      rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_left"), left);
+      rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_right"), !left);
+    }
   }
   else if(str8_match(name, str8_lit("tab_settings"), 0))
   {

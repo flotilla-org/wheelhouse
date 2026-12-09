@@ -4650,6 +4650,8 @@ rd_panel_presentation(RD_PanelAddress panel)
   CFG_Node *record = rd_panel_presentation_from_panel(panel);
   result.focused = cfg_node_child_from_string(record, str8_lit("focused")) != &cfg_nil_node;
   result.tabs_on_bottom = cfg_node_child_from_string(record, str8_lit("tabs_on_bottom")) != &cfg_nil_node;
+  result.tabs_on_left = cfg_node_child_from_string(record, str8_lit("tabs_on_left")) != &cfg_nil_node;
+  result.tabs_on_right = cfg_node_child_from_string(record, str8_lit("tabs_on_right")) != &cfg_nil_node;
   return result;
 }
 
@@ -5392,6 +5394,7 @@ uishell_controlled_split_boundary_ui(UIShell_ControlledSplit *split, Rng2F32 rec
   return is_changing;
 }
 
+#include "shell/shell_tab_list.c"
 #include "uishell/uishell_sidebar.c"
 
 ////////////////////////////////
@@ -6197,6 +6200,10 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
     TabTask *last_tab_task;
     U64 tab_task_count;
     RD_DockPresentation presentation;
+    // SPIKE (#830): the tab list renderer's inputs and layout.
+    B32 use_renderer;
+    RD_TabListParams tab_list;
+    RD_TabListLayout tab_layout;
   };
   
     ////////////////////////////
@@ -6497,7 +6504,29 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
         plan->tab_bar_rect = intersect_2f32(plan->tab_bar_rect, plan->panel_rect);
         plan->content_rect = intersect_2f32(plan->content_rect, plan->panel_rect);
 
-        if(tabs_in_title_bar && panel->tab_side == Side_Min && plan->settled_panel_rect.p0.y <= panel_area_rect.p0.y + edge_tol)
+        //- SPIKE (#830): the tab list renderer. A style other than classic,
+        // or a side edge, takes it. A side strip's width is its own (set by
+        // its divider), and the body sits beside it.
+        RD_TabEdge tab_edge = rd_tab_edge_from_axis_side(panel->tab_side_edge ? Axis2_X : Axis2_Y, panel->tab_side);
+        RD_TabStyle *tab_style = rd_tab_style_from_name(rd_setting_from_name(str8_lit("tab_style")));
+        if(plan->presentation != RD_DockPresentation_Tabs) { tab_style = 0; tab_edge = rd_tab_edge_from_axis_side(Axis2_Y, panel->tab_side); }
+        else if(tab_style == 0 && rd_tab_edge_is_side(tab_edge)) { tab_style = rd_tab_style_from_name(str8_lit("body")); }
+        plan->use_renderer = (tab_style != 0);
+        plan->tab_list.style = tab_style;
+        plan->tab_list.edge = tab_edge;
+        if(plan->use_renderer && rd_tab_edge_is_side(tab_edge))
+        {
+          F32 em = ui_top_font_size();
+          F32 default_em = tab_style->side_text == RD_TabSideText_Rotated ? plan->tab_bar_vheight/em : rd_setting_f32_from_name(str8_lit("side_tab_width"));
+          F32 thick = floor_f32(em*rd_tab_side_width_em(rd_panel_ui_key(panel->address).u64[0], default_em));
+          thick = Clamp(3.f, thick, Max(3.f, dim_2f32(plan->panel_rect).x*0.7f));
+          plan->tab_bar_rect = plan->panel_rect;
+          plan->content_rect = plan->panel_rect;
+          if(panel->tab_side == Side_Min) { plan->tab_bar_rect.x1 = plan->panel_rect.x0 + thick; plan->content_rect.x0 = plan->tab_bar_rect.x1; }
+          else                            { plan->tab_bar_rect.x0 = plan->panel_rect.x1 - thick; plan->content_rect.x1 = plan->tab_bar_rect.x0; }
+        }
+
+        if(tabs_in_title_bar && !panel->tab_side_edge && panel->tab_side == Side_Min && plan->settled_panel_rect.p0.y <= panel_area_rect.p0.y + edge_tol)
         {
           plan->tab_bar_rect.p0.x = plan->settled_panel_rect.p0.x;
           plan->tab_bar_rect.p1.x = plan->settled_panel_rect.p1.x;
@@ -6510,7 +6539,15 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
         // The trailing slot keeps its width whatever has focus or is
         // selected, so actions never push tabs along (#827).
         plan->header_rect = plan->tab_bar_rect;
-        if(plan->presentation != RD_DockPresentation_SectionHeader && plan->tab_bar_vheight > 0)
+        if(plan->use_renderer && rd_tab_edge_is_side(tab_edge))
+        {
+          // On a side edge the trailing slot ends the strip's run.
+          F32 actions_h = floor_f32(ui_top_font_size()*2.4f);
+          plan->actions_rect = plan->tab_bar_rect;
+          plan->actions_rect.y0 = Max(plan->tab_bar_rect.y0, plan->tab_bar_rect.y1 - actions_h);
+          plan->tab_bar_rect.y1 = plan->actions_rect.y0;
+        }
+        else if(plan->presentation != RD_DockPresentation_SectionHeader && plan->tab_bar_vheight > 0)
         {
           F32 actions_w = floor_f32(plan->tab_bar_vheight);
           plan->actions_rect = r2f32p(Max(plan->tab_bar_rect.x0, plan->tab_bar_rect.x1 - actions_w), plan->tab_bar_rect.y0, plan->tab_bar_rect.x1, plan->tab_bar_rect.y1);
@@ -6546,7 +6583,82 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
           }
         }
 
-        if(plan->presentation != RD_DockPresentation_SectionHeader && panel_border_px >= 1.f && plan->tab_task_count != 0)
+        //- SPIKE (#830): the renderer's records, its layout, and the notch it
+        // leaves in the body edge, all before anything is built.
+        if(plan->use_renderer)
+        {
+          RD_TabListParams *tl = &plan->tab_list;
+          tl->key = ui_key_from_stringf(rd_panel_ui_key(panel->address), "tab_bar");
+          tl->rect = plan->tab_bar_rect;
+          tl->count = plan->tab_task_count;
+          tl->items = push_array(scratch.arena, RD_TabItem, tl->count+1);
+          tl->overflow = RD_TabOverflow_Scroll;
+          tl->body_rect = plan->content_rect;
+          tl->body_bg = panel_body_bg;
+          tl->frame_color = panel_frame_color;
+          tl->border_px = panel_border_px;
+          U64 idx = 0;
+          for(TabTask *t = plan->first_tab_task; t != 0; t = t->next, idx += 1)
+          {
+            RD_TabItem *item = &tl->items[idx];
+            CFG_Node *cfg = rd_cfg_from_view(t->tab);
+            item->view = t->tab;
+            item->key = rd_view_ui_key(t->tab).u64[0];
+            item->title = t->fstrs;
+            // There is no short title anywhere yet: the label's first word.
+            String8 label = dr_string_from_fstrs(scratch.arena, &t->fstrs);
+            label = str8_skip_chop_whitespace(label);
+            U64 space = str8_find_needle(label, 0, str8_lit(" "), 0);
+            item->short_title = str8_prefix(label, Min(space, 10));
+            item->icon = rd_icon_kind_from_code_name(cfg->string);
+            if(item->icon == RD_IconKind_Null) { item->icon = RD_IconKind_Binoculars; }
+            item->lifecycle = RD_TabLifecycle_Live;
+            // The one live signal: no source yet; loading stands in.
+            item->tone = rd_view_state_from_view(t->tab, 0)->loading_t > 0.01f ? RD_TabTone_Active : RD_TabTone_Neutral;
+            item->selected = rd_view_address_match(t->tab, panel->selected_tab);
+            UIShell_RegsScope(.panel = panel->address, .view = t->tab, .tab = t->tab)
+            { item->transient = rd_view_setting_b32_from_name(str8_lit("auto")); }
+            item->closable = rd_dock_can_close(rd_dock_view_from_address(t->tab));
+          }
+          UI_Box *prev_strip = ui_box_from_key(tl->key);
+          Axis2 run = axis2_flip(rd_tab_edge_across(tl->edge));
+          tl->scroll_off = ui_box_is_nil(prev_strip) ? 0.f : prev_strip->view_off.v[run];
+          UI_TagF("tab") { plan->tab_layout = rd_tab_list_layout(scratch.arena, tl); }
+          RD_TabListLayout *lay = &plan->tab_layout;
+          U64 sel = lay->selected;
+          if(tl->style->treatment == RD_TabTreatment_Body && panel_border_px >= 1.f && sel < tl->count && !lay->hidden[sel] &&
+             lay->item_density[sel] != RD_TabDensity_Stripe)
+          {
+            Axis2 across = lay->across;
+            Side side = lay->side;
+            Rng2F32 r = rd_tab_list_item_rect(tl, lay, sel);
+            F32 v0 = Max(r.p0.v[run], plan->tab_bar_rect.p0.v[run]);
+            F32 v1 = Min(r.p1.v[run], plan->tab_bar_rect.p1.v[run]);
+            if(v1 > v0)
+            {
+              F32 n0 = Max(v0 + panel_border_px, plan->content_rect.p0.v[run]);
+              F32 n1 = Min(v1 - panel_border_px, plan->content_rect.p1.v[run]);
+              if(n1 < n0) { n0 = n1 = (n0+n1)*0.5f; }
+              Rng2F32 notch = {0};
+              notch.p0.v[run] = n0;
+              notch.p1.v[run] = n1;
+              if(side == Side_Max)
+              {
+                notch.p0.v[across] = plan->content_rect.p1.v[across] - panel_border_px;
+                notch.p1.v[across] = plan->tab_bar_rect.p1.v[across] - 1.f;
+              }
+              else
+              {
+                notch.p0.v[across] = plan->tab_bar_rect.p0.v[across] + 1.f;
+                notch.p1.v[across] = plan->content_rect.p0.v[across] + panel_border_px;
+              }
+              plan->selected_tab_rect = notch;
+              plan->selected_tab_visible = 1;
+            }
+          }
+        }
+
+        if(!plan->use_renderer && plan->presentation != RD_DockPresentation_SectionHeader && panel_border_px >= 1.f && plan->tab_task_count != 0)
         {
           UI_Key tab_bar_key = ui_key_from_stringf(rd_panel_ui_key(panel->address), "tab_bar");
           UI_Box *prev_tab_bar_box = ui_box_from_key(tab_bar_key);
@@ -6607,8 +6719,35 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
 
         // A pill-styled View Dock draws its own shapes.
         if(panel->address.owner.kind == RD_PanelOwnerKind_Dock && rd_state->dock_style != 0) { continue; }
-        B32 top_tabbed = (panel->tab_side != Side_Max);
         B32 omit_workspace_edges = (panel_inset_px < 0.5f);
+        // SPIKE (#830): the same four body edges, relative to the strip's edge:
+        // the one facing the strip is split around the selected tab's notch.
+        if(plan->use_renderer && rd_tab_edge_is_side(plan->tab_list.edge))
+        {
+          Axis2 strip_axis = rd_tab_edge_across(plan->tab_list.edge);
+          Side strip_side = rd_tab_edge_side(plan->tab_list.edge);
+          for EachIndex(ax_idx, Axis2_COUNT)
+          {
+            Axis2 ax = (Axis2)ax_idx, along = axis2_flip(ax);
+            for EachIndex(sd_idx, Side_COUNT)
+            {
+              Side sd = (Side)sd_idx;
+              F32 p = body.v[sd].v[ax];
+              Rng1F32 span = r1f32(body.p0.v[along], body.p1.v[along]);
+              if(ax == strip_axis && sd == strip_side && plan->selected_tab_visible)
+              {
+                rd_panel_frame_segment_list_push_edge(scratch.arena, &raw_frame_segments, panel, ax, sd, p, r1f32(span.min, plan->selected_tab_rect.p0.v[along]), panel_border_px, panel_area_rect, edge_tol, omit_workspace_edges);
+                rd_panel_frame_segment_list_push_edge(scratch.arena, &raw_frame_segments, panel, ax, sd, p, r1f32(plan->selected_tab_rect.p1.v[along], span.max), panel_border_px, panel_area_rect, edge_tol, omit_workspace_edges);
+              }
+              else
+              {
+                rd_panel_frame_segment_list_push_edge(scratch.arena, &raw_frame_segments, panel, ax, sd, p, span, panel_border_px, panel_area_rect, edge_tol, omit_workspace_edges);
+              }
+            }
+          }
+          continue;
+        }
+        B32 top_tabbed = (panel->tab_side != Side_Max);
         rd_panel_frame_segment_list_push_edge(scratch.arena, &raw_frame_segments, panel, Axis2_X, Side_Min, body.x0, r1f32(body.y0, body.y1), panel_border_px, panel_area_rect, edge_tol, omit_workspace_edges);
         rd_panel_frame_segment_list_push_edge(scratch.arena, &raw_frame_segments, panel, Axis2_X, Side_Max, body.x1, r1f32(body.y0, body.y1), panel_border_px, panel_area_rect, edge_tol, omit_workspace_edges);
         if(top_tabbed)
@@ -6747,8 +6886,10 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
                 S32 inward = side == Side_Min ? 1 : -1;
                 F32 edge = rd_drop_bars_inner_edge(&drop_bars, axis, edges.v[side].v[axis], r1f32(edges.p0.v[across], edges.p1.v[across]), inward);
                 edge = inward > 0 ? Max(edge, panel_rect.p0.v[axis] + gap) : Min(edge, panel_rect.p1.v[axis] - gap);
-                if(axis == Axis2_Y && side == tab_drop_side && dim_2f32(tab_drop_strip).y > 0)
-                { edge = inward > 0 ? Max(edge, tab_drop_strip.y1 + gap) : Min(edge, tab_drop_strip.y0 - gap); }
+                // SPIKE (#830): the strip's edge may be a side.
+                Axis2 tab_drop_axis = (chrome_plan->use_renderer ? rd_tab_edge_across(chrome_plan->tab_list.edge) : Axis2_Y);
+                if(axis == tab_drop_axis && side == tab_drop_side && dim_2f32(tab_drop_strip).v[axis] > 0)
+                { edge = inward > 0 ? Max(edge, tab_drop_strip.p1.v[axis] + gap) : Min(edge, tab_drop_strip.p0.v[axis] - gap); }
                 F32 centre = (panel_rect.p0.v[across] + panel_rect.p1.v[across])*0.5f;
                 Rng2F32 rect = {0};
                 rect.p0.v[axis] = inward > 0 ? edge : edge - pill_thickness;
@@ -6831,7 +6972,7 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
           // panel box keeps its rect, so the tab bar keeps its clicks. Not for
           // bottom tabs: there the row would show whatever scrolls past the
           // View's last pixel, and a table's row rule would close the notch.
-          B32 view_reaches_tab = (panel_border_px >= 1.f && chrome_plan->selected_tab_visible && panel->tab_side != Side_Max);
+          B32 view_reaches_tab = (panel_border_px >= 1.f && chrome_plan->selected_tab_visible && panel->tab_side != Side_Max && !panel->tab_side_edge);
           Rng2F32 view_rect = content_rect;
           if(view_reaches_tab) { view_rect.y0 -= 1.f; }
           UI_Box *panel_box = &ui_nil_box;
@@ -7004,7 +7145,7 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
           UI_Box *tab_bar_box = &ui_nil_box;
           F32 tabs_end_x = tab_bar_rect.x0;
           UI_Key panel_menu_key = rd_panel_menu_key(panel->address);
-          if(build_panel && chrome_plan->presentation != RD_DockPresentation_SectionHeader) UI_CornerRadius(0) UI_Rect(tab_bar_rect)
+          if(build_panel && chrome_plan->presentation != RD_DockPresentation_SectionHeader && !chrome_plan->use_renderer) UI_CornerRadius(0) UI_Rect(tab_bar_rect)
           {
             tab_bar_box = ui_build_box_from_key(UI_BoxFlag_Clip|
                                                 UI_BoxFlag_AllowOverflowY|
@@ -7029,7 +7170,28 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
           B32 tab_drop_is_active = rd_drag_is_active() && ui_key_match(ui_drop_hot_key(), catchall_drop_site_key) &&
             chrome_plan->presentation != RD_DockPresentation_SectionHeader;
           RD_ViewAddress tab_drop_prev = rd_nil_view_address;
-          if(build_panel)
+          F32 tab_drop_at = 0;
+          if(build_panel && chrome_plan->use_renderer)
+          {
+            // SPIKE (#830): the gap nearest the pointer, along the strip's run,
+            // from the renderer's layout.
+            RD_TabListParams *tl = &chrome_plan->tab_list;
+            RD_TabListLayout *lay = &chrome_plan->tab_layout;
+            Axis2 run = lay->run;
+            F32 origin = tl->rect.p0.v[run] - floor_f32(tl->scroll_off);
+            F32 best = 1000000.f;
+            F32 anchor = origin + lay->gap*0.5f;
+            best = abs_f32(ui_mouse().v[run] - anchor);
+            tab_drop_at = anchor;
+            for(U64 i = 0; i < tl->count; i++)
+            {
+              if(lay->hidden[i]) { continue; }
+              anchor = origin + lay->span[i].max + lay->gap*0.5f;
+              F32 d = abs_f32(ui_mouse().v[run] - anchor);
+              if(d < best) { best = d; tab_drop_prev = tl->items[i].view; tab_drop_at = anchor; }
+            }
+          }
+          else if(build_panel)
           {
             F32 best_prev_distance_px = 1000000.f;
             TabTask start_boundary_tab_task = {first_tab_task};
@@ -7074,7 +7236,77 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
           //////////////////////////
           //- rjf: build tab bar contents
           //
-          if(build_panel && chrome_plan->presentation != RD_DockPresentation_SectionHeader) UI_Focus(UI_FocusKind_Off) UI_Parent(tab_bar_box) UI_Padding(ui_px(tab_gap_px, 1.f)) UI_PrefHeight(ui_pct(1, 0)) UI_TagF("tab")
+          //- SPIKE (#830): the renderer draws the strip; the host turns what
+          // it reports into commands.
+          if(build_panel && chrome_plan->use_renderer) UI_TagF("tab")
+          {
+            RD_TabListParams *tl = &chrome_plan->tab_list;
+            RD_TabListLayout *lay = &chrome_plan->tab_layout;
+            RD_TabListSignal sig = rd_tab_list_ui(scratch.arena, tl, lay);
+            tab_bar_box = sig.strip;
+            tabs_end_x = sig.content_end;
+            U64 n = tl->count;
+            U64 hit[] = {sig.pressed, sig.drag_started, sig.right_clicked, sig.middle_clicked, sig.close_clicked};
+            for EachElement(h, hit)
+            {
+              U64 i = hit[h];
+              if(i >= n) { continue; }
+              RD_ViewAddress tab = tl->items[i].view;
+              UIShell_RegsScope(.panel = panel->address, .view = tab, .tab = tab)
+              {
+                switch(h)
+                {
+                  case 0: { uishell_cmd("focus_tab"); uishell_cmd("focus_panel"); }break;
+                  case 1: { rd_drag_begin(UIShell_ContextRegSlot_View); }break;
+                  case 2: { ws->panel_menu_view = tab; ui_ctx_menu_open(panel_menu_key, ui_key_zero(), ui_mouse()); }break;
+                  case 3: case 4: { if(tl->items[i].closable) { uishell_cmd("close_tab"); } }break;
+                }
+              }
+            }
+            if(sig.strip_right_clicked)
+            {
+              ws->panel_menu_view = panel->selected_tab;
+              ui_ctx_menu_open(panel_menu_key, ui_key_zero(), ui_mouse());
+            }
+            // Where a dragged tab would land: an accent bar across the run.
+            if(tab_drop_is_active)
+            {
+              Axis2 run = lay->run, across = lay->across;
+              Rng2F32 bar = tl->rect;
+              bar.p0.v[run] = tab_drop_at - 1.5f;
+              bar.p1.v[run] = tab_drop_at + 1.5f;
+              F32 inset = floor_f32(dim_2f32(tl->rect).v[across]*0.15f);
+              bar.p0.v[across] += inset; bar.p1.v[across] -= inset;
+              UI_Rect(bar) UI_CornerRadius(1.5f) UI_BackgroundColor(rd_drop_accent(1.f))
+              { ui_build_box_from_key(UI_BoxFlag_DrawBackground, ui_key_zero()); }
+            }
+            // A side strip's divider: dragging it sets the strip's width, and
+            // the density follows.
+            if(rd_tab_edge_is_side(tl->edge))
+            {
+              F32 seam = tl->edge == RD_TabEdge_Left ? panel_rect.x0 + dim_2f32(tl->rect).x : panel_rect.x1 - dim_2f32(tl->rect).x;
+              Rng2F32 grab = r2f32p(seam - 3.f, panel_rect.y0, seam + 3.f, panel_rect.y1);
+              UI_Rect(grab) UI_HoverCursor(WM_Cursor_LeftRight)
+              {
+                UI_Box *divider = ui_build_box_from_stringf(UI_BoxFlag_Clickable, "###tab_strip_divider");
+                UI_Signal dsig = ui_signal_from_box(divider);
+                if(ui_dragging(dsig))
+                {
+                  if(ui_pressed(dsig)) { F32 initial = dim_2f32(tl->rect).x; ui_store_drag_struct(&initial); }
+                  F32 w = *ui_get_drag_struct(F32) + (tl->edge == RD_TabEdge_Left ? 1.f : -1.f)*ui_drag_delta().x;
+                  rd_tab_side_width_set(rd_panel_ui_key(panel->address).u64[0], Max(0.2f, w/ui_top_font_size()));
+                  rd_request_frame();
+                }
+              }
+            }
+            B32 render_is_title_bar_host = (ws->active_workspace_surface_entry == 0 || ws->active_workspace_surface_entry->composite);
+            if(register_title_bar_tab_strip && render_is_title_bar_host)
+            {
+              F32 occupied_x1 = Clamp(tab_bar_rect.x0, tabs_end_x, tab_bar_rect.x1);
+              wm_window_push_custom_title_bar_client_area(ws->os, r2f32p(tab_bar_rect.x0, tab_bar_rect.y0, occupied_x1, tab_bar_rect.y1));
+            }
+          }
+          if(build_panel && chrome_plan->presentation != RD_DockPresentation_SectionHeader && !chrome_plan->use_renderer) UI_Focus(UI_FocusKind_Off) UI_Parent(tab_bar_box) UI_Padding(ui_px(tab_gap_px, 1.f)) UI_PrefHeight(ui_pct(1, 0)) UI_TagF("tab")
           {
             F32 corner_radius = ui_top_font_size()*0.6f;
             tabs_end_x = tab_bar_rect.x0;
@@ -7391,10 +7623,14 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
                 U32 view_codepoints[ArrayCount(view_cmds)] = {'s', 'd', 'c', 'x', 0};
                 rd_cmd_list_menu_buttons(ArrayCount(view_cmds), view_cmds, view_codepoints);
               }
-              String8 panel_cmds[] = {str8_lit("new_panel_right"), str8_lit("new_panel_down"),
-                                      panel->tab_side == Side_Max ? str8_lit("tab_bar_top") : str8_lit("tab_bar_bottom")};
-              U32 panel_codepoints[ArrayCount(panel_cmds)] = {'r', 'w', 't'};
-              rd_cmd_list_menu_buttons(ArrayCount(panel_cmds), panel_cmds, panel_codepoints);
+              // SPIKE (#830): every edge but the current one.
+              RD_TabEdge cur_edge = rd_tab_edge_from_axis_side(panel->tab_side_edge ? Axis2_X : Axis2_Y, panel->tab_side);
+              String8 edge_cmds[RD_TabEdge_COUNT] = {str8_lit("tab_bar_top"), str8_lit("tab_bar_bottom"), str8_lit("tab_bar_left"), str8_lit("tab_bar_right")};
+              String8 panel_cmds[5] = {str8_lit("new_panel_right"), str8_lit("new_panel_down")};
+              U64 panel_cmd_count = 2;
+              for EachIndex(e, RD_TabEdge_COUNT) { if(e != cur_edge) { panel_cmds[panel_cmd_count++] = edge_cmds[e]; } }
+              U32 panel_codepoints[ArrayCount(panel_cmds)] = {'r', 'w', 0, 0, 0};
+              rd_cmd_list_menu_buttons(panel_cmd_count, panel_cmds, panel_codepoints);
               // A Workspace Layout's slots it leaves out: shown in this panel.
               CFG_Node *layout_host = panel->address.owner.kind == RD_PanelOwnerKind_Workspace ? rd_cfg_from_panel_owner(panel->address.owner) : &cfg_nil_node;
               if(layout_host != &cfg_nil_node)

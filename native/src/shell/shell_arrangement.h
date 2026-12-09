@@ -219,6 +219,9 @@ struct RD_PanelNode
 
   // rjf: tab params
   Side tab_side;
+  // SPIKE (#830): the strip sits on a left or right edge (tab_side picks
+  // which) rather than top or bottom. The real one is one edge value.
+  B32 tab_side_edge;
 
   // rjf: which tabs are attached
   RD_ViewAddressList tabs;
@@ -284,6 +287,9 @@ struct RD_PanelPresentation
   // The focus mark: the last marked panel in tree order has focus.
   B32 focused;
   B32 tabs_on_bottom;
+  // SPIKE (#830): side edges, as flags beside tabs_on_bottom.
+  B32 tabs_on_left;
+  B32 tabs_on_right;
 };
 typedef RD_PanelPresentation RD_PanelPresentationHook(RD_PanelAddress panel);
 global RD_PanelPresentationHook *rd_panel_presentation_hook = 0;
