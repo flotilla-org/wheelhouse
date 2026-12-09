@@ -226,6 +226,54 @@ uishell_skipped_frame_diagnostics(void)
 #endif
 }
 
+// Frames no window can present (each covered, or its display asleep, with no
+// drawable coming) build unseen, and an unseen build doesn't use up the
+// request. They must come paced, about every RD_UNSEEN_FRAME_INTERVAL_US, not
+// back to back; input still wakes the pump at once.
+global U64 uishell_unseen_frame_builds;
+
+internal void
+uishell_unseen_frame_prepare(RD_WindowState *ws)
+{
+  // Input, such as the pointer passing over the window, rightly wakes builds.
+  if(ws->ui_events.count == 0) { uishell_unseen_frame_builds += 1; }
+  // Something on screen keeps asking, as an animation does.
+  rd_request_frame();
+}
+
+internal B32
+uishell_unseen_frame_diagnostics(void)
+{
+  if(rd_state->first_window_state == &rd_nil_window_state) { return 0; }
+  B32 ok = 1;
+  rd_state->frame_replay.prepare_window = uishell_unseen_frame_prepare;
+  rd_state->frame_replay.no_presentation = 1;
+  update();
+  U64 expected = 1000000/RD_UNSEEN_FRAME_INTERVAL_US;
+  {
+    U64 builds_before = uishell_unseen_frame_builds;
+    U64 begin = now_time_us();
+    while(now_time_us()-begin < 1000000) { update(); }
+    U64 builds = uishell_unseen_frame_builds-builds_before;
+    B32 paced = builds >= expected/3 && builds <= expected*2;
+    fprintf(stderr, "unseen frames: %llu builds in 1 s with no window able to present, about %llu expected: %s\n",
+            builds, expected, paced ? "passed" : "FAILED");
+    ok = ok && paced;
+  }
+  {
+    wm_send_wakeup_event();
+    U64 begin = now_time_us();
+    update();
+    U64 elapsed = now_time_us()-begin;
+    B32 prompt = elapsed < RD_UNSEEN_FRAME_INTERVAL_US/2;
+    fprintf(stderr, "unseen frames: a wake builds after %llu ms: %s\n", elapsed/1000, prompt ? "passed" : "FAILED");
+    ok = ok && prompt;
+  }
+  rd_state->frame_replay.no_presentation = 0;
+  rd_state->frame_replay.prepare_window = 0;
+  return ok;
+}
+
 internal B32
 uishell_presentation_diagnostics(void)
 {

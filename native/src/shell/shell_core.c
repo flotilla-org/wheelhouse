@@ -13069,8 +13069,9 @@ rd_frame(void)
         B32 requested = rd_state->num_frames_requested != 0 || DEV_always_refresh || w->render_pending || events.count != 0;
         r_window_request_frame(w->os, w->r, requested);
         if(!pumped) { frame_was_idle &= !requested; }
-        any_ready |= requested && r_window_frame_ready(w->os, w->r);
-        any_pending |= r_window_frame_pending(w->os, w->r);
+        B32 presentable = !rd_state->frame_replay.no_presentation;
+        any_ready |= requested && presentable && r_window_frame_ready(w->os, w->r);
+        any_pending |= presentable && r_window_frame_pending(w->os, w->r);
       }
       if(pumped && (any_ready || !any_pending)) { break; }
       // Presentation callbacks wake the same pump as input.
@@ -13996,7 +13997,7 @@ rd_frame(void)
       if(rd_state->num_frames_requested != 0 || DEV_always_refresh || events.count != 0 || w->frames_alive == 0 || geometry_changed)
       { w->render_pending = 1; }
       r_window_request_frame(w->os, w->r, w->render_pending);
-      w->render_ready = w->render_pending && r_window_frame_ready(w->os, w->r);
+      w->render_ready = w->render_pending && !rd_state->frame_replay.no_presentation && r_window_frame_ready(w->os, w->r);
       B32 window_is_focused = wm_window_is_focused(w->os);
       if(window_is_focused)
       {
