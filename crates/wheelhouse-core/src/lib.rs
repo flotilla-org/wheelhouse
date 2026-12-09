@@ -634,8 +634,10 @@ impl PlacementKey {
         }
     }
 
-    /// A loop's row under `self`: `self`'s path with one more segment.
+    /// A loop's row under `self`: `self`'s path with one more segment. Only
+    /// loops place rows under rows, so `self` is a path.
     pub fn child_path(&self, loop_name: &str, entity: &EntityRef) -> Self {
+        debug_assert!(matches!(self, Self::Path(_)), "a loop's row under a rule's: {self:?}");
         let mut segments = match self {
             Self::Path(segments) => segments.clone(),
             _ => vec![],

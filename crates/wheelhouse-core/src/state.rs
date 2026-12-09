@@ -2758,8 +2758,9 @@ impl ControllerState {
         display.tier = placed_by.tier;
         // Kept by its subject at home, and by its parent and subject
         // elsewhere (sidebar-rules.md, decision 14). Unique: a subject is
-        // home once, and is placed at most once under a parent
-        // (`tree_children` takes each child once, by one entry).
+        // home once; only its home row has children (a reference has
+        // none), so a parent entity is one row; and under it each child is
+        // placed once (`tree_children` takes each once, by one entry).
         let key = match ancestors.last() {
             Some(above) if placed_by.reference => PlacementKey::Reference { parent: above.clone(), subject: entity.entity.clone() },
             _ => PlacementKey::Subject(entity.entity.clone()),
