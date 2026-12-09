@@ -2761,9 +2761,12 @@ impl ControllerState {
         // home once; only its home row has children (a reference has
         // none), so a parent entity is one row; and under it each child is
         // placed once (`tree_children` takes each once, by one entry).
-        let key = match ancestors.last() {
-            Some(above) if placed_by.reference => PlacementKey::Reference { parent: above.clone(), subject: entity.entity.clone() },
-            _ => PlacementKey::Subject(entity.entity.clone()),
+        // Only `tree_children` makes references, so one has a parent.
+        let key = if placed_by.reference {
+            let parent = ancestors.last().expect("a reference is placed under a parent").clone();
+            PlacementKey::Reference { parent, subject: entity.entity.clone() }
+        } else {
+            PlacementKey::Subject(entity.entity.clone())
         };
         display.parent = parent.clone();
         display.binding = placed_by.name.clone();
