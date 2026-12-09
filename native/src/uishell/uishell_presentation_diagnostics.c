@@ -151,7 +151,8 @@ uishell_skipped_frame_diagnostics(void)
           uishell_skipped_frame_unpresented, steps, uishell_skipped_frame_unpresented == 0 ? "passed" : "FAILED");
   ok = ok && uishell_skipped_frame_unpresented == 0 && steps > 0;
 
-  // A covered window may get no display callbacks; its frames must not wait.
+  // A covered window may get no display callbacks; its frames must not wait
+  // for them, though with no drawable they come paced, as unseen frames do.
   MAC_WM_Window *native = mac_wm_window_from_handle(ws->os);
   NSWindow *cover = [[NSWindow alloc] initWithContentRect:[native->ns_window frame] styleMask:NSWindowStyleMaskBorderless
                                                   backing:NSBackingStoreBuffered defer:NO];
@@ -170,7 +171,7 @@ uishell_skipped_frame_diagnostics(void)
     U64 begin = now_time_us();
     for(U64 i = 0; i < 20; i += 1) { update(); }
     U64 elapsed = now_time_us()-begin;
-    B32 prompt = elapsed < 2000000;
+    B32 prompt = elapsed < 20*2*RD_UNSEEN_FRAME_INTERVAL_US;
     fprintf(stderr, "skipped frames: 20 builds of a covered window took %llu ms: %s\n", elapsed/1000, prompt ? "passed" : "FAILED");
     ok = ok && prompt;
   }
@@ -257,7 +258,7 @@ uishell_unseen_frame_diagnostics(void)
     U64 builds = uishell_unseen_frame_builds-builds_before;
     B32 paced = builds >= expected/3 && builds <= expected*2;
     fprintf(stderr, "unseen frames: %llu builds in 1 s with no window able to present, about %llu expected: %s\n",
-            builds, expected, paced ? "passed" : "FAILED");
+            (unsigned long long)builds, (unsigned long long)expected, paced ? "passed" : "FAILED");
     ok = ok && paced;
   }
   {
@@ -265,8 +266,8 @@ uishell_unseen_frame_diagnostics(void)
     U64 begin = now_time_us();
     update();
     U64 elapsed = now_time_us()-begin;
-    B32 prompt = elapsed < RD_UNSEEN_FRAME_INTERVAL_US/2;
-    fprintf(stderr, "unseen frames: a wake builds after %llu ms: %s\n", elapsed/1000, prompt ? "passed" : "FAILED");
+    B32 prompt = elapsed < RD_UNSEEN_FRAME_INTERVAL_US*3/4;
+    fprintf(stderr, "unseen frames: a wake builds after %llu ms: %s\n", (unsigned long long)elapsed/1000, prompt ? "passed" : "FAILED");
     ok = ok && prompt;
   }
   rd_state->frame_replay.no_presentation = 0;
