@@ -348,7 +348,8 @@ global RD_TabListPlanHook *rd_tab_list_plan_hook = 0;
 //
 // When a strip's selection changes, it scrolls to show the selected tab; in
 // between, the strip scrolls freely. A small table of each strip's last
-// selection, keyed by the strip.
+// selection, keyed by the strip. Past 64 strips built at once, the least
+// recently built loses its slot and scrolls to its selection again.
 
 typedef struct RD_TabListReveal RD_TabListReveal;
 struct RD_TabListReveal

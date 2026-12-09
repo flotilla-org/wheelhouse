@@ -7019,7 +7019,8 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
           {
             RD_TabListParams *tl = &chrome_plan->tab_list;
             RD_TabListSignal sig = rd_tab_list_ui(scratch.arena, tl, &chrome_plan->tab_layout);
-            U64 hits[] = {sig.pressed, sig.drag_started, sig.right_clicked, sig.middle_clicked, sig.close_clicked};
+            enum { Hit_Press, Hit_Drag, Hit_Menu, Hit_Middle, Hit_Close, Hit_COUNT };
+            U64 hits[Hit_COUNT] = {sig.pressed, sig.drag_started, sig.right_clicked, sig.middle_clicked, sig.close_clicked};
             for EachElement(h, hits)
             {
               U64 i = hits[h];
@@ -7029,15 +7030,15 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
               {
                 switch(h)
                 {
-                  case 0: { uishell_cmd("focus_tab"); uishell_cmd("focus_panel"); }break;
-                  case 1: { rd_drag_begin(UIShell_ContextRegSlot_View); }break;
-                  case 2:
+                  case Hit_Press: { uishell_cmd("focus_tab"); uishell_cmd("focus_panel"); }break;
+                  case Hit_Drag: { rd_drag_begin(UIShell_ContextRegSlot_View); }break;
+                  case Hit_Menu:
                   {
                     // The panel menu, for this tab's View, without selecting it.
                     ws->panel_menu_view = tab;
                     ui_ctx_menu_open(panel_menu_key, ui_key_zero(), ui_mouse());
                   }break;
-                  case 3: case 4: { uishell_cmd("close_tab"); }break;
+                  case Hit_Middle: case Hit_Close: { uishell_cmd("close_tab"); }break;
                 }
               }
             }
