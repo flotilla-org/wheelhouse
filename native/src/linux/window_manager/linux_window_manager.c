@@ -1015,7 +1015,7 @@ wm_native_surface(WM_Window handle)
     result.x11.window = w->window;
     if(w->popup_owner != 0)
     {
-      result.x11.visual_id = XVisualIDFromVisual(lnx_wm_state->popup_visual);
+      result.x11.visual_id = w->popup_visual_id;
       result.x11.transparent = 1;
     }
   }
@@ -1062,6 +1062,7 @@ wm_window_popup_open(WM_Window owner, U32 layer)
   attrs.event_mask = ExposureMask|PointerMotionMask|ButtonPressMask|ButtonReleaseMask;
   LNX_WM_Window *popup = lnx_wm_alloc_window();
   popup->popup_owner = parent;
+  popup->popup_visual_id = XVisualIDFromVisual(visual);
   popup->popup_layer = layer;
   popup->window = XCreateWindow(display, root, 0, 0, 1, 1, 0, 32, InputOutput, visual,
                                 CWOverrideRedirect|CWColormap|CWBackPixel|CWBorderPixel|CWEventMask, &attrs);

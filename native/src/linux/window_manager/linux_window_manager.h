@@ -45,6 +45,7 @@ struct LNX_WM_Window
   LNX_WM_Window *prev;
   Window window;
   LNX_WM_Window *popup_owner;
+  VisualID popup_visual_id;
   U32 popup_layer;
   B32 popup_shown;
   B32 popup_mapped;
