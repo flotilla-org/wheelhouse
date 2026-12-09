@@ -81,6 +81,16 @@ main(int argc, char **argv)
     XSync(display, False);
     for(;;) { pause(); }
   }
+  else if(strcmp(action, "workarea") == 0)
+  {
+    Atom workarea = XInternAtom(display, "_NET_WORKAREA", False);
+    if(argc == 3)
+    {
+      unsigned long bounds[] = {0, 0, window, (unsigned long)DisplayHeight(display, DefaultScreen(display))};
+      XChangeProperty(display, root, workarea, XA_CARDINAL, 32, PropModeReplace, (unsigned char *)bounds, 4);
+    }
+    else { XDeleteProperty(display, root, workarea); }
+  }
   else if(strcmp(action, "snapshot") == 0)
   {
     snapshot(display, root);

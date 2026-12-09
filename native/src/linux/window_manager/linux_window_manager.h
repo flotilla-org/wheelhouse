@@ -50,6 +50,10 @@ struct LNX_WM_Window
   Rng2F32 popup_rect;
   Vec2S32 popup_root_pos;
   B32 mapped;
+  B32 popup_origin_valid;
+  B32 popup_bounds_valid;
+  Vec2S32 popup_origin;
+  Rng2F32 popup_bounds;
   XIC xic;
   XID counter_xid;
   U64 counter_value;
@@ -99,6 +103,7 @@ struct LNX_WM_State
   Colormap popup_colormap;
   B32 shape_input;
   B32 randr_monitors;
+  int randr_event_base;
   LNX_WM_WindowClientArea *free_client_area;
   Cursor cursors[WM_Cursor_COUNT];
   WM_Cursor last_set_cursor;

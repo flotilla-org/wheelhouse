@@ -132,6 +132,11 @@ r_ogl_os_init(CmdLine *cmdln)
                r_ogl_lnx_has_extension(eglQueryString(r_ogl_lnx_state->display, EGL_EXTENSIONS),
                                        str8_lit("EGL_KHR_no_config_context"));
 
+  if(popup_visual_id != 0 && !configless)
+  {
+    fprintf(stderr, "X11 popups will draw inside their owner: EGL_KHR_no_config_context is unavailable.\n");
+  }
+
   //- rjf: construct context
   {
     B32 debug_mode = cmd_line_has_flag(cmdln, str8_lit("opengl_debug"));
@@ -153,6 +158,10 @@ r_ogl_os_init(CmdLine *cmdln)
       {
         r_ogl_lnx_state->configless_context = 1;
         r_ogl_lnx_popup_visual_id = popup_visual_id;
+      }
+      else
+      {
+        fprintf(stderr, "X11 popups will draw inside their owner: configless EGL context creation failed (0x%x).\n", eglGetError());
       }
     }
     if(r_ogl_lnx_state->context == EGL_NO_CONTEXT)

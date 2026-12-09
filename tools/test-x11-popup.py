@@ -6,12 +6,17 @@ import http.client
 import json
 import os
 from pathlib import Path
+import shlex
+import shutil
 import socket
 import subprocess
 import tempfile
 import time
 
 import workspace_seed
+
+
+WHEELHOUSE = Path(os.environ.get("WHEELHOUSE_BINARY", "build/wheelhouse")).resolve()
 
 
 def wait_for(predicate, message):
@@ -59,7 +64,7 @@ def application(popup_windows):
         endpoint = directory / "automation.sock"
         with tempfile.TemporaryFile(mode="w+") as log:
             process = subprocess.Popen(
-                ["./build/wheelhouse", "--window_manager:x11", f"--user:{user}",
+                [str(WHEELHOUSE), "--window_manager:x11", f"--user:{user}",
                  f"--dashboard:{dashboard}", f"--project:{directory / 'project'}",
                  f"--automation_socket:{endpoint}"], stdout=log, stderr=log)
             try:
@@ -154,9 +159,17 @@ def check_menu(driver, popup_windows, expect_popup):
         wait_for(lambda: not menus(owner), "Selecting a menu item left the popup mapped")
         assert int(driver("focused")) == owner.id
 
-        # An unfocused or unmapped owner cannot keep a menu mapped.
+        # A desktop work-area change refits an already-open menu.
         open_menu(api, panel)
         wait_for(lambda: menus(owner), "Menu did not reopen")
+        driver("workarea", owner_edge)
+        try:
+            wait_for(lambda: any(window.x + window.width <= owner_edge + 16 for window in menus(owner)),
+                     "An open menu did not refit after the work area changed")
+        finally:
+            driver("workarea")
+
+        # An unfocused or unmapped owner cannot keep a menu mapped.
         driver("focus", 0)
         wait_for(lambda: not menus(owner), "Menu remained mapped after focus left the owner")
         driver("focus", owner.id)
@@ -174,9 +187,14 @@ def check_menu(driver, popup_windows, expect_popup):
 
 
 def main():
+    if not WHEELHOUSE.is_file() or not os.access(WHEELHOUSE, os.X_OK):
+        raise SystemExit(f"Wheelhouse binary is missing or not executable: {WHEELHOUSE}. Build it with native/build.sh wheelhouse or set WHEELHOUSE_BINARY.")
+    compiler = shlex.split(os.environ["CC"]) if os.environ.get("CC") else [shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")]
+    if not compiler or not compiler[0]:
+        raise SystemExit("A C compiler is required for the X11 diagnostic. Set CC to its command.")
     with tempfile.TemporaryDirectory(prefix="wheelhouse-x11-driver-") as temp:
         binary = str(Path(temp) / "driver")
-        subprocess.run([os.environ.get("CC", "clang"), "-Wall", "-Wextra", "-Werror",
+        subprocess.run([*compiler, "-Wall", "-Wextra", "-Werror",
                         str(Path(__file__).with_name("x11-popup-driver.c")), "-lX11", "-o", binary], check=True)
 
         def driver(*args):
