@@ -353,10 +353,34 @@ typedef enum WM_PopupLayer
 }
 WM_PopupLayer;
 internal WM_Window      wm_window_popup_open(WM_Window owner, U32 layer);
+// How a window manager that places popups itself may move one that would
+// not fit (xdg_positioner's constraint adjustments).
+typedef enum WM_PopupAdjust
+{
+  WM_PopupAdjust_SlideX = (1<<0),
+  WM_PopupAdjust_SlideY = (1<<1),
+  WM_PopupAdjust_FlipX  = (1<<2),
+  WM_PopupAdjust_FlipY  = (1<<3),
+}
+WM_PopupAdjust;
 // Shows a popup at `rect`, in its owner's client coordinates, or hides it.
-internal void           wm_window_popup_place(WM_Window popup, B32 shown, Rng2F32 rect);
+// `anchor` is what it belongs to (the button a menu opened from; empty: the
+// rect itself), which flips mirror around. Where wm_window_popup_bounds is
+// known the UI has already fitted the rect and it is used as is; elsewhere
+// the window manager fits it with `adjust` (WM_PopupAdjust).
+internal void           wm_window_popup_place(WM_Window popup, B32 shown, Rng2F32 rect, Rng2F32 anchor, U32 adjust);
+// Where the popup really is, in owner client coordinates. It may differ from
+// the rect asked for, and lag it, where the window manager fits popups
+// itself; the UI then moves what it shows to match. Empty while unknown.
+internal Rng2F32        wm_window_popup_rect(WM_Window popup);
+// Blurs what lies behind `rect` (owner client coordinates, rounded by
+// `radius`), seen through the popup at `opacity`; an empty rect blurs nothing.
+internal void           wm_window_popup_blur(WM_Window popup, Rng2F32 rect, F32 radius, F32 opacity);
 // Where a popup may go, in the owner's client coordinates: the usable part of
-// the owner's screen, or the owner's client rect without popups.
+// the owner's screen, or the owner's client rect without popups. Where the
+// window manager won't say where the owner is (Wayland), a rect far past the
+// owner: the UI then places popups without fitting them, and the window
+// manager fits them with their adjustments (wm_window_popup_place).
 internal Rng2F32        wm_window_popup_bounds(WM_Window owner);
 
 ////////////////////////////////

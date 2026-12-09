@@ -819,8 +819,7 @@ mac_wm_popup_release(MAC_WM_Window *popup)
     if(*p == popup) { *p = popup->next_popup; break; }
   }
   [owner->ns_window removeChildWindow:popup->ns_window];
-  MAC_WM_ContentView *content_view = (MAC_WM_ContentView *)[popup->ns_window contentView];
-  content_view->window = 0;
+  popup->popup_view->window = 0;
   [popup->ns_window close];
   [popup->ns_window release];
   popup->ns_window = 0;
@@ -1332,6 +1331,37 @@ wm_window_presented(WM_Window handle)
 {
 }
 
+internal NSView *
+mac_wm_render_view(MAC_WM_Window *window)
+{
+  return window->popup_view != 0 ? (NSView *)window->popup_view : [window->ns_window contentView];
+}
+
+// Masks the popup's blur view to its blurred shape, in the popup's own
+// coordinates (AppKit's run up from the bottom).
+internal void
+mac_wm_popup_apply_blur(MAC_WM_Window *popup)
+{
+  Rng2F32 blur = popup->popup_blur_rect;
+  Vec2F32 dim = dim_2f32(popup->popup_rect);
+  if(blur.x1 <= blur.x0 || blur.y1 <= blur.y0 || dim.x <= 0 || dim.y <= 0)
+  {
+    [popup->popup_blur setMaskImage:0];
+    [popup->popup_blur setHidden:YES];
+    return;
+  }
+  NSRect shape = NSMakeRect(blur.x0 - popup->popup_rect.x0, popup->popup_rect.y1 - blur.y1,
+                            blur.x1 - blur.x0, blur.y1 - blur.y0);
+  CGFloat radius = popup->popup_blur_radius;
+  NSImage *mask = [NSImage imageWithSize:NSMakeSize(dim.x, dim.y) flipped:NO drawingHandler:^BOOL(NSRect dst) {
+    [[NSColor blackColor] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:shape xRadius:radius yRadius:radius] fill];
+    return YES;
+  }];
+  [popup->popup_blur setMaskImage:mask];
+  [popup->popup_blur setHidden:NO];
+}
+
 internal WM_Window
 wm_window_popup_open(WM_Window owner_handle, U32 layer)
 {
@@ -1370,17 +1400,33 @@ wm_window_popup_open(WM_Window owner_handle, U32 layer)
   }
   [panel setAcceptsMouseMovedEvents:YES];
   [panel setBecomesKeyOnlyIfNeeded:YES];
+  // The blur view stays active although the popup is never key, as the
+  // system's menus do; its mask keeps it to the blurred parts' shape.
+  NSVisualEffectView *blur = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 16, 16)];
+  [blur setMaterial:NSVisualEffectMaterialMenu];
+  [blur setBlendingMode:NSVisualEffectBlendingModeBehindWindow];
+  [blur setState:NSVisualEffectStateActive];
+  [blur setAutoresizesSubviews:YES];
   MAC_WM_ContentView *content_view = [[MAC_WM_ContentView alloc] initWithFrame:NSMakeRect(0, 0, 16, 16)];
+  [content_view setAutoresizingMask:(NSViewWidthSizable|NSViewHeightSizable)];
   content_view->window = popup;
-  [panel setContentView:content_view];
+  [blur addSubview:content_view];
+  [panel setContentView:blur];
   [content_view release];
+  [blur release];
+  popup->popup_blur = blur;
+  popup->popup_view = content_view;
   popup->ns_window = panel;
+  mac_wm_popup_apply_blur(popup);
   return mac_wm_handle_from_window(popup);
 }
 
 internal void
-wm_window_popup_place(WM_Window popup_handle, B32 shown, Rng2F32 rect)
+wm_window_popup_place(WM_Window popup_handle, B32 shown, Rng2F32 rect, Rng2F32 anchor, U32 adjust)
 {
+  // The UI places popups inside wm_window_popup_bounds itself, so the rect
+  // is taken as is: the anchor and adjustments are for window managers that
+  // place popups themselves (Wayland).
   MAC_WM_Window *popup = mac_wm_window_from_handle(popup_handle);
   if(popup == 0 || popup->owner == 0) { return; }
   MAC_WM_Window *owner = popup->owner;
@@ -1394,6 +1440,12 @@ wm_window_popup_place(WM_Window popup_handle, B32 shown, Rng2F32 rect)
     NSRect in_window = NSMakeRect(rect.x0, owner_h - rect.y1, dim.x, dim.y);
     NSRect on_screen = [owner->ns_window convertRectToScreen:in_window];
     if(!NSEqualRects([ns_popup frame], on_screen)) { [ns_popup setFrame:on_screen display:NO]; }
+    if(!NSEqualRects(NSMakeRect(popup->popup_rect.x0, popup->popup_rect.y0, dim_2f32(popup->popup_rect).x, dim_2f32(popup->popup_rect).y),
+                     NSMakeRect(rect.x0, rect.y0, dim.x, dim.y)))
+    {
+      popup->popup_rect = rect;
+      mac_wm_popup_apply_blur(popup);
+    }
     if(![ns_popup isVisible] || [ns_popup parentWindow] != owner->ns_window)
     {
       [owner->ns_window addChildWindow:ns_popup ordered:NSWindowAbove];
@@ -1405,6 +1457,29 @@ wm_window_popup_place(WM_Window popup_handle, B32 shown, Rng2F32 rect)
     [owner->ns_window removeChildWindow:ns_popup];
     [ns_popup orderOut:0];
   }
+}
+
+internal Rng2F32
+wm_window_popup_rect(WM_Window popup_handle)
+{
+  MAC_WM_Window *popup = mac_wm_window_from_handle(popup_handle);
+  return popup != 0 ? popup->popup_rect : r2f32p(0, 0, 0, 0);
+}
+
+internal void
+wm_window_popup_blur(WM_Window popup_handle, Rng2F32 rect, F32 radius, F32 opacity)
+{
+  MAC_WM_Window *popup = mac_wm_window_from_handle(popup_handle);
+  if(popup == 0 || popup->owner == 0) { return; }
+  if(popup->popup_blur_rect.x0 != rect.x0 || popup->popup_blur_rect.y0 != rect.y0 ||
+     popup->popup_blur_rect.x1 != rect.x1 || popup->popup_blur_rect.y1 != rect.y1 ||
+     popup->popup_blur_radius != radius)
+  {
+    popup->popup_blur_rect = rect;
+    popup->popup_blur_radius = radius;
+    mac_wm_popup_apply_blur(popup);
+  }
+  if([popup->popup_blur alphaValue] != opacity) { [popup->popup_blur setAlphaValue:opacity]; }
 }
 
 internal Rng2F32

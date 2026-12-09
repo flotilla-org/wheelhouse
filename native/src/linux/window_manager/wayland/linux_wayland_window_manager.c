@@ -1156,7 +1156,18 @@ wm_window_popup_open(WM_Window owner, U32 layer)
 }
 
 internal void
-wm_window_popup_place(WM_Window popup, B32 shown, Rng2F32 rect)
+wm_window_popup_place(WM_Window popup, B32 shown, Rng2F32 rect, Rng2F32 anchor, U32 adjust)
+{
+}
+
+internal Rng2F32
+wm_window_popup_rect(WM_Window popup)
+{
+  return r2f32p(0, 0, 0, 0);
+}
+
+internal void
+wm_window_popup_blur(WM_Window popup, Rng2F32 rect, F32 radius, F32 opacity)
 {
 }
 

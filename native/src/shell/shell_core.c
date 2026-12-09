@@ -10579,12 +10579,35 @@ rd_window_frame(void)
         if(r_handle_match(ws->popups[i].r, r_handle_zero())) { ws->popups[i].r = r_window_equip(ws->popups[i].os); }
         ws->popups[i].bucket = dr_bucket_make();
         ws->popups[i].shown = 1;
-        wm_window_popup_place(ws->popups[i].os, 1, ws->popups[i].rect);
+        // A menu flips and slides around the box it opened from; tooltips and
+        // cards slide into view (where the window manager fits popups).
+        Rng2F32 anchor = r2f32p(0, 0, 0, 0);
+        U32 adjust = WM_PopupAdjust_SlideX|WM_PopupAdjust_SlideY;
+        if(ws->popups[i].layer != WM_PopupLayer_Card) { adjust |= WM_PopupAdjust_FlipY; }
+        if(ws->popups[i].layer == WM_PopupLayer_Menu)
+        {
+          UI_Box *anchor_box = ui_box_from_key(ws->ui->ctx_menu_anchor_key);
+          if(!ui_box_is_nil(anchor_box)) { anchor = anchor_box->rect; }
+        }
+        wm_window_popup_place(ws->popups[i].os, 1, ws->popups[i].rect, anchor, adjust);
+        // The window manager blurs what's behind the blurred part, as the
+        // in-window blur pass can't see past the window.
+        UI_Box *b = &ui_nil_box;
+        for(U64 k = 0; k < popup_part_count && ui_box_is_nil(b); k++)
+        {
+          if(popup_part_slots[k] != i) { continue; }
+          UI_Box *p = popup_part_boxes[k];
+          if(p->flags & UI_BoxFlag_DrawBackgroundBlur) { b = p; }
+          else if(!ui_box_is_nil(p->first) && p->first->flags & UI_BoxFlag_DrawBackgroundBlur) { b = p->first; }
+        }
+        B32 blur = (!ui_box_is_nil(b) && b->blur_size > 0 && rd_setting_b32_from_name(str8_lit("background_blur")));
+        wm_window_popup_blur(ws->popups[i].os, blur ? b->rect : r2f32p(0, 0, 0, 0), blur ? b->corner_radii[Corner_00] : 0,
+                             blur ? Clamp(0.f, 1-b->transparency, 1.f) : 0);
       }
       else if(ws->popups[i].shown)
       {
         ws->popups[i].shown = 0;
-        wm_window_popup_place(ws->popups[i].os, 0, ws->popups[i].rect);
+        wm_window_popup_place(ws->popups[i].os, 0, ws->popups[i].rect, r2f32p(0, 0, 0, 0), 0);
       }
     }
   }

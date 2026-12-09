@@ -864,7 +864,7 @@ r_window_equip(WM_Window window)
       result->os_window = window;
 
       MAC_WM_Window *mac_window = mac_wm_window_from_handle(window);
-      NSView *content_view = [mac_window->ns_window contentView];
+      NSView *content_view = mac_wm_render_view(mac_window);
       result->transparent = (mac_window->owner != 0);
       result->layer = [CAMetalLayer layer];
       result->layer.opaque = !result->transparent;
@@ -916,7 +916,7 @@ r_window_unequip(WM_Window window, R_Handle window_equip)
       mtl_window->display_delegate = 0;
       mtl_window->ready_drawable = 0;
       MAC_WM_Window *mac_window = mac_wm_window_from_handle(window);
-      NSView *content_view = [mac_window->ns_window contentView];
+      NSView *content_view = mac_wm_render_view(mac_window);
       if([content_view layer] == mtl_window->layer)
       {
         [content_view setLayer:0];
