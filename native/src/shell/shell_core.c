@@ -10494,8 +10494,10 @@ rd_window_frame(void)
   // bucket, in its coordinates. Each group of parts takes a popup of its
   // layer, the one it had last frame if it can; a popup is its parts' extent
   // with room for their shadows.
-  UI_Box *popup_part_boxes[32];
-  U64 popup_part_slots[32];
+  // Up to six parts per card (card, outline, four shadow boxes) for every
+  // card the pool takes, and the menu and tooltip.
+  UI_Box *popup_part_boxes[6*ArrayCount(ws->popups)];
+  U64 popup_part_slots[ArrayCount(popup_part_boxes)];
   U64 popup_part_count = 0;
   for(U64 i = 0; i < ArrayCount(ws->popups); i++) { ws->popups[i].bucket = 0; }
   if(ws->popups_supported)

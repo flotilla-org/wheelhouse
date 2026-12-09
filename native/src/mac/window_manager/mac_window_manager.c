@@ -1399,6 +1399,9 @@ wm_window_popup_open(WM_Window owner_handle, U32 layer)
     [panel setHidesOnDeactivate:YES];
   }
   [panel setAcceptsMouseMovedEvents:YES];
+  // A tooltip takes no input. Its window sits under the pointer it follows,
+  // and past the owner's edge it would keep clicks from the app below.
+  if(layer == WM_PopupLayer_Tooltip) { [panel setIgnoresMouseEvents:YES]; }
   [panel setBecomesKeyOnlyIfNeeded:YES];
   // The blur view stays active although the popup is never key, as the
   // system's menus do; its mask keeps it to the blurred parts' shape.
