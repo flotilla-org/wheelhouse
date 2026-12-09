@@ -58,6 +58,8 @@ struct W32_WM_Window
   Rng2F32 popup_rect;
   Vec2S32 popup_screen_origin;
   B32 popup_shown;
+  U32 popup_buttons; // held: left, middle, right; the popup has the capture while any are
+  Vec2F32 popup_last_pos;
 };
 
 ////////////////////////////////

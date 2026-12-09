@@ -77,8 +77,10 @@ uishell_popup_windows_diagnostics(void)
   B32 shown = slot < ArrayCount(ws->popups);
   HWND popup = shown ? w32_wm_window_from_handle(ws->popups[slot].os)->hwnd : 0;
   B32 past = shown && IsWindowVisible(popup) && ws->popups[slot].rect.x1 > (F32)client.right;
-  fprintf(stderr, "%s popup windows: the panel menu shows in a visible popup reaching past the window's right edge (%.0f > %ld)\n",
-          past ? "PASS" : "FAIL", shown ? ws->popups[slot].rect.x1 : 0.f, client.right);
+  // Menus hide while another app is active, so a failure says whether one was.
+  fprintf(stderr, "%s popup windows: the panel menu shows in a visible popup reaching past the window's right edge (%.0f > %ld%s)\n",
+          past ? "PASS" : "FAIL", shown ? ws->popups[slot].rect.x1 : 0.f, client.right,
+          w32_wm_state->app_inactive ? "; Wheelhouse is not the active app" : "");
   ok = ok && past;
 
   // Click New Panel Right outside the window, left of its shortcut.
@@ -113,7 +115,7 @@ uishell_popup_windows_diagnostics(void)
           clicked ? "PASS" : "FAIL", after, before);
   ok = ok && clicked;
 
-  B32 closed = !IsWindowVisible(popup);
+  B32 closed = popup != 0 && !IsWindowVisible(popup);
   fprintf(stderr, "%s popup windows: the menu's popup hides once the item is picked\n", closed ? "PASS" : "FAIL");
   ok = ok && closed;
   return ok;

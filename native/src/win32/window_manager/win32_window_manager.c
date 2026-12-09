@@ -420,8 +420,27 @@ w32_wm_popup_wnd_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       if(uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONUP) { event->key = WM_Key_LeftMouseButton; }
       if(uMsg == WM_MBUTTONDOWN || uMsg == WM_MBUTTONUP) { event->key = WM_Key_MiddleMouseButton; }
       if(uMsg == WM_RBUTTONDOWN || uMsg == WM_RBUTTONUP) { event->key = WM_Key_RightMouseButton; }
-      if(down) { SetCapture(hwnd); }
-      if(up) { ReleaseCapture(); }
+      popup->popup_last_pos = event->pos;
+      U32 bit = down || up ? (1u << (event->key - WM_Key_LeftMouseButton)) : 0;
+      if(down) { popup->popup_buttons |= bit; SetCapture(hwnd); }
+      if(up)
+      {
+        popup->popup_buttons &= ~bit;
+        if(popup->popup_buttons == 0) { ReleaseCapture(); }
+      }
+    }break;
+    // Capture taken away (an app switch, a system menu) with buttons held:
+    // release them, so nothing stays pressed.
+    case WM_CAPTURECHANGED:
+    {
+      for(U32 i = 0; i < 3; i++)
+      {
+        if(!(popup->popup_buttons & (1u << i))) { continue; }
+        WM_Event *event = w32_wm_push_event(WM_EventKind_Release, owner);
+        event->key = (WM_Key)(WM_Key_LeftMouseButton + i);
+        event->pos = popup->popup_last_pos;
+      }
+      popup->popup_buttons = 0;
     }break;
     case WM_MOUSEWHEEL:
     case WM_MOUSEHWHEEL:
@@ -1648,9 +1667,15 @@ wm_window_popup_open(WM_Window owner_handle, U32 layer)
     wndclass.hCursor = LoadCursorA(0, IDC_ARROW);
     class_registered = (RegisterClassExW(&wndclass) != 0);
   }
-  HWND hwnd = CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_NOREDIRECTIONBITMAP, L"graphical-popup", L"", WS_POPUP,
+  // A tooltip takes no input. Its window sits under the pointer it follows,
+  // and past the owner's edge it would keep clicks from the app below. Clicks
+  // pass through only a layered window that is also transparent.
+  DWORD ex_style = WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_NOREDIRECTIONBITMAP;
+  if(layer == WM_PopupLayer_Tooltip) { ex_style |= WS_EX_LAYERED|WS_EX_TRANSPARENT; }
+  HWND hwnd = CreateWindowExW(ex_style, L"graphical-popup", L"", WS_POPUP,
                               0, 0, 16, 16, owner->hwnd, 0, w32_wm_state->hInstance, 0);
   if(hwnd == 0) { return wm_window_zero(); }
+  if(layer == WM_PopupLayer_Tooltip) { SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA); }
   W32_WM_Window *popup = w32_wm_state->free_window;
   if(popup != 0) { SLLStackPop(w32_wm_state->free_window); }
   else { popup = push_array_no_zero(w32_wm_state->arena, W32_WM_Window, 1); }
@@ -1706,9 +1731,13 @@ wm_window_popup_place(WM_Window popup_handle, B32 shown, Rng2F32 rect, Rng2F32 a
   else
   {
     // Just above the owner, under whatever already covers it: a card shown
-    // while another app is in front stays behind that app.
+    // while another app is in front stays behind that app. The owner's own
+    // popups are passed over: a menu's is topmost, and a card above it would
+    // be too.
     HWND above_owner = GetWindow(owner->hwnd, GW_HWNDPREV);
-    after = (above_owner != 0 && above_owner != popup->hwnd) ? above_owner : HWND_TOP;
+    while(above_owner != 0 && GetWindow(above_owner, GW_OWNER) == owner->hwnd)
+    { above_owner = GetWindow(above_owner, GW_HWNDPREV); }
+    after = above_owner != 0 ? above_owner : HWND_TOP;
   }
   SetWindowPos(popup->hwnd, after, origin.x, origin.y, width, height, flags|SWP_SHOWWINDOW);
   if(!popup->popup_shown && popup->popup_layer == WM_PopupLayer_Menu)

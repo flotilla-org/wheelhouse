@@ -609,6 +609,11 @@ r_init(CmdLine *cmdln)
       r_d3d11_state->device->lpVtbl->CreatePixelShader(r_d3d11_state->device, blob->lpVtbl->GetBufferPointer(blob),
                                                       blob->lpVtbl->GetBufferSize(blob), 0, &r_d3d11_state->finalize_alpha_pshad);
     }
+    else
+    {
+      fprintf(stderr, "popup: no finalize shader; popups are opaque: %.*s\n",
+              errors ? (int)errors->lpVtbl->GetBufferSize(errors) : 0, errors ? (char *)errors->lpVtbl->GetBufferPointer(errors) : "");
+    }
     if(blob != 0) { blob->lpVtbl->Release(blob); }
     if(errors != 0) { errors->lpVtbl->Release(errors); }
   }
@@ -1283,7 +1288,9 @@ r_window_begin_frame(WM_Window window, R_Handle window_equip)
       // A composition swap chain has no window to take its size from.
       UINT width = wnd->transparent ? (UINT)Max(1, resolution.x) : 0;
       UINT height = wnd->transparent ? (UINT)Max(1, resolution.y) : 0;
-      wnd->swapchain->lpVtbl->ResizeBuffers(wnd->swapchain, 0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+      // On failure the buffers keep their old size, and the stage follows them.
+      HRESULT resized = wnd->swapchain->lpVtbl->ResizeBuffers(wnd->swapchain, 0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+      if(FAILED(resized) && wnd->transparent) { fprintf(stderr, "popup: resizing its swap chain failed (0x%08lx)\n", (unsigned long)resized); }
       wnd->swapchain->lpVtbl->GetBuffer(wnd->swapchain, 0, &IID_ID3D11Texture2D, (void **)(&wnd->framebuffer));
       D3D11_RENDER_TARGET_VIEW_DESC framebuffer_rtv_desc = {0};
       framebuffer_rtv_desc.Format        = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
