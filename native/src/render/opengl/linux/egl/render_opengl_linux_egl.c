@@ -265,7 +265,11 @@ r_ogl_os_select_window(WM_Window os, R_Handle r)
   eglMakeCurrent(r_ogl_lnx_state->display, w->surface, w->surface, r_ogl_lnx_state->context);
   // Mesa initially selects GL_FRONT for a configless context, even after
   // the startup pbuffer is replaced by a double-buffered window surface.
-  if(r_ogl_lnx_state->configless_context) { glDrawBuffer(GL_BACK); }
+  if(r_ogl_lnx_state->configless_context)
+  {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glDrawBuffer(GL_BACK);
+  }
   // Wayland uses frame callbacks. An X11 popup follows the owner's swap.
   if(w->unpaced && !w->swap_interval_set)
   {
