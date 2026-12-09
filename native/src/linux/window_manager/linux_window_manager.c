@@ -89,7 +89,7 @@ lnx_wm_watch_compositor(void)
       select_input(display, DefaultRootWindow(display), lnx_wm_state->compositor_selection,
                    XFixesSetSelectionOwnerNotifyMask|XFixesSelectionWindowDestroyNotifyMask|XFixesSelectionClientCloseNotifyMask);
       lnx_wm_state->compositor_event_type = event_base + XFixesSelectionNotify;
-      // Xlib uses the extension's event converters until the display closes.
+      // Do not dlclose on success: Xlib retains the extension's event converters.
     }
     else { dlclose(library); }
   }
@@ -1653,7 +1653,8 @@ wm_get_events(Arena *arena, B32 wait)
         if(evt.xconfigure.event == root && evt.xconfigure.window != root)
         {
           // Root substructure notifications see frame moves even when a WM
-          // skips the synthetic ConfigureNotify on the client.
+          // skips the synthetic ConfigureNotify on the client. Walking only
+          // live owners also ignores notifications queued before a close.
           for(LNX_WM_Window *owner = lnx_wm_state->first_window; owner != 0; owner = owner->next)
           {
             if(owner->popup_frame == evt.xconfigure.window && owner->window != owner->popup_frame &&

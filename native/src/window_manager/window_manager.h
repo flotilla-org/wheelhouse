@@ -349,6 +349,8 @@ internal B32            wm_window_frame_pending(WM_Window window);
 // focus; their input arrives as the owner's events, in owner coordinates. An
 // owner may have several; each closes with wm_window_close or with its owner.
 // Zero where the window manager has no popups.
+// Closing a popup or its owner invalidates the popup handle. Unequip the
+// renderer before closing the popup and discard the handle after close.
 // `layer` orders them and says how they behave (WM_PopupLayer).
 typedef enum WM_PopupLayer
 {
