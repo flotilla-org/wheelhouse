@@ -743,7 +743,9 @@ rd_tab_list_motion_rate(void)
 }
 
 // The number the strip kept under `key` last frame (`none` when it has
-// none), replacing it with `now`.
+// none), replacing it with `now`. At rate 0 an animation holds its value:
+// the first call reads it (taking `initial` only when the key is new), and
+// the second, with `reset`, stores `now`.
 internal F32
 rd_tab_list_recall(UI_Key key, F32 now, F32 none)
 {
@@ -766,7 +768,9 @@ rd_tab_list_ease_span(UI_Key strip, String8 name, Rng1F32 target, B32 cut, F32 r
 }
 
 // Eases `l`'s shown spans from where the strip showed its items toward the
-// layout. Run once a frame, on the strip's final layout.
+// layout. Run once a frame, on the strip's final layout. The UI prunes an
+// animation untouched for two builds, so a closed tab's spans and a closed
+// drop slot's go with it; one that comes back grows in again.
 internal void
 rd_tab_list_animate(Arena *arena, RD_TabListParams *p, RD_TabListLayout *l)
 {
