@@ -8,6 +8,57 @@ r_ogl_os_load_procedure(char *name)
   return result;
 }
 
+global int r_ogl_lnx_popup_probe_error;
+global XErrorHandler r_ogl_lnx_previous_error_handler;
+
+internal int
+r_ogl_lnx_popup_probe_error_handler(Display *display, XErrorEvent *event)
+{
+  if(display != r_ogl_lnx_display) { return r_ogl_lnx_previous_error_handler(display, event); }
+  r_ogl_lnx_popup_probe_error = event->error_code;
+  return 0;
+}
+
+internal B32
+r_ogl_lnx_can_bind_popup(GLXFBConfig config)
+{
+  Display *display = r_ogl_lnx_display;
+  XVisualInfo *visual = glXGetVisualFromFBConfig(display, config);
+  if(visual == 0) { return 0; }
+
+  // Some drivers reject a different visual even when the framebuffer
+  // formats match. Validate an actual GLXWindow before advertising popups.
+  GLXContext context = glXGetCurrentContext();
+  GLXDrawable draw = glXGetCurrentDrawable(), read = glXGetCurrentReadDrawable();
+  XSync(display, False);
+  r_ogl_lnx_popup_probe_error = 0;
+  r_ogl_lnx_previous_error_handler = XSetErrorHandler(r_ogl_lnx_popup_probe_error_handler);
+
+  Window root = RootWindow(display, visual->screen);
+  XSetWindowAttributes attributes = {.override_redirect = True,
+                                    .colormap = XCreateColormap(display, root, visual->visual, AllocNone)};
+  Window window = XCreateWindow(display, root, 0, 0, 1, 1, 0, visual->depth, InputOutput, visual->visual,
+                                CWOverrideRedirect|CWColormap|CWBorderPixel, &attributes);
+  GLXWindow drawable = glXCreateWindow(display, config, window, 0);
+  B32 bound = drawable != 0 && glXMakeContextCurrent(display, drawable, drawable, r_ogl_lnx_ctx);
+  XSync(display, False);
+  B32 supported = bound && r_ogl_lnx_popup_probe_error == 0;
+
+  B32 restored = glXMakeContextCurrent(display, draw, read, context);
+  if(drawable != 0) { glXDestroyWindow(display, drawable); }
+  XDestroyWindow(display, window);
+  XFreeColormap(display, attributes.colormap);
+  XFree(visual);
+  XSync(display, False);
+  XSetErrorHandler(r_ogl_lnx_previous_error_handler);
+  if(!restored)
+  {
+    wm_graphical_message(1, str8_lit("Fatal Error"), str8_lit("Couldn't restore the OpenGL context after testing X11 popups."));
+    abort_self(1);
+  }
+  return supported;
+}
+
 internal void
 r_ogl_os_init(CmdLine *cmdln)
 {
@@ -108,6 +159,12 @@ r_ogl_os_init(CmdLine *cmdln)
     r_ogl_lnx_pbuffer = glXCreatePbuffer(r_ogl_lnx_display, framebuffer_config, pbuffer_options);
   }
   glXMakeCurrent(r_ogl_lnx_display, r_ogl_lnx_pbuffer, r_ogl_lnx_ctx);
+  if(r_ogl_lnx_popup_config != 0 && !r_ogl_lnx_can_bind_popup(r_ogl_lnx_popup_config))
+  {
+    fprintf(stderr, "X11 popups will draw inside their owner: GLX rejected the ARGB drawable.\n");
+    r_ogl_lnx_popup_visual_id = 0;
+    r_ogl_lnx_popup_config = 0;
+  }
 }
 
 internal R_Handle

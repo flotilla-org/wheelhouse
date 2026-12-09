@@ -52,24 +52,47 @@ wm_x11_set_popup_visual(U64 visual_id)
   lnx_wm_state->popup_visual = lnx_wm_argb_visual((VisualID)visual_id);
 }
 
-internal Vec2S32
-lnx_wm_translate(Window from, Window to, int x, int y)
-{
-  Window child = None;
-  int dst_x = 0, dst_y = 0;
-  XTranslateCoordinates(lnx_wm_state->display, from, to, x, y, &dst_x, &dst_y, &child);
-  return v2s32(dst_x, dst_y);
-}
-
-internal Vec2S32
-lnx_wm_popup_origin(LNX_WM_Window *owner)
+internal B32
+lnx_wm_popup_origin(LNX_WM_Window *owner, Vec2S32 *origin)
 {
   if(!owner->popup_origin_valid)
   {
-    owner->popup_origin = lnx_wm_translate(owner->window, DefaultRootWindow(lnx_wm_state->display), 0, 0);
+    Display *display = lnx_wm_state->display;
+    Window child = None;
+    int x = 0, y = 0;
+    if(!XTranslateCoordinates(display, owner->window, DefaultRootWindow(display), 0, 0, &x, &y, &child))
+    {
+      return 0;
+    }
+    owner->popup_origin = v2s32(x, y);
     owner->popup_origin_valid = 1;
   }
-  return owner->popup_origin;
+  *origin = owner->popup_origin;
+  return 1;
+}
+
+internal void
+lnx_wm_watch_compositor(void)
+{
+  Display *display = lnx_wm_state->display;
+  // Keep XFixes optional, like Wayland's runtime libraries.
+  void *library = dlopen("libXfixes.so.3", RTLD_NOW|RTLD_LOCAL);
+  if(library != 0)
+  {
+    Bool (*query_extension)(Display *, int *, int *) = dlsym(library, "XFixesQueryExtension");
+    Status (*query_version)(Display *, int *, int *) = dlsym(library, "XFixesQueryVersion");
+    void (*select_input)(Display *, Window, Atom, unsigned long) = dlsym(library, "XFixesSelectSelectionInput");
+    int event_base = 0, error_base = 0, major = 0, minor = 0;
+    if(query_extension && query_version && select_input &&
+       query_extension(display, &event_base, &error_base) && query_version(display, &major, &minor) && major >= 2)
+    {
+      select_input(display, DefaultRootWindow(display), lnx_wm_state->compositor_selection,
+                   XFixesSetSelectionOwnerNotifyMask|XFixesSelectionWindowDestroyNotifyMask|XFixesSelectionClientCloseNotifyMask);
+      lnx_wm_state->compositor_event_type = event_base + XFixesSelectionNotify;
+    }
+    else { dlclose(library); }
+  }
+  lnx_wm_state->compositor = XGetSelectionOwner(display, lnx_wm_state->compositor_selection);
 }
 
 internal void
@@ -79,6 +102,24 @@ lnx_wm_popup_hide(LNX_WM_Window *popup)
   {
     XUnmapWindow(lnx_wm_state->display, popup->window);
     popup->popup_mapped = 0;
+  }
+}
+
+internal void
+lnx_wm_refresh_compositor(Arena *arena, WM_EventList *events)
+{
+  Window previous = lnx_wm_state->compositor;
+  lnx_wm_state->compositor = XGetSelectionOwner(lnx_wm_state->display, lnx_wm_state->compositor_selection);
+  if(lnx_wm_state->compositor != previous)
+  {
+    if(lnx_wm_state->compositor == None)
+    {
+      for(LNX_WM_Window *w = lnx_wm_state->first_window; w != 0; w = w->next)
+      {
+        if(w->popup_owner != 0) { lnx_wm_popup_hide(w); }
+      }
+    }
+    wm_event_list_push_new(arena, events, WM_EventKind_Wakeup);
   }
 }
 
@@ -349,6 +390,7 @@ wm_init(CmdLine *cmdln)
   char selection[64];
   snprintf(selection, sizeof(selection), "_NET_WM_CM_S%d", DefaultScreen(display));
   lnx_wm_state->compositor_selection = XInternAtom(display, selection, False);
+  lnx_wm_watch_compositor();
   lnx_wm_state->net_wm_window_type = XInternAtom(display, "_NET_WM_WINDOW_TYPE", False);
   lnx_wm_state->popup_types[WM_PopupLayer_Card] = XInternAtom(display, "_NET_WM_WINDOW_TYPE_UTILITY", False);
   lnx_wm_state->popup_types[WM_PopupLayer_Menu] = XInternAtom(display, "_NET_WM_WINDOW_TYPE_POPUP_MENU", False);
@@ -675,7 +717,9 @@ wm_window_close(WM_Window handle)
   if(w->counter_xid != None) { XSyncDestroyCounter(lnx_wm_state->display, w->counter_xid); }
   XDestroyWindow(lnx_wm_state->display, w->window);
   DLLRemove(lnx_wm_state->first_window, lnx_wm_state->last_window, w);
-  SLLStackPush(lnx_wm_state->free_window, w);
+  // Queued WM events carry owner handles. Only popup records can be reused,
+  // since their events are routed through the owner before they leave X11.
+  if(w->popup_owner != 0) { SLLStackPush(lnx_wm_state->free_window, w); }
 }
 
 internal void
@@ -981,7 +1025,7 @@ wm_window_popup_open(WM_Window owner, U32 layer)
   // The renderer registers a visual only after it can present ARGB popups.
   Visual *visual = lnx_wm_state->popup_visual;
   if(parent == 0 || parent->popup_owner != 0 || layer >= ArrayCount(lnx_wm_state->popup_types) ||
-     visual == 0 || XGetSelectionOwner(display, lnx_wm_state->compositor_selection) == None)
+     visual == 0 || lnx_wm_state->compositor == None)
   {
     return wm_window_zero();
   }
@@ -1026,7 +1070,12 @@ lnx_wm_popup_update(LNX_WM_Window *popup)
   }
 
   Rng2F32 rect = popup->popup_rect;
-  Vec2S32 origin = lnx_wm_popup_origin(owner);
+  Vec2S32 origin;
+  if(lnx_wm_state->compositor == None || !lnx_wm_popup_origin(owner, &origin))
+  {
+    lnx_wm_popup_hide(popup);
+    return;
+  }
   Vec2S32 pos = v2s32(origin.x + (S32)rect.x0, origin.y + (S32)rect.y0);
   Vec2S32 size = v2s32((S32)(rect.x1 - rect.x0), (S32)(rect.y1 - rect.y0));
   if(pos.x != popup->popup_root_pos.x || pos.y != popup->popup_root_pos.y ||
@@ -1086,11 +1135,12 @@ internal Rng2F32
 wm_window_popup_bounds(WM_Window owner)
 {
   LNX_WM_Window *w = (LNX_WM_Window *)owner.u64[0];
-  if(w == 0) { return r2f32p(0, 0, 0, 0); }
+  if(w == 0 || lnx_wm_state->popup_visual == 0 || lnx_wm_state->compositor == None) { return r2f32p(0, 0, 0, 0); }
   Display *display = lnx_wm_state->display;
   Window root = DefaultRootWindow(display);
   if(w->popup_bounds_valid) { return w->popup_bounds; }
-  Vec2S32 origin = lnx_wm_popup_origin(w);
+  Vec2S32 origin;
+  if(!lnx_wm_popup_origin(w, &origin)) { return r2f32p(0, 0, 0, 0); }
   Vec2F32 offset = v2f32(origin.x, origin.y);
   Rng2F32 result = r2f32p(0, 0, DisplayWidth(display, DefaultScreen(display)),
                                 DisplayHeight(display, DefaultScreen(display)));
@@ -1228,8 +1278,9 @@ lnx_wm_pointer_owner(LNX_WM_Window *window, Window root, int root_x, int root_y,
   if(window != 0 && window->popup_owner != 0)
   {
     window = window->popup_owner;
-    Vec2S32 translated = lnx_wm_translate(root, window->window, root_x, root_y);
-    *pos = v2f32(translated.x, translated.y);
+    Vec2S32 origin;
+    if(root != DefaultRootWindow(lnx_wm_state->display) || !lnx_wm_popup_origin(window, &origin)) { return 0; }
+    *pos = v2f32(root_x - origin.x, root_y - origin.y);
   }
   return window;
 }
@@ -1240,6 +1291,14 @@ wm_get_events(Arena *arena, B32 wait)
   WM_EventList evts = {0};
   U64 timeout_us = wait ? wm_take_wait_timeout_us() : 0;
   U64 until_us = timeout_us == max_U64 ? max_U64 : now_time_us() + timeout_us;
+  // Without XFixes, bound idle waits so the fallback notices compositor changes.
+  B32 poll_compositor = lnx_wm_state->popup_visual != 0 && lnx_wm_state->compositor_event_type == 0;
+  U64 now = now_time_us();
+  if(poll_compositor && now >= lnx_wm_state->compositor_check_us)
+  {
+    lnx_wm_refresh_compositor(arena, &evts);
+    lnx_wm_state->compositor_check_us = now + 1000000;
+  }
   for(;XPending(lnx_wm_state->display) > 0 || (wait && evts.count == 0);)
   {
     if(XPending(lnx_wm_state->display) == 0)
@@ -1249,13 +1308,24 @@ wm_get_events(Arena *arena, B32 wait)
       do
       {
         int timeout_ms = -1;
-        if(until_us != max_U64)
+        U64 deadline = poll_compositor ? Min(until_us, lnx_wm_state->compositor_check_us) : until_us;
+        if(deadline != max_U64)
         {
           U64 now = now_time_us();
-          timeout_ms = until_us > now ? (int)Min((until_us - now + 999)/1000, (U64)max_S32) : 0;
+          timeout_ms = deadline > now ? (int)Min((deadline - now + 999)/1000, (U64)max_S32) : 0;
         }
         result = poll(fds, 2, timeout_ms);
       } while(result < 0 && errno == EINTR);
+      if(result == 0 && poll_compositor)
+      {
+        U64 now = now_time_us();
+        if(now >= lnx_wm_state->compositor_check_us)
+        {
+          lnx_wm_refresh_compositor(arena, &evts);
+          lnx_wm_state->compositor_check_us = now + 1000000;
+        }
+        if(now < until_us && evts.count == 0) { continue; }
+      }
       if(result <= 0) { break; }
       if(fds[1].revents & POLLIN)
       {
@@ -1267,6 +1337,11 @@ wm_get_events(Arena *arena, B32 wait)
     }
     XEvent evt = {0};
     XNextEvent(lnx_wm_state->display, &evt);
+    if(lnx_wm_state->compositor_event_type != 0 && evt.type == lnx_wm_state->compositor_event_type)
+    {
+      lnx_wm_refresh_compositor(arena, &evts);
+      continue;
+    }
     Window root = DefaultRootWindow(lnx_wm_state->display);
     B32 randr_change = lnx_wm_state->randr_monitors &&
                        (evt.type == lnx_wm_state->randr_event_base + RRScreenChangeNotify ||
@@ -1480,6 +1555,7 @@ wm_get_events(Arena *arena, B32 wait)
         
         Vec2F32 pos = v2f32(evt.xbutton.x, evt.xbutton.y);
         window = lnx_wm_pointer_owner(window, evt.xbutton.root, evt.xbutton.x_root, evt.xbutton.y_root, &pos);
+        if(window == 0) { break; }
 
         // rjf: push event
         if(key != WM_Key_Null)
@@ -1512,6 +1588,7 @@ wm_get_events(Arena *arena, B32 wait)
         Vec2F32 pos = v2f32(evt.xmotion.x, evt.xmotion.y);
         int code = window->popup_owner == 0 ? lnx_wm_moveresize_code_from_pos(window, pos) : -1;
         window = lnx_wm_pointer_owner(window, evt.xmotion.root, evt.xmotion.x_root, evt.xmotion.y_root, &pos);
+        if(window == 0) { break; }
         WM_Event *e = wm_event_list_push_new(arena, &evts, WM_EventKind_MouseMove);
         e->window.u64[0] = (U64)window;
         e->pos = pos;

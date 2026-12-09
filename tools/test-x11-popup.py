@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Open the real panel menu through Automation and drive it with X11 input."""
+"""Open the panel menu through Automation and drive it with X11 input.
+
+The Wheelhouse build selects EGL or GLX. WHEELHOUSE_BINARY can point at either.
+"""
 from contextlib import contextmanager
 from collections import namedtuple
 import http.client
@@ -97,17 +100,19 @@ def application(popup_windows):
 Window = namedtuple("Window", "kind id owner x y width height depth override_redirect mapped")
 
 
+def windows(driver):
+    for line in driver("snapshot").splitlines():
+        kind, *fields = line.split()
+        yield Window(kind, *map(int, fields))
+
+
 def check_menu(driver, popup_windows, expect_popup):
-    def windows():
-        for line in driver("snapshot").splitlines():
-            kind, *fields = line.split()
-            yield Window(kind, *map(int, fields))
 
     def owner_window():
-        return next((window for window in windows() if window.kind == "w" and window.mapped), None)
+        return next((window for window in windows(driver) if window.kind == "w" and window.mapped), None)
 
     def menus(owner, mapped=True):
-        return [window for window in windows()
+        return [window for window in windows(driver)
                 if window.kind == "m" and window.owner == owner.id and (window.mapped or not mapped)]
 
     def open_menu(api, panel):
@@ -127,7 +132,7 @@ def check_menu(driver, popup_windows, expect_popup):
 
         if not expect_popup:
             # The menu's keyboard shortcut still works with in-window drawing.
-            assert not menus(owner), "An in-window menu mapped a native popup"
+            assert not menus(owner, mapped=False), "An in-window menu allocated a native popup"
             driver("key", owner.id, "d")
             wait_for(lambda: view_count() == 2, "In-window menu shortcut did not duplicate the tab")
             return
@@ -182,8 +187,32 @@ def check_menu(driver, popup_windows, expect_popup):
         popup_ids = {window.id for window in menus(owner, mapped=False)}
         assert popup_ids
         driver("close", owner.id)
-        wait_for(lambda: not popup_ids.intersection(window.id for window in windows()),
+        wait_for(lambda: not popup_ids.intersection(window.id for window in windows(driver)),
                  "Closing the owner left native menu windows behind")
+
+
+def check_compositor_changes(driver, compositor):
+    with application(popup_windows=True) as (api, panel):
+        owner = wait_for(lambda: next((w for w in windows(driver) if w.kind == "w" and w.mapped), None),
+                         "No mapped Wheelhouse owner")
+        driver("focus", owner.id)
+        api.call("POST", "commands/invoke", {"command": "command/panel_menu", "target": panel})
+
+        def mapped_menu():
+            return any(w.kind == "m" and w.owner == owner.id and w.mapped for w in windows(driver))
+
+        assert not mapped_menu(), "A menu mapped a popup before compositing started"
+        with subprocess.Popen(compositor) as process:
+            try:
+                wait_for(mapped_menu, "An open menu did not become a popup after compositing started")
+            finally:
+                process.kill()
+        wait_for(lambda: not mapped_menu(), "The popup stayed mapped after compositing stopped")
+
+        # The same menu remains interactive in the owner after the compositor exits.
+        driver("key", owner.id, "d")
+        wait_for(lambda: len(api.call("GET", f"observed/semantic?root={panel}")["nodes"][0]["children"]) == 2,
+                 "The menu did not return to in-window drawing")
 
 
 def main():
@@ -214,6 +243,8 @@ def main():
                 check_menu(driver, popup_windows=True, expect_popup=True)
             finally:
                 process.kill()
+        wait_for(lambda: not int(driver("selection")), "Compositor selection did not clear")
+        check_compositor_changes(driver, compositor)
     print("X11 popup diagnostic passed")
 
 

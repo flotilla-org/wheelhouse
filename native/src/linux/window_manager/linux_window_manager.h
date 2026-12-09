@@ -18,6 +18,7 @@
 #include <X11/extensions/Xrandr.h>
 #include <X11/extensions/Xrender.h>
 #include <X11/extensions/shape.h>
+#include <X11/extensions/xfixeswire.h>
 #include <X11/Xutil.h>
 // XKBstr.h has a field named `internal`, which base_core.h defines as `static`.
 #pragma push_macro("internal")
@@ -94,6 +95,9 @@ struct LNX_WM_State
   Atom net_wm_state_fullscreen_atom;
   Atom wm_state_atom;
   Atom compositor_selection;
+  Window compositor;
+  int compositor_event_type;
+  U64 compositor_check_us;
   Atom net_wm_window_type;
   Atom popup_types[WM_PopupLayer_Tooltip + 1];
   Atom net_workarea;

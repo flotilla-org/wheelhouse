@@ -8021,7 +8021,9 @@ rd_window_frame(void)
       ui_state->scroll_bars_reserved = wm_get_system_info()->scroll_bars_always_shown;
       // With popup windows, menus, tooltips and cards may
       // reach past the window to the screen's edges.
-      if(!ws->popups_probed)
+      B32 popups_enabled = rd_setting_b32_from_name(str8_lit("popup_windows"));
+      B32 x11_popups = wm_native_surface(ws->os).kind == WM_NativeSurfaceKind_X11;
+      if(popups_enabled && !x11_popups && !ws->popups_probed)
       {
         ws->popups_probed = 1;
         WM_Window probe = wm_window_popup_open(ws->os, WM_PopupLayer_Menu);
@@ -8029,8 +8031,9 @@ rd_window_frame(void)
         if(ws->popups_supported) { ws->popups[0].os = probe; ws->popups[0].layer = WM_PopupLayer_Menu; }
       }
       {
-        B32 popups = ws->popups_supported && rd_setting_b32_from_name(str8_lit("popup_windows"));
+        B32 popups = popups_enabled && (x11_popups || ws->popups_supported);
         Rng2F32 bounds = popups ? wm_window_popup_bounds(ws->os) : r2f32p(0, 0, 0, 0);
+        if(x11_popups) { ws->popups_supported = bounds.x1 > bounds.x0; }
         ui_state->ctx_menu_bounds = bounds;
         ui_state->tooltip_bounds = popups && rd_setting_b32_from_name(str8_lit("popup_tooltips")) ? bounds : r2f32p(0, 0, 0, 0);
         ui_state->popup_bounds = popups && rd_setting_b32_from_name(str8_lit("popup_cards")) ? bounds : r2f32p(0, 0, 0, 0);
@@ -10411,6 +10414,17 @@ rd_window_frame(void)
         B32 blur = (!ui_box_is_nil(b) && b->blur_size > 0 && rd_setting_b32_from_name(str8_lit("background_blur")));
         wm_window_popup_blur(ws->popups[i].os, blur ? b->rect : r2f32p(0, 0, 0, 0), blur ? b->corner_radii[Corner_00] : 0,
                              blur ? Clamp(0.f, 1-b->transparency, 1.f) : 0);
+      }
+    }
+  }
+  else
+  {
+    for(U64 i = ArrayCount(ws->popups); i-- > 0;)
+    {
+      if(ws->popups[i].shown)
+      {
+        ws->popups[i].shown = 0;
+        wm_window_popup_place(ws->popups[i].os, 0, (Rng2F32){0}, (Rng2F32){0}, 0);
       }
     }
   }
