@@ -1070,58 +1070,40 @@ rd_tab_list_ui(Arena *arena, RD_TabListParams *p, RD_TabListLayout *l)
   }
 
   // Each item's column floats at its shown span along the strip, so items
-  // can pass each other as they slide; `at` is where the last one shown
-  // ends, for the separator before the next.
-  F32 at = 0, end = 0;
+  // can pass each other as they slide. Columns built first draw on top, so
+  // the item furthest from its place (a reordered one, passing the rest)
+  // goes first; the others keep their order.
+  F32 end = 0;
+  U64 *order = push_array(ui_build_arena(), U64, p->count+1);
+  U64 order_count = 0;
+  for(U64 i = 0; i < p->count; i++)
+  {
+    if(l->hidden[i]) { continue; }
+    F32 far_i = abs_f32(l->shown[i].min - l->span[i].min) + abs_f32(l->shown[i].max - l->span[i].max);
+    U64 k = order_count++;
+    for(; k > 0; k--)
+    {
+      U64 j = order[k-1];
+      F32 far_j = abs_f32(l->shown[j].min - l->span[j].min) + abs_f32(l->shown[j].max - l->span[j].max);
+      if(far_j >= far_i) { break; }
+      order[k] = j;
+    }
+    order[k] = i;
+  }
   UI_Parent(strip) UI_Focus(UI_FocusKind_Off)
   {
-    B32 any = 0;
-    for(U64 i = 0; i <= p->count; i++)
+    for(U64 k = 0; k < order_count; k++)
     {
-      //- The drop slot: where a dragged tab would land, drawn as a dragged
-      // tab is, hollow, wherever the strip is.
-      if(p->drop_slot && p->drop_at == i)
-      {
-        UI_Box *column;
-        if(run == Axis2_X) { ui_set_next_fixed_x(l->shown_slot.min); } else { ui_set_next_fixed_y(l->shown_slot.min); }
-        ui_set_next_pref_size(run, ui_px(dim_1f32(l->shown_slot), 1));
-        ui_set_next_pref_size(across, ui_px(l->thickness, 1));
-        UI_ChildLayoutAxis(across)
-        { column = ui_build_box_from_key(0, ui_key_from_stringf(p->key, "drop_slot")); }
-        UI_Parent(column) UI_TagF("hollow")
-        {
-          ui_spacer(ui_px(lead, 1));
-          ui_set_next_group_key(p->drop_group_key);
-          ui_set_next_pref_size(across, ui_px(item_thickness, 1));
-          ui_set_next_pref_size(run, ui_pct(1, 0));
-          UI_BackgroundColor(rd_drop_accent(0.18f))
-            DeferLoop(ui_push_border_color(rd_drop_accent(1.f)), ui_pop_border_color())
-            UI_CornerRadius00(radii[Corner_00]) UI_CornerRadius01(radii[Corner_01])
-            UI_CornerRadius10(radii[Corner_10]) UI_CornerRadius11(radii[Corner_11])
-          { ui_build_box_from_key(UI_BoxFlag_DrawHotEffects|UI_BoxFlag_DrawBackground|UI_BoxFlag_DrawBorder|UI_BoxFlag_Clickable, ui_key_zero()); }
-        }
-        at = l->shown_slot.max;
-        end = Max(end, at);
-        any = 1;
-      }
-      if(i == p->count) { break; }
-
-      if(l->hidden[i]) { continue; }
+      U64 i = order[k];
       RD_TabItem *item = &p->items[i];
       U64 item_key = rd_view_ui_key(item->view).u64[0];
       RD_TabDensity density = l->item_density[i];
       B32 stripe = (density == RD_TabDensity_Stripe);
       B32 selected = item->selected && !l->plain;
       B32 hollow = (i == p->dragged);
-      // A raised segment needs no separator beside it.
-      B32 beside_raised = (style->selected == RD_TabTreatment_Raised && !l->plain &&
-                           (item->selected || (i > 0 && !l->hidden[i-1] && p->items[i-1].selected && !(p->drop_slot && p->drop_at == i))));
       Rng1F32 shown = l->shown[i];
       F32 len = dim_1f32(shown);
-      if(any && !beside_raised) { rd_tab_list_separator_ui(l, at, shown.min); }
-      at = shown.max;
-      end = Max(end, at);
-      any = 1;
+      end = Max(end, shown.max);
       RD_TabParts parts = rd_tab_parts(ui_build_arena(), style, item, density, l->plain, l->rotated);
 
       //- The item's column: a pixel clear of the strip's far edge, then the tab.
@@ -1372,6 +1354,46 @@ rd_tab_list_ui(Arena *arena, RD_TabListParams *p, RD_TabListLayout *l)
       if(ui_dragging(sig) && !rd_drag_is_active() && length_2f32(ui_drag_delta()) > UIShell_DragThresholdPT) { result.drag_started = i; }
       if(ui_right_clicked(sig)) { result.right_clicked = i; }
       if(ui_middle_clicked(sig)) { result.middle_clicked = i; }
+    }
+
+    //- Under the items: the drop slot, where a dragged tab would land, drawn
+    // as a dragged tab is, hollow; and the separators between shown items.
+    F32 at = 0;
+    B32 any = 0;
+    for(U64 i = 0; i <= p->count; i++)
+    {
+      if(p->drop_slot && p->drop_at == i)
+      {
+        UI_Box *column;
+        if(run == Axis2_X) { ui_set_next_fixed_x(l->shown_slot.min); } else { ui_set_next_fixed_y(l->shown_slot.min); }
+        ui_set_next_pref_size(run, ui_px(dim_1f32(l->shown_slot), 1));
+        ui_set_next_pref_size(across, ui_px(l->thickness, 1));
+        UI_ChildLayoutAxis(across)
+        { column = ui_build_box_from_key(0, ui_key_from_stringf(p->key, "drop_slot")); }
+        UI_Parent(column) UI_TagF("hollow")
+        {
+          ui_spacer(ui_px(lead, 1));
+          ui_set_next_group_key(p->drop_group_key);
+          ui_set_next_pref_size(across, ui_px(item_thickness, 1));
+          ui_set_next_pref_size(run, ui_pct(1, 0));
+          UI_BackgroundColor(rd_drop_accent(0.18f))
+            DeferLoop(ui_push_border_color(rd_drop_accent(1.f)), ui_pop_border_color())
+            UI_CornerRadius00(radii[Corner_00]) UI_CornerRadius01(radii[Corner_01])
+            UI_CornerRadius10(radii[Corner_10]) UI_CornerRadius11(radii[Corner_11])
+          { ui_build_box_from_key(UI_BoxFlag_DrawHotEffects|UI_BoxFlag_DrawBackground|UI_BoxFlag_DrawBorder|UI_BoxFlag_Clickable, ui_key_zero()); }
+        }
+        at = l->shown_slot.max;
+        end = Max(end, at);
+        any = 1;
+      }
+      if(i == p->count) { break; }
+      if(l->hidden[i]) { continue; }
+      // A raised segment needs no separator beside it.
+      B32 beside_raised = (style->selected == RD_TabTreatment_Raised && !l->plain &&
+                           (p->items[i].selected || (i > 0 && !l->hidden[i-1] && p->items[i-1].selected && !(p->drop_slot && p->drop_at == i))));
+      if(any && !beside_raised) { rd_tab_list_separator_ui(l, at, l->shown[i].min); }
+      at = l->shown[i].max;
+      any = 1;
     }
     // The columns float, so the strip's length is a space of its own: the
     // layout's, with the trailing gap and padding, to scroll over.
