@@ -318,7 +318,7 @@ r_mtl_build_core_pipelines(void)
   {
     r_mtl_state->finalize_pipeline = r_mtl_render_pipeline_from_libraries(finalize_vs, @"vs_main", finalize_fs, @"fs_main", 0, MTLPixelFormatBGRA8Unorm_sRGB, MTLPixelFormatInvalid, 1, 0);
   }
-  // PROTOTYPE (#841): a popup's finalize keeps the stage's premultiplied
+  // A popup's finalize keeps the stage's premultiplied
   // coverage, so the window is see-through where the menu doesn't draw.
   // Hand-written until it earns a Slang shader.
   {

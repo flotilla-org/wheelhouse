@@ -8232,7 +8232,7 @@ rd_window_frame(void)
       if(rd_state->frame_replay.inject_input) { ws->ui_events = rd_state->frame_replay.events; }
       ui_begin_build(ws->os, &ws->ui_events, &icon_info, ws->theme, &animation_info, rd_state->frame_dt, rd_state->frame_dt);
       ui_state->scroll_bars_reserved = wm_get_system_info()->scroll_bars_always_shown;
-      // PROTOTYPE (#841): with popup windows, menus, tooltips and cards may
+      // With popup windows, menus, tooltips and cards may
       // reach past the window to the screen's edges.
       if(!ws->popups_probed)
       {
@@ -10489,7 +10489,7 @@ rd_window_frame(void)
   //- rjf: @window_frame_part draw UI
   //
   ws->draw_bucket = dr_bucket_make();
-  // PROTOTYPE (#841): parts of the UI shown in popups (an open menu, a
+  // Parts of the UI shown in popups (an open menu, a
   // tooltip, the cards that registered themselves) draw into their popup's
   // bucket, in its coordinates. Each group of parts takes a popup of its
   // layer, the one it had last frame if it can; a popup is its parts' extent
@@ -10680,7 +10680,7 @@ rd_window_frame(void)
     Vec2F32 popup_origin = {0};
     for(UI_Box *box = ui_root_from_state(ws->ui); !ui_box_is_nil(box);)
     {
-      // PROTOTYPE (#841): a popup part's subtree draws into its popup's bucket.
+      // A popup part's subtree draws into its popup's bucket.
       if(!in_popup)
       {
         for(U64 k = 0; k < popup_part_count; k++)
@@ -11278,7 +11278,7 @@ rd_window_frame(void)
             dr_pop_transparency();
           }
 
-          // PROTOTYPE (#841): leaving the popup's subtree
+          // Leaving the popup's subtree
           if(b == popup_box && in_popup)
           {
             dr_pop_xform2d();

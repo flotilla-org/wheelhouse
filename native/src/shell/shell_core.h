@@ -892,7 +892,7 @@ struct RD_WindowState
 
   // rjf: per-frame drawing state
   DR_Bucket *draw_bucket;
-  // PROTOTYPE (#841): popup windows, each showing a group of this window's
+  // Popup windows, each showing a group of this window's
   // UI parts (a menu, a tooltip, a card). Made on first use and kept, hidden,
   // for reuse; popups_probed once the window manager was asked whether it has
   // popups at all.

@@ -2134,7 +2134,7 @@ ui_spacer(UI_Size size)
   return interact;
 }
 
-//- PROTOTYPE (#841): popup parts
+//- Popup parts
 
 internal void
 ui_popup_part(UI_Key group, U32 layer, UI_Box *box, Rng2F32 rect)

@@ -1065,7 +1065,7 @@ uishell_sidebar_cards_ui_at(RD_WindowState *ws, U64 now, B32 window_focused, B32
     if(c->cap_shown) { c->cap.next = ui_state->hover_card_extra; ui_state->hover_card_extra = &c->cap; }
     if(action != WHEELHOUSE_NONE) { uishell_sidebar_card_queue_action(state, node, action); rd_request_frame(); }
   }
-  // PROTOTYPE (#841): cards in popup windows may go anywhere on the screen.
+  // Cards in popup windows may go anywhere on the screen.
   B32 in_popups = ui_state->popup_bounds.x1 > ui_state->popup_bounds.x0;
   if(in_popups) { window = ui_state->popup_bounds; }
   U64 card_count = ArrayCount(state->cards);
@@ -1257,7 +1257,7 @@ uishell_sidebar_cards_ui_at(RD_WindowState *ws, U64 now, B32 window_focused, B32
       uishell_sidebar_card_outline_end(outline, union_2f32(card->rect, card->cap.rect), card->rect.p0, radius);
       uishell_sidebar_card_lift(key, union_2f32(card->rect, card->cap.rect), radius);
     }
-    // PROTOTYPE (#841): the card, its outline and its shadow share a popup.
+    // The card, its outline and its shadow share a popup.
     if(in_popups)
     {
       Rng2F32 extent = cap ? union_2f32(card->rect, card->cap.rect) : card->rect;
@@ -1325,7 +1325,7 @@ uishell_sidebar_cards_ui(RD_WindowState *ws, B32 sidebar_visible)
   // keyboard target, including while a recorder temporarily owns activation.
   // Restore the shared UI pointer deliberately: source pills and subsequent
   // widgets keep their normal hover feedback; this does not grant keyboard focus.
-  // PROTOTYPE (#841): a card in a popup may lie outside the window, where
+  // A card in a popup may lie outside the window, where
   // the window sees no motion; follow the pointer anyway.
   if(ws->sidebar && (!wm_window_is_focused(ws->os) || ui_state->popup_bounds.x1 > ui_state->popup_bounds.x0))
   {
