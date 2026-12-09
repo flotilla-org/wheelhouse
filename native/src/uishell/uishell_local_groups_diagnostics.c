@@ -366,13 +366,8 @@ uishell_local_groups_label_box(UI_Box *box)
   UI_Key editor = ui_key_from_string(box->key, str8_lit("editor"));
   for(UI_Box *b = box; !ui_box_is_nil(b);)
   {
-    if(ui_key_match(b->key, editor))
-    {
-      // Past the editor and all it holds.
-      while(b != box && ui_box_is_nil(b->next)) { b = b->parent; }
-      b = (b == box) ? &ui_nil_box : b->next;
-      continue;
-    }
+    // Past the editor and all it holds.
+    if(ui_key_match(b->key, editor)) { b = ui_box_rec_df_skip_children(b, box, OffsetOf(UI_Box, next)).next; continue; }
     if(b->display_fstrs.node_count != 0) { return b; }
     b = ui_box_rec_df_pre(b, box).next;
   }
