@@ -97,6 +97,11 @@ read_only global UIShell_AppCmdInfo uishell_shell_tab_cmd_info_table[] =
   UISHELL_SHELL_CMD_IN("panel", "tab_bar_bottom", "Anchor Tab Bar To Bottom", DownArrow, "Moves tab bars to the bottom.", "tab", UISHELL_SHELL_CMD_FLAG_UI, UISHELL_SHELL_Q_NONE),
   UISHELL_SHELL_CMD_IN("panel", "tab_bar_left", "Anchor Tab Bar To Left", LeftArrow, "Moves tab bars to the left edge (spike #830).", "tab", UISHELL_SHELL_CMD_FLAG_UI, UISHELL_SHELL_Q_NONE),
   UISHELL_SHELL_CMD_IN("panel", "tab_bar_right", "Anchor Tab Bar To Right", RightArrow, "Moves tab bars to the right edge (spike #830).", "tab", UISHELL_SHELL_CMD_FLAG_UI, UISHELL_SHELL_Q_NONE),
+  UISHELL_SHELL_CMD("spike_tab_style_next", "Spike: Next Tab Style", Null, "Steps tab_style through its presets (spike #830).", "", UISHELL_SHELL_CMD_FLAG_UI, UISHELL_SHELL_Q_NONE),
+  UISHELL_SHELL_CMD("spike_sidebar_tab_style_next", "Spike: Next Sidebar Tab Style", Null, "Steps sidebar_tab_style through its presets (spike #830).", "", UISHELL_SHELL_CMD_FLAG_UI, UISHELL_SHELL_Q_NONE),
+  UISHELL_SHELL_CMD_IN("panel", "spike_side_width_next", "Spike: Next Side Strip Width", Null, "Steps the panel's side strip width 14, 7, 3, 1em (spike #830).", "", UISHELL_SHELL_CMD_FLAG_UI, UISHELL_SHELL_Q_NONE),
+  UISHELL_SHELL_CMD("spike_sidebar_demo", "Spike: Sidebar Section With Views", Null, "Adds a sidebar section panel holding six Views (spike #830).", "", UISHELL_SHELL_CMD_FLAG_UI, UISHELL_SHELL_Q_NONE),
+  UISHELL_SHELL_CMD("spike_screenshot", "Spike Screenshot", Null, "Writes the window to --spike_shot_dir (spike #830).", "", UISHELL_SHELL_CMD_FLAG_UI, UISHELL_SHELL_Q_NONE),
   UISHELL_SHELL_CMD_IN("view", "tab_settings", "View Settings", Gear, "Opens settings for a View.", "tab,view,options", UISHELL_SHELL_CMD_FLAG_UI, UISHELL_SHELL_Q_NONE),
 };
 

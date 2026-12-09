@@ -14253,6 +14253,13 @@ rd_frame(void)
       { rd_state->frame_metrics->window_us += now_time_us()-window_begin_us; }
       if(rd_state->frame_diagnostic != 0)
       { abort_self(rd_state->frame_diagnostic(w) ? 0 : 1); }
+      // SPIKE (#830): a requested screenshot, a few frames after the request.
+      if(rd_tab_spike_shot_frames > 0)
+      {
+        rd_tab_spike_shot_frames -= 1;
+        if(rd_tab_spike_shot_frames == 0) { rd_tab_spike_screenshot(w); }
+        else { rd_request_frame(); }
+      }
       MemoryZeroStruct(&w->ui_events);
       UIShell_Regs *window_regs = uishell_pop_regs();
       if(rd_state->last_focused_window == w->cfg_id)

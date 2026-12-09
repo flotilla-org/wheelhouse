@@ -1034,6 +1034,65 @@ uishell_dispatch_tab_command(String8 name)
       rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_bottom"), 1);
     }
   }
+  else if(str8_match(name, str8_lit("spike_screenshot"), 0))
+  {
+    rd_tab_spike_shot_frames = 8;
+    rd_request_frame();
+  }
+  // SPIKE (#830): step the modes from Automation.
+  else if(str8_match(name, str8_lit("spike_tab_style_next"), 0) || str8_match(name, str8_lit("spike_sidebar_tab_style_next"), 0))
+  {
+    B32 sidebar = str8_match(name, str8_lit("spike_sidebar_tab_style_next"), 0);
+    String8 key = sidebar ? str8_lit("sidebar_tab_style") : str8_lit("tab_style");
+    String8 names[] = {str8_lit("classic"), str8_lit("body"), str8_lit("line"), str8_lit("side_list"), str8_lit("rotated"), str8_lit("segmented")};
+    CFG_Node *user = cfg_node_child_from_string(cfg_node_root(), str8_lit("user"));
+    if(user != &cfg_nil_node)
+    {
+      String8 cur = cfg_node_child_from_string(user, key)->first->string;
+      U64 at = 0;
+      for EachElement(i, names) { if(str8_match(names[i], cur, StringMatchFlag_CaseInsensitive)) { at = i; } }
+      String8 next = names[(at + 1) % ArrayCount(names)];
+      CFG_Node *node = cfg_node_child_from_string_or_alloc(rd_state->cfg, user, key);
+      cfg_node_new_replacef(rd_state->cfg, node, "%S", next);
+      fprintf(stderr, "spike: %.*s = %.*s\n", str8_varg(key), str8_varg(next));
+    }
+  }
+  // SPIKE (#830): a sidebar section panel holding several Views, so its
+  // header has a tab list (and a "+N").
+  else if(str8_match(name, str8_lit("spike_sidebar_demo"), 0))
+  {
+    CFG_ID window_id = uishell_regs()->window ? uishell_regs()->window : rd_state->last_focused_window;
+    if(window_id == 0 && rd_state->first_window_state) { window_id = rd_state->first_window_state->cfg_id; }
+    CFG_Node *window = rd_window_from_cfg(cfg_node_from_id(window_id));
+    fprintf(stderr, "spike: sidebar demo in window %llu (%s)\n", (unsigned long long)window_id, window == &cfg_nil_node ? "none" : "found");
+    if(window != &cfg_nil_node)
+    {
+      Temp scratch = scratch_begin(0, 0);
+      RD_Arrangement *a = rd_arrangement_from_panel_owner(scratch.arena, rd_panel_owner_from_host(RD_PanelOwnerKind_Sidebar, window));
+      RD_PanelAddress panel = rd_panel_address(a->owner, rd_arrangement_add(a, a->root->id, 0.3f));
+      rd_arrangement_set(a);
+      char *names[] = {"Agents", "Reviews", "Builds", "Releases", "Incidents", "Experiments"};
+      CFG_Node *views[ArrayCount(names)] = {0};
+      for EachElement(i, names)
+      {
+        UIShell_LocalGroup *group = uishell_sidebar_local_new_group(window, str8_cstring(names[i]));
+        if(group) { views[i] = uishell_sidebar_local_new_view(panel, push_str8_copy(scratch.arena, group->section->id)); }
+      }
+      if(views[1]) { uishell_sidebar_select_view(views[1]); }
+      scratch_end(scratch);
+    }
+  }
+  else if(str8_match(name, str8_lit("spike_side_width_next"), 0))
+  {
+    F32 widths[] = {14.f, 7.f, 3.f, 1.f};
+    U64 k = rd_panel_ui_key(uishell_regs()->panel).u64[0];
+    F32 cur = rd_tab_side_width_em(k, 0);
+    U64 at = ArrayCount(widths)-1;
+    for EachElement(i, widths) { if(abs_f32(widths[i] - cur) < 0.01f) { at = i; } }
+    F32 next = widths[(at + 1) % ArrayCount(widths)];
+    rd_tab_side_width_set(k, next);
+    fprintf(stderr, "spike: side width = %.1fem\n", next);
+  }
   // SPIKE (#830): side edges.
   else if(str8_match(name, str8_lit("tab_bar_left"), 0) || str8_match(name, str8_lit("tab_bar_right"), 0))
   {

@@ -392,6 +392,8 @@ entry_point(CmdLine *cmd_line)
       { rd_state->frame_diagnostic = uishell_rich_text_diagnostics; }
       if(cmd_line_has_flag(cmd_line, str8_lit("text_view_diagnostics")))
       { rd_state->frame_diagnostic = uishell_text_view_diagnostics; }
+      // SPIKE (#830): `spike_screenshot` writes the window here, numbered.
+      rd_tab_spike_shot_dir = cmd_line_string(cmd_line, str8_lit("spike_shot_dir"));
       uishell_table_screenshot_path = cmd_line_string(cmd_line, str8_lit("table_screenshot"));
       if(uishell_table_screenshot_path.size != 0) { uishell_table_screenshot_hook = uishell_table_screenshot; }
       String8 table_menu = cmd_line_string(cmd_line, str8_lit("table_menu"));

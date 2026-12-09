@@ -350,9 +350,11 @@ rd_tab_list_layout(Arena *arena, RD_TabListParams *p)
   }
 
   //- Natural lengths along the run.
-  F32 close_len = style->show_close ? em*2.5f*style->label_scale : 0;
+  F32 close_len = style->show_close ? em*2.5f : 0;
   F32 grip_len = style->show_grip ? em*UIShell_GripWidthEM : 0;
-  F32 pad = em*(style->label_upper ? 1.f : 1.f);
+  // What the build puts around the label: the grip and its padding, or a
+  // lead spacer and the text padding either side.
+  F32 pad = style->show_grip ? em : (em*(style->label_upper ? 0.3f : 0.5f) + 2*(style->label_upper ? 2.f : ui_top_text_padding()));
   F32 row_len = floor_f32(em*2.4f);
   F32 icon_len = side ? row_len : floor_f32(em*2.6f);
   F32 stripe_len = floor_f32(em*1.6f);
@@ -726,7 +728,7 @@ rd_tab_list_ui(Arena *arena, RD_TabListParams *p, RD_TabListLayout *l)
               B32 btt = (p->edge == RD_TabEdge_Left);
               UI_Box *close_slot = &ui_nil_box;
               // The close sits where reading ends.
-              if(btt && style->show_close && item->closable) UI_PrefWidth(ui_pct(1, 0)) UI_PrefHeight(ui_em(2.5f, 1))
+              if(btt && style->show_close && item->closable) UI_PrefWidth(ui_pct(1, 0)) UI_PrefHeight(ui_em(2.5f, 1)) RD_Font(RD_FontSlot_Icons) UI_FontSize(em*0.75f) UI_TextAlignment(UI_TextAlign_Center) UI_TagF("weak")
               { close_slot = ui_build_box_from_stringf(UI_BoxFlag_Clickable|UI_BoxFlag_DrawText|UI_BoxFlag_DrawHotEffects, "%S###close_%I64x", rd_icon_kind_text_table[RD_IconKind_X], item->key); }
               UI_PrefWidth(ui_pct(1, 0)) UI_PrefHeight(ui_pct(1, 0))
               {
@@ -736,13 +738,10 @@ rd_tab_list_ui(Arena *arena, RD_TabListParams *p, RD_TabListLayout *l)
                 data->bottom_to_top = btt;
                 ui_box_equip_custom_draw(label, rd_tab_rotated_label_draw, data);
               }
-              if(!btt && style->show_close && item->closable) UI_PrefWidth(ui_pct(1, 0)) UI_PrefHeight(ui_em(2.5f, 1))
+              if(!btt && style->show_close && item->closable) UI_PrefWidth(ui_pct(1, 0)) UI_PrefHeight(ui_em(2.5f, 1)) RD_Font(RD_FontSlot_Icons) UI_FontSize(em*0.75f) UI_TextAlignment(UI_TextAlign_Center) UI_TagF("weak")
               { close_slot = ui_build_box_from_stringf(UI_BoxFlag_Clickable|UI_BoxFlag_DrawText|UI_BoxFlag_DrawHotEffects, "%S###close_%I64x", rd_icon_kind_text_table[RD_IconKind_X], item->key); }
               if(!ui_box_is_nil(close_slot))
               {
-                close_slot->font = rd_font_from_slot(RD_FontSlot_Icons);
-                close_slot->font_size = em*0.75f;
-                close_slot->text_align = UI_TextAlign_Center;
                 if(ui_clicked(ui_signal_from_box(close_slot))) { result.close_clicked = i; }
               }
             }
@@ -853,4 +852,63 @@ rd_tab_list_ui(Arena *arena, RD_TabListParams *p, RD_TabListLayout *l)
   }
   if(ui_right_clicked(ui_signal_from_box(strip))) { result.strip_right_clicked = 1; }
   return result;
+}
+
+////////////////////////////////
+//~ SPIKE screenshots: the window's own stage, read back, so modes can be
+// captured from a test profile without the window server.
+
+global String8 rd_tab_spike_shot_dir = {0};
+global U64 rd_tab_spike_shot_frames = 0;
+global U64 rd_tab_spike_shot_index = 0;
+global String8 rd_tab_spike_shot_name = {0};
+global U8 rd_tab_spike_shot_name_buf[64];
+
+internal R_Readback uishell_overview_benchmark_readback(Arena *arena, RD_WindowState *ws);
+
+internal void
+rd_tab_spike_screenshot(RD_WindowState *ws)
+{
+#if OS_MAC
+  if(rd_tab_spike_shot_dir.size == 0) { return; }
+  Temp scratch = scratch_begin(0, 0);
+  // The frame's own passes, rendered offscreen at 2x (as the border
+  // diagnostics do), so it works with no drawable (a locked screen).
+  F32 scale = 2.f;
+  Rng2F32 client = wm_client_rect_from_window(ws->os);
+  typedef struct Saved Saved;
+  struct Saved { Saved *next; R_BatchGroup2DNode *g; R_BatchGroup2DParams params; };
+  Saved *saved = 0;
+  for(R_PassNode *p = ws->draw_bucket->passes.first; p; p = p->next)
+  {
+    if(p->v.kind != R_PassKind_UI) { continue; }
+    for(R_BatchGroup2DNode *g = p->v.params_ui->rects.first; g; g = g->next)
+    {
+      Saved *s = push_array(scratch.arena, Saved, 1);
+      s->g = g; s->params = g->params;
+      SLLStackPush(saved, s);
+      g->params.xform = mul_3x3f32(make_scale_3x3f32(v2f32(scale, scale)), g->params.xform);
+      g->params.clip.p0 = scale_2f32(g->params.clip.p0, scale);
+      g->params.clip.p1 = scale_2f32(g->params.clip.p1, scale);
+    }
+  }
+  R_Readback rb = r_pass_list_readback(scratch.arena, v2s32((S32)ceil_f32(client.x1*scale), (S32)ceil_f32(client.y1*scale)), &ws->draw_bucket->passes);
+  for(Saved *s = saved; s; s = s->next) { s->g->params = s->params; }
+  if(rb.format == R_Tex2DFormat_BGRA8 && rb.data.size >= (U64)rb.size.x*rb.size.y*4)
+  {
+    U64 count = (U64)rb.size.x*rb.size.y;
+    U8 *rgb = push_array_no_zero(scratch.arena, U8, count*3);
+    for(U64 i = 0; i < count; i += 1) { rgb[3*i] = rb.data.str[4*i+2]; rgb[3*i+1] = rb.data.str[4*i+1]; rgb[3*i+2] = rb.data.str[4*i]; }
+    String8List output = {0};
+    str8_list_push(scratch.arena, &output, push_str8f(scratch.arena, "P6\n%i %i\n255\n", rb.size.x, rb.size.y));
+    str8_list_push(scratch.arena, &output, str8(rgb, count*3));
+    String8 path = push_str8f(scratch.arena, "%S/shot_%02I64u%s%S.ppm", rd_tab_spike_shot_dir, rd_tab_spike_shot_index,
+                              rd_tab_spike_shot_name.size ? "_" : "", rd_tab_spike_shot_name);
+    rd_tab_spike_shot_index += 1;
+    B32 ok = write_data_list_to_file_path(path, output);
+    fprintf(stderr, "spike screenshot %.*s: %s\n", str8_varg(path), ok ? "ok" : "failed");
+  }
+  else { fprintf(stderr, "spike screenshot: no readback\n"); }
+  scratch_end(scratch);
+#endif
 }
