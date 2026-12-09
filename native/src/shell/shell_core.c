@@ -8022,7 +8022,10 @@ rd_window_frame(void)
       // With popup windows, menus, tooltips and cards may
       // reach past the window to the screen's edges.
       B32 popups_enabled = rd_setting_b32_from_name(str8_lit("popup_windows"));
-      B32 x11_popups = wm_native_surface(ws->os).kind == WM_NativeSurfaceKind_X11;
+      B32 x11_popups = 0;
+#if OS_LINUX && !WM_STUB
+      x11_popups = wm_native_surface(ws->os).kind == WM_NativeSurfaceKind_X11;
+#endif
       if(popups_enabled && !x11_popups && !ws->popups_probed)
       {
         ws->popups_probed = 1;
@@ -13283,12 +13286,14 @@ rd_frame(void)
         rd_request_frame();
         continue;
       }
+#if OS_LINUX && !WM_STUB
       if(event->kind == WM_EventKind_WindowLoseFocus && ws != 0 && ws->ui != 0 &&
          ws->ui->ctx_menu_bounds.x1 > ws->ui->ctx_menu_bounds.x0 &&
          wm_native_surface(ws->os).kind == WM_NativeSurfaceKind_X11)
       {
         ws->ui->next_ctx_menu_open = 0;
       }
+#endif
       B32 card_took_event = uishell_sidebar_card_wm_event(ws, event);
       CFG_Node *focused_view = rd_cfg_from_view(uishell_regs()->view);
       // Terminal views get physical keyboard input before command bindings; Super stays available for app shortcuts.
