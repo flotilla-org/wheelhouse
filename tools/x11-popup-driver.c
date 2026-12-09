@@ -8,6 +8,16 @@
 #include <string.h>
 #include <unistd.h>
 
+static XErrorHandler previous_snapshot_error_handler;
+
+static int
+snapshot_error_handler(Display *display, XErrorEvent *event)
+{
+  // Disconnecting clients can lose their windows even during a server grab.
+  if(event->error_code == BadWindow) { return 0; }
+  return previous_snapshot_error_handler(display, event);
+}
+
 static void
 snapshot(Display *display, Window root)
 {
@@ -17,6 +27,7 @@ snapshot(Display *display, Window root)
   unsigned int count = 0;
   // An owner can close between the tree query and the attribute reads.
   XGrabServer(display);
+  previous_snapshot_error_handler = XSetErrorHandler(snapshot_error_handler);
   assert(XQueryTree(display, root, &root_return, &parent, &children, &count));
   for(unsigned int i = 0; i < count; i++)
   {
@@ -52,6 +63,8 @@ snapshot(Display *display, Window root)
     }
   }
   if(children) { XFree(children); }
+  XSync(display, False);
+  XSetErrorHandler(previous_snapshot_error_handler);
   XUngrabServer(display);
 }
 
