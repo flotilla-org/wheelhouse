@@ -1490,6 +1490,8 @@ wm_window_popup_bounds(WM_Window owner_handle)
 {
   MAC_WM_Window *owner = mac_wm_window_from_handle(owner_handle);
   if(owner == 0) { return r2f32p(0, 0, 0, 0); }
+  // The owner's screen only (the one holding most of it): a popup doesn't
+  // reach onto a neighbouring display, as a system menu doesn't.
   NSScreen *screen = [owner->ns_window screen];
   if(screen == 0) { return wm_client_rect_from_window(owner_handle); }
   NSRect visible = [owner->ns_window convertRectFromScreen:[screen visibleFrame]];

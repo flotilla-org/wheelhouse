@@ -10765,7 +10765,8 @@ rd_window_frame(void)
         Mat3x3F32 scale_xform = make_scale_3x3f32(v2f32(1-box->squish, 1-box->squish));
         Mat3x3F32 origin2box_xform = make_translate_3x3f32(v2f32(box->rect.x0 + box_dim.x/2 - anchor_off.x, box->rect.y0 - anchor_off.y));
         Mat3x3F32 xform = mul_3x3f32(origin2box_xform, mul_3x3f32(scale_xform, box2origin_xform));
-        // Composed with the transform already in place (a popup's offset).
+        // Composed with the transform already in place: a popup's offset, or
+        // the identity a bucket's transform stack starts with.
         dr_push_xform2d(mul_3x3f32(dr_top_xform2d(), xform));
         dr_push_tex2d_sample_kind(R_Tex2DSampleKind_Linear);
       }
