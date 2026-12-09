@@ -316,7 +316,6 @@ struct R_OGL_Window
 {
   R_OGL_Window *next;
   R_Handle os;
-  B32 transparent;
   // The window's size in points, and its targets' in pixels: points times
   // the backing scale, which is 1 except on Wayland's high-density outputs.
   Vec2F32 last_client_rect_dim;
