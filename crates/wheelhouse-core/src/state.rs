@@ -25,6 +25,8 @@ pub(crate) struct PlacementAnnotation {
     /// The role a tree rule gives it (`role`), if one does.
     pub role: Option<Role>,
     /// It shows a subject away from its home (tree rules: one home each).
+    /// Streamed to every client, which don't draw it differently yet: that
+    /// is #835, part 2.
     pub reference: bool,
 }
 use crate::lifecycle::{close_kind, LiveWorkspace};
@@ -106,6 +108,8 @@ const KEY_SUBJECT_STATE: &str = "subject.state";
 const KEY_SUBJECT_PARENT: &str = "subject.parent";
 /// The project a local workspace lives with, by its ID.
 const KEY_FLOTILLA_PROJECT: &str = "flotilla.project";
+/// A project's kind: what a local workspace's `flotilla.project` names.
+const KIND_PROJECT: &str = "project";
 const KEY_CONVOY_SUPERSEDED: &str = "flotilla.convoy.superseded";
 const FOCUSED_CWD_PRECEDENCE: i64 = 100;
 const NORMAL_CWD_PRECEDENCE: i64 = 0;
@@ -2821,7 +2825,7 @@ impl ControllerState {
             reads.push(read);
         }
         // A local workspace names the project it lives with by its ID.
-        if entity.entity.kind == "project" {
+        if entity.entity.kind == KIND_PROJECT {
             let (positions, read) = cx.index.lookup(KEY_FLOTILLA_PROJECT, IndexedValue::Scalar(Arc::from(entity.entity.id.as_str())));
             candidates.extend(positions.iter().filter(|&&position| cx.catalog.entities[position].entity.kind == system::WORKSPACE));
             reads.push(read);
@@ -2897,7 +2901,7 @@ impl ControllerState {
         if child.entity.kind == system::WORKSPACE {
             if let Some(project) = metadata_entry_text(&child.facts, KEY_FLOTILLA_PROJECT) {
                 let (positions, _) = cx.index.lookup(KEY_ENTITY_ID, IndexedValue::Scalar(Arc::from(project)));
-                parents.extend(positions.iter().copied().filter(|&position| cx.catalog.entities[position].entity.kind == "project"));
+                parents.extend(positions.iter().copied().filter(|&position| cx.catalog.entities[position].entity.kind == KIND_PROJECT));
             }
         }
         parents.sort_by(|left, right| cx.catalog.entities[*left].entity.cmp(&cx.catalog.entities[*right].entity));

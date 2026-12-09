@@ -589,3 +589,47 @@ fn a_reference_matches_on_its_own_facts_only() {
     // listing references doesn't match it, so it isn't shown.
     assert!(appearances(&snapshot, &pin).is_empty(), "a reference isn't matched on its target's facts");
 }
+
+/// An open subject whose parent is hidden (a landed convoy with Show
+/// finished off) has no shown parent to be home under: it shows at the top
+/// while open, and under its parent once the parent shows.
+#[test]
+fn an_open_subject_under_a_hidden_parent_shows_at_the_top() {
+    let (p, done, session) = (entity("project", "p"), entity("convoy", "done"), entity("session", "s"));
+    let mut twin = Twin::new();
+    let closed = twin.feed(
+        "the fleet",
+        100,
+        [project(), landed("done", p.clone()), subject("session", "s", "coder", [done.clone()], "Live"), bind(1, &session)],
+    );
+    assert!(appearances(&closed, &session).is_empty(), "closed, under a hidden convoy, the session is hidden");
+    let open = twin.step("its workspace opening", Step::Observe(vec![workspace(1, "coder")]));
+    assert!(appearances(&open, &done).is_empty(), "the landed convoy stays hidden");
+    let top = tree(&open).nodes.iter().find(|node| node.entity == session).expect("the session at the top").clone();
+    assert_eq!(segment(&top), "orphan");
+    assert_eq!(appearances(&open, &session).len(), 1);
+    let finished = twin.step("Show finished on", Step::Variable("show-finished", true));
+    let project_node = tree(&finished).nodes.iter().find(|node| node.entity == p).unwrap().clone();
+    assert_eq!(segment(&child(&child(&project_node, &done), &session)), "session", "home under its convoy once it shows");
+    assert_eq!(appearances(&finished, &session).len(), 1, "and no longer at the top");
+    let hidden = twin.step("Show finished off", Step::Variable("show-finished", false));
+    assert_eq!(segment(tree(&hidden).nodes.iter().find(|node| node.entity == session).expect("back at the top")), "orphan");
+    let closed = twin.step("its workspace closing", Step::Observe(vec![]));
+    assert!(appearances(&closed, &session).is_empty());
+}
+
+/// A child its parent's rule doesn't admit (an ended session) shows once
+/// its own facts change to be admitted (it runs again), with no change to
+/// any parent link: kept, the convoy's children are worked out again.
+#[test]
+fn a_hidden_child_shows_when_its_own_facts_change() {
+    let (p, c, session) = (entity("project", "p"), entity("convoy", "c"), entity("session", "s"));
+    let mut twin = Twin::new();
+    let ended = twin.feed("the fleet", 100, [project(), convoy("c", p.clone()), subject("session", "s", "coder", [c.clone()], "Ended")]);
+    assert!(appearances(&ended, &session).is_empty(), "an ended session is hidden");
+    let live = twin.feed("the session running again", 200, [subject("session", "s", "coder", [c.clone()], "Live")]);
+    let project_node = tree(&live).nodes.iter().find(|node| node.entity == p).unwrap().clone();
+    assert_eq!(segment(&child(&child(&project_node, &c), &session)), "session");
+    let ended = twin.feed("the session ending again", 300, [subject("session", "s", "coder", [c.clone()], "Ended")]);
+    assert!(appearances(&ended, &session).is_empty());
+}
