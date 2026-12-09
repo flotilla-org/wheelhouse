@@ -2803,6 +2803,7 @@ uishell_sidebar_header_more_ui(UIShell_HeaderTabs *tabs)
   F32 width = Max((F32)UIShell_ControlMinimumPT, floor_f32(ui_top_font_size()*1.7f));
   F32 room = dim_2f32(l->more_rect).x;
   UI_Signal sig = {0};
+  // The layout is in the header's coordinates: the header is the parent here.
   UI_FixedX(l->more_rect.x0 + floor_f32(Max(0.f, room - width)*0.5f)) UI_FixedY(l->more_rect.y0) UI_PrefHeight(ui_px(dim_2f32(l->more_rect).y, 1))
   {
     sig = uishell_sidebar_header_button(push_str8f(scratch.arena, "+%I64u", hidden),
@@ -4502,6 +4503,9 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
           tl->host_more = 1;
           tl->editor = uishell_sidebar_header_editor;
           tl->editor_user = editor;
+          // The header spans the sidebar from its left edge, so the
+          // sidebar's left edge is the list's origin on screen, in the same
+          // space as ui_mouse() (as `engaged` assumes of the header's rect).
           tabs.screen_x0 = rect.x0;
           UI_FontSize(em) UI_TagF(".")
           {

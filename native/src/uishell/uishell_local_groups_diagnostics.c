@@ -1131,6 +1131,43 @@ uishell_local_groups_diagnostics(CFG_Node *window)
     for(UIShell_CmdNode *c = before ? before->next : rd_state->cmds[0].first; c; c = c->next)
     { selects |= str8_match(c->cmd.name, str8_lit("focus_tab"), 0) && rd_view_address_match(c->cmd.regs->tab, rd_view_address_from_cfg(last_hidden)); }
     GroupsCheck(more_menu && chose && selects && !ui_any_ctx_menu_is_open(), "the +N chip's menu lists the hidden Views, and choosing one selects it");
+    // At any width, the list (and its chip) ends before the header's parts
+    // after it, and those end inside the header: the room left for the
+    // list is what they take.
+    {
+      String8 south_key = cfg_node_child_from_string(views[1], str8_lit("section"))->first->string;
+      String8 toggle = push_str8f(arena, "###section_toggle_%S", south_key);
+      String8 controls = push_str8f(arena, "###controls_%S", south_key);
+      F32 widths[] = {160.f, 185.f, 205.f, 260.f, 320.f};
+      B32 fits = 1;
+      for EachElement(w, widths)
+      {
+        uishell_local_groups_narrow = widths[w];
+        uishell_local_groups_frame(ws, window, arena, str8_zero(), UI_EventKind_Null, 0);
+        uishell_local_groups_frame(ws, window, arena, str8_zero(), UI_EventKind_Null, 0);
+        UI_Box *toggle_box = uishell_local_groups_box(toggle);
+        UI_Box *controls_box = uishell_local_groups_box(controls);
+        UI_Box *chip = uishell_local_groups_box(more);
+        // The list's end: its chip, or else its last shown entry.
+        F32 list_x1 = ui_box_is_nil(chip) ? 0 : chip->rect.x1;
+        for(CFG_NodePtrNode *v = listed.first; v; v = v->next)
+        {
+          UI_Box *entry = uishell_local_groups_box(uishell_sidebar_header_entry_name(arena, v->v));
+          if(!ui_box_is_nil(entry)) { list_x1 = Max(list_x1, entry->rect.x1); }
+        }
+        F32 after_x0 = ui_box_is_nil(controls_box) ? toggle_box->rect.x0 : controls_box->rect.x0;
+        // The row's last part, after ×.
+        F32 row_x1 = toggle_box->parent->last->rect.x1;
+        // Crowded, the list takes all the room: only the chip's centring
+        // in its slot is left between them.
+        B32 ok = !ui_box_is_nil(toggle_box) && list_x1 <= after_x0 + 0.5f && row_x1 <= widths[w] + 0.5f &&
+          (ui_box_is_nil(chip) || after_x0 - list_x1 < 6.f);
+        if(!ok) { fprintf(stderr, "  at %.0f: list ends at %.1f, the parts after it start at %.1f, the row ends at %.1f\n", widths[w], list_x1, after_x0, row_x1); }
+        fits &= ok;
+      }
+      GroupsCheck(fits, "at every width the header's list ends before its controls, +, disclosure and ×, they stay inside the header, and a crowded list takes all the room left");
+      uishell_local_groups_narrow = 205.f;
+    }
     uishell_local_groups_narrow = 0;
     // Renaming a section of several Views: its title's place in the list
     // goes to the name field, the other entries stay, and Enter applies.
@@ -1334,7 +1371,7 @@ uishell_local_groups_diagnostics(CFG_Node *window)
     GroupsCheck(seen && none && filled, "the leftover section, standing aside, takes no share of the sidebar");
   }
 
-  fprintf(stderr, "Local groups diagnostics: %s (borrowed titles, rename, second group, new workspace here, delete group, delete section, default kept, rename in place, Esc, section menu, new group renamed in its header, group menu, make footers, header click, count, rename and ⋯, group drag between sections from the header edge, group to a docking site, one-group section title drag, default group stays, View label follows, New section, header holds its panel's Views through the tab list renderer, collapsed count beside the title, one +N chip for the hidden, +N menu selects, rename among several, right click on a tab, section collapse, × and drag, collapse gives space back, hidden leftover takes no space)\n",
+  fprintf(stderr, "Local groups diagnostics: %s (borrowed titles, rename, second group, new workspace here, delete group, delete section, default kept, rename in place, Esc, section menu, new group renamed in its header, group menu, make footers, header click, count, rename and ⋯, group drag between sections from the header edge, group to a docking site, one-group section title drag, default group stays, View label follows, New section, header holds its panel's Views through the tab list renderer, collapsed count beside the title, one +N chip for the hidden, +N menu selects, list ends before the header controls, rename among several, right click on a tab, section collapse, × and drag, collapse gives space back, hidden leftover takes no space)\n",
           ok ? "passed" : "FAILED");
   scratch_end(scratch);
   return ok;
