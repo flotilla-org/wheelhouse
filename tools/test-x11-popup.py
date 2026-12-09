@@ -142,6 +142,11 @@ def check_menu(driver, popup_windows, expect_popup):
         assert menu.override_redirect and menu.depth == 32
         assert int(driver("focused")) == owner.id, "Menu took keyboard focus"
 
+        # A synthetic key addressed directly to the popup bypasses input masks.
+        # It must never reach the owner's command handling through a popup handle.
+        driver("key-direct", menu.id, "d")
+        assert view_count() == 1, "A directly addressed popup key activated the menu"
+
         # Click Duplicate Tab wholly outside the owner. The same panel must
         # gain a second view through actual X11 pointer dispatch.
         owner_edge = owner.x + owner.width

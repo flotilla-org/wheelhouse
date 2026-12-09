@@ -138,15 +138,16 @@ main(int argc, char **argv)
     event.xclient.data.l[0] = XInternAtom(display, "WM_DELETE_WINDOW", False);
     XSendEvent(display, window, False, NoEventMask, &event);
   }
-  else if(strcmp(action, "key") == 0)
+  else if(strcmp(action, "key") == 0 || strcmp(action, "key-direct") == 0)
   {
     assert(argc == 4);
     XEvent event = {0};
     event.xkey = (XKeyEvent){.type = KeyPress, .root = root, .window = window, .same_screen = True,
                              .keycode = XKeysymToKeycode(display, XStringToKeysym(argv[3]))};
-    XSendEvent(display, window, False, KeyPressMask, &event);
+    Bool direct = strcmp(action, "key-direct") == 0;
+    XSendEvent(display, window, False, direct ? NoEventMask : KeyPressMask, &event);
     event.xkey.type = KeyRelease;
-    XSendEvent(display, window, False, KeyReleaseMask, &event);
+    XSendEvent(display, window, False, direct ? NoEventMask : KeyReleaseMask, &event);
   }
   else if(strcmp(action, "click") == 0)
   {

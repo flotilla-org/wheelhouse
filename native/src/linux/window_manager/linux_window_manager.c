@@ -89,6 +89,7 @@ lnx_wm_watch_compositor(void)
       select_input(display, DefaultRootWindow(display), lnx_wm_state->compositor_selection,
                    XFixesSetSelectionOwnerNotifyMask|XFixesSelectionWindowDestroyNotifyMask|XFixesSelectionClientCloseNotifyMask);
       lnx_wm_state->compositor_event_type = event_base + XFixesSelectionNotify;
+      // Xlib uses the extension's event converters until the display closes.
     }
     else { dlclose(library); }
   }
@@ -650,6 +651,8 @@ wm_window_open(Rng2F32 rect, WM_WindowFlags flags, String8 title)
                             CopyFromParent,
                             0,
                             0);
+  // A reparenting WM reports frame moves with a synthetic ConfigureNotify
+  // on the client. The popup origin cache depends on that ICCCM notification.
   XSelectInput(lnx_wm_state->display, w->window,
                ExposureMask|
                PointerMotionMask|
@@ -1441,12 +1444,13 @@ wm_get_events(Arena *arena, B32 wait)
         
         // rjf: map keycode -> keysym & codepoint
         LNX_WM_Window *window = lnx_window_from_x11window(evt.xkey.window);
+        if(window == 0 || window->popup_owner != 0) { break; }
         KeySym keysym = 0;
         U8 text[256] = {0};
         // Xutf8LookupString is undefined for KeyRelease and yields no keysym,
         // which left every key looking held; releases carry no text anyway.
         U64 text_size = 0;
-        if(evt.type == KeyPress) { text_size = Xutf8LookupString(window->xic, &evt.xkey, (char *)text, sizeof(text), &keysym, 0); }
+        if(evt.type == KeyPress && window->xic != 0) { text_size = Xutf8LookupString(window->xic, &evt.xkey, (char *)text, sizeof(text), &keysym, 0); }
         else                     { XLookupString(&evt.xkey, 0, 0, &keysym, 0); }
         
         // rjf: map keysym -> WM_Key
@@ -1604,7 +1608,7 @@ wm_get_events(Arena *arena, B32 wait)
       {
         LNX_WM_Window *window = lnx_window_from_x11window(evt.xconfigure.window);
         Vec2S32 size = v2s32(evt.xconfigure.width, evt.xconfigure.height);
-        if(window == 0) { break; }
+        if(window == 0 || window->popup_owner != 0) { break; }
         window->popup_origin_valid = 0;
         window->popup_bounds_valid = 0;
         B32 moved_popups = 0;
@@ -1626,7 +1630,7 @@ wm_get_events(Arena *arena, B32 wait)
       case PropertyNotify:
       {
         LNX_WM_Window *window = lnx_window_from_x11window(evt.xproperty.window);
-        if(window != 0)
+        if(window != 0 && window->popup_owner == 0)
         {
           lnx_wm_window_read_state(window, evt.xproperty.atom);
           if(evt.xproperty.atom == lnx_wm_state->wm_state_atom)
@@ -1654,7 +1658,7 @@ wm_get_events(Arena *arena, B32 wait)
       case ReparentNotify:
       {
         LNX_WM_Window *window = lnx_window_from_x11window(evt.xreparent.window);
-        if(window == 0) { break; }
+        if(window == 0 || window->popup_owner != 0) { break; }
         window->popup_origin_valid = 0;
         window->popup_bounds_valid = 0;
         wm_event_list_push_new(arena, &evts, WM_EventKind_Wakeup);
@@ -1676,7 +1680,7 @@ wm_get_events(Arena *arena, B32 wait)
       case FocusIn:
       {
         LNX_WM_Window *window = lnx_window_from_x11window(evt.xfocus.window);
-        if(window != 0)
+        if(window != 0 && window->popup_owner == 0)
         {
           WM_Event *e = wm_event_list_push_new(arena, &evts, WM_EventKind_Wakeup);
           e->window.u64[0] = (U64)window;
@@ -1686,10 +1690,11 @@ wm_get_events(Arena *arena, B32 wait)
       {
         if(evt.xfocus.mode == NotifyGrab || evt.xfocus.mode == NotifyUngrab ||
            evt.xfocus.detail == NotifyInferior) { break; }
+        LNX_WM_Window *window = lnx_window_from_x11window(evt.xfocus.window);
+        if(window != 0 && window->popup_owner != 0) { break; }
         // Keys released while another window has focus never reach us.
         MemoryZeroArray(lnx_wm_state->key_down);
         lnx_wm_state->modifiers = 0;
-        LNX_WM_Window *window = lnx_window_from_x11window(evt.xfocus.window);
         if(window != 0) { lnx_wm_hide_owner_popups(window, 0); }
         WM_Event *e = wm_event_list_push_new(arena, &evts, WM_EventKind_WindowLoseFocus);
         e->window.u64[0] = (U64)window;
@@ -1708,7 +1713,7 @@ wm_get_events(Arena *arena, B32 wait)
         else if((Atom)evt.xclient.data.l[0] == lnx_wm_state->wm_sync_request_atom)
         {
           LNX_WM_Window *window = lnx_window_from_x11window(evt.xclient.window);
-          if(window != 0)
+          if(window != 0 && window->popup_owner == 0)
           {
             // Xlib sign-extends the 32-bit halves into longs.
             window->counter_value = (U64)(U32)evt.xclient.data.l[2] | ((U64)(U32)evt.xclient.data.l[3] << 32);
@@ -1735,6 +1740,14 @@ wm_get_events(Arena *arena, B32 wait)
       }
     }
   }
+#if BUILD_DEBUG
+  // Returned events can outlive a popup's recyclable backend record.
+  for(WM_Event *event = evts.first; event != 0; event = event->next)
+  {
+    LNX_WM_Window *window = (LNX_WM_Window *)event->window.u64[0];
+    Assert(window == 0 || window->popup_owner == 0);
+  }
+#endif
   return evts;
 }
 
