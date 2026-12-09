@@ -4,12 +4,14 @@
 Run under Xvfb with labwc and xdotool installed, for example:
   xvfb-run -a -s '-screen 0 1280x800x24' python3 tools/test-wayland-popups.py build/wheelhouse
 """
+import argparse
 import contextlib
 import http.client
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -194,7 +196,18 @@ def check_popup(binary, root, compositor):
 
 
 def main():
-    binary = str(Path(sys.argv[1]).resolve())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('binary')
+    parser.add_argument('--skip-unavailable', action='store_true')
+    args = parser.parse_args()
+    missing = [command for command in ('labwc', 'xdotool') if not shutil.which(command)]
+    if missing:
+        message = 'Wayland popup diagnostic requires ' + ', '.join(missing)
+        if args.skip_unavailable:
+            print('SKIP ' + message)
+            return
+        parser.error(message)
+    binary = str(Path(args.binary).resolve())
     with tempfile.TemporaryDirectory(prefix='wh-wayland-') as tmp:
         root = Path(tmp)
         config = root / 'rc.xml'
