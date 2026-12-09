@@ -15,13 +15,16 @@ struct UIShell_AgentDocumentState
   WheelhouseAgentWatch *watch;
   WheelhouseRichText *doc;
   U64 sub;
+  // The file's size and modified time when last read.
   U64 fed;
+  DenseTime fed_modified;
   String8 error;
   B32 finished_open;
   // A stop on its way, by task id, so its row says so until the producer's
-  // tasks document does.
+  // tasks document does; if the producer refuses it, the row says why.
   U64 stop_ticket;
   String8 stopping;
+  String8 stop_refused;
   // The task whose row the menu was opened from, by index.
   U64 menu_task;
 };
@@ -34,6 +37,7 @@ uishell_agent_document_close(UIShell_AgentDocumentState *s)
   wheelhouse_agent_input_forget(s->stop_ticket);
   s->stop_ticket = 0;
   s->fed = 0;
+  s->fed_modified = 0;
 }
 
 internal void
@@ -71,6 +75,7 @@ uishell_agent_document_follow(WH_ViewContext *ctx, UIShell_AgentDocumentState *s
     s->source = push_str8_copy(s->arena, source);
     s->error = str8_zero();
     s->stopping = str8_zero();
+    s->stop_refused = str8_zero();
   }
   char *error = 0;
   if(agent)
@@ -111,16 +116,22 @@ uishell_agent_document_follow(WH_ViewContext *ctx, UIShell_AgentDocumentState *s
   }
   else if(path.size)
   {
-    // A conversation file is read whole when it grows; these are small.
+    // A conversation file is read whole when it changes; these are small.
     rd_request_frame_at(now_time_us() + UISHELL_RT_FOLLOW_POLL_US);
     FileProperties props = properties_from_file_path(path);
-    if(props.modified != 0 && props.size != s->fed)
+    String8 data = {0};
+    if(props.modified != 0 && (props.size != s->fed || props.modified != s->fed_modified))
     {
-      String8 data = data_from_file_path(scratch.arena, path);
+      data = data_from_file_path(scratch.arena, path);
+    }
+    // A short read is retried on the next poll.
+    if(data.size != 0 && data.size == props.size)
+    {
       if(s->doc) { wheelhouse_rich_text_free(s->doc); s->doc = 0; }
       s->doc = wheelhouse_rich_text_open_conversation(uishell_rt_wt(data), &error);
       uishell_agent_document_fail(s, &error);
       s->fed = props.size;
+      s->fed_modified = props.modified;
     }
   }
   scratch_end(scratch);
@@ -228,6 +239,7 @@ WH_VIEW_UI_FUNCTION_DEF(checklist)
 internal String8
 uishell_agent_task_elapsed(Arena *arena, WheelhouseAgentTask *task)
 {
+  // The contract's task times are milliseconds since the Unix epoch.
   U64 now_ms = (U64)now_time_unix()*1000;
   U64 end = task->has_ended_at ? task->ended_at : Max(now_ms, task->started_at);
   U64 seconds = (end - Min(end, task->started_at))/1000;
@@ -265,13 +277,13 @@ internal void
 uishell_agent_task_stop(WH_ViewContext *ctx, UIShell_AgentDocumentState *s, WheelhouseAgentTask *task)
 {
   char *error = 0;
-  wheelhouse_agent_input_forget(s->stop_ticket);
   s->stop_ticket = wheelhouse_agent_task_stop(uishell_rt_wt(wh_view_setting(ctx, str8_lit("agent_transport"))),
                                               uishell_rt_wt(wh_view_setting(ctx, str8_lit("agent_host"))),
                                               uishell_rt_wt(wh_view_setting(ctx, str8_lit("agent_endpoint"))),
                                               uishell_rt_wt(wh_view_setting(ctx, str8_lit("agent_thread"))), task->id, &error);
   uishell_agent_document_fail(s, &error);
   s->stopping = s->stop_ticket ? push_str8_copy(s->arena, str8(task->id.data, task->id.len)) : str8_zero();
+  s->stop_refused = str8_zero();
 }
 
 WH_VIEW_UI_FUNCTION_DEF(agent_tasks)
@@ -289,8 +301,7 @@ WH_VIEW_UI_FUNCTION_DEF(agent_tasks)
     uishell_agent_document_fail(s, &error);
     if(status == WHEELHOUSE_AGENT_INPUT_FAILED)
     {
-      s->error = push_str8f(s->arena, "Couldn't stop the task: %S", str8(why.data, why.len));
-      s->stopping = str8_zero();
+      s->stop_refused = push_str8f(s->arena, "couldn't stop: %S", str8(why.data, why.len));
     }
     if(why.data) { wheelhouse_bytes_free(why); }
     if(status != WHEELHOUSE_AGENT_INPUT_SENDING) { wheelhouse_agent_input_forget(s->stop_ticket); s->stop_ticket = 0; }
@@ -334,8 +345,9 @@ WH_VIEW_UI_FUNCTION_DEF(agent_tasks)
         String8 title = str8(task->title.data, task->title.len);
         String8 child = str8(task->child_thread_id.data, task->child_thread_id.len);
         B32 stopping = task->status == WHEELHOUSE_TASK_RUNNING && str8_match(id, s->stopping, 0);
+        String8 status = !stopping ? uishell_agent_task_status(task) : s->stop_refused.size ? s->stop_refused : str8_lit("stopping");
         String8 detail = push_str8f(scratch.arena, "%S%S  %S", task->awaited ? str8_lit("awaited  ") : str8_zero(),
-                                    stopping ? str8_lit("stopping") : uishell_agent_task_status(task), uishell_agent_task_elapsed(scratch.arena, task));
+                                    status, uishell_agent_task_elapsed(scratch.arena, task));
         live |= task->status == WHEELHOUSE_TASK_RUNNING;
         UI_Signal sig = uishell_agent_document_row(row_height, id, uishell_agent_task_icon(task), title.size ? title : id, detail,
                                                    task->status != WHEELHOUSE_TASK_RUNNING, 1);
@@ -357,7 +369,8 @@ WH_VIEW_UI_FUNCTION_DEF(agent_tasks)
         uishell_store_open_thread(rd_cfg_from_view(ctx->settings.view), str8(task->child_thread_id.data, task->child_thread_id.len));
         ui_ctx_menu_close();
       }
-      if(task && task->status == WHEELHOUSE_TASK_RUNNING && ui_clicked(ui_buttonf("Stop###agent_task_stop")))
+      // One stop at a time, so a refusal isn't lost to the next.
+      if(task && task->status == WHEELHOUSE_TASK_RUNNING && !s->stop_ticket && ui_clicked(ui_buttonf("Stop###agent_task_stop")))
       {
         uishell_agent_task_stop(ctx, s, task);
         ui_ctx_menu_close();
