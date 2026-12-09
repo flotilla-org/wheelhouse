@@ -197,8 +197,11 @@ internal void
 r_ogl_os_select_window(WM_Window os, R_Handle r)
 {
   GLXDrawable drawable = r.u64[0] != 0 ? (GLXDrawable)r.u64[0] : (Window)wm_native_surface(os).x11.window;
-  glXMakeCurrent(r_ogl_lnx_display, drawable, r_ogl_lnx_ctx);
-  if(r.u64[0] != 0 && r_ogl_lnx_swap_interval_mesa != 0) { r_ogl_lnx_swap_interval_mesa(0); }
+  if(glXMakeCurrent(r_ogl_lnx_display, drawable, r_ogl_lnx_ctx) &&
+     r.u64[0] != 0 && r_ogl_lnx_swap_interval_mesa != 0)
+  {
+    r_ogl_lnx_swap_interval_mesa(0);
+  }
 }
 
 internal void

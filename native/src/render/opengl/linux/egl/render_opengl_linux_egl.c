@@ -115,6 +115,7 @@ r_ogl_os_init(CmdLine *cmdln)
       }
       if(native.kind == WM_NativeSurfaceKind_X11 && alpha_size >= 8 && visual_id != 0)
       {
+        // Prefer a config that lets the popup swap without waiting for vblank.
         eglGetConfigAttrib(r_ogl_lnx_state->display, configs[idx], EGL_MIN_SWAP_INTERVAL, &min_swap_interval);
         if(min_swap_interval < popup_swap_min && wm_x11_has_argb_visual(visual_id))
         {

@@ -1092,9 +1092,10 @@ lnx_wm_popup_update(LNX_WM_Window *popup)
   }
 
   Rng2F32 rect = popup->popup_rect;
+  B32 had_valid_bounds = owner->popup_bounds_valid;
   Vec2S32 previous_origin = owner->popup_origin;
   Vec2S32 origin;
-  // A frame can move without the WM forwarding ConfigureNotify to the client.
+  // Revalidate the root-level stack sibling and client origin before mapping.
   if(!popup->popup_mapped)
   {
     lnx_wm_popup_frame(owner);
@@ -1105,7 +1106,10 @@ lnx_wm_popup_update(LNX_WM_Window *popup)
     lnx_wm_popup_hide(popup);
     return;
   }
-  if(origin.x != previous_origin.x || origin.y != previous_origin.y) { owner->popup_bounds_valid = 0; }
+  if(had_valid_bounds && (origin.x != previous_origin.x || origin.y != previous_origin.y))
+  {
+    owner->popup_bounds_valid = 0;
+  }
   Vec2S32 pos = v2s32(origin.x + (S32)rect.x0, origin.y + (S32)rect.y0);
   Vec2S32 size = v2s32((S32)(rect.x1 - rect.x0), (S32)(rect.y1 - rect.y0));
   if(pos.x != popup->popup_root_pos.x || pos.y != popup->popup_root_pos.y ||
