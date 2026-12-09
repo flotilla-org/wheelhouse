@@ -394,6 +394,10 @@ impl Twin {
         }
         let kept = self.sidebar.snapshot();
         assert_eq!(StreamView::of(&kept), StreamView::of(&fresh.snapshot()), "kept and fresh differ after {what}");
+        // Each row has a key of its own, which its state is kept by.
+        let keys = common::nodes(&kept.surface).into_iter().map(|node| &node.key).collect::<Vec<_>>();
+        let unique = keys.iter().collect::<std::collections::HashSet<_>>();
+        assert_eq!(unique.len(), keys.len(), "two rows share a key after {what}");
         kept.surface
     }
 
