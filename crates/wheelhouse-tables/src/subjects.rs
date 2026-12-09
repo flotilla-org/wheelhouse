@@ -499,6 +499,9 @@ fn decoded(value: &str) -> Option<String> {
             continue;
         }
         let hex = [rest.next()?, rest.next()?];
+        if !hex.iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
         bytes.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
     }
     String::from_utf8(bytes).ok().filter(|repository| !repository.is_empty())
@@ -555,4 +558,18 @@ fn update(value: MetadataValue) -> MetadataValueUpdate {
 
 fn patch(subject: &Subject, set: BTreeMap<String, MetadataValueUpdate>, unset: Vec<String>) -> MetadataPatch {
     MetadataPatch { target: MetadataTarget::Entity(subject.entity()), source_id: SOURCE.into(), set, unset }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decoded;
+
+    #[test]
+    fn escapes_decode_only_from_two_hex_digits() {
+        assert_eq!(decoded("flotilla-org%2Fcleat").as_deref(), Some("flotilla-org/cleat"));
+        assert_eq!(decoded("%e2%9c%93").as_deref(), Some("\u{2713}"));
+        for bad in ["a%+1", "a%2", "a%zz", "%ff", ""] {
+            assert_eq!(decoded(bad), None, "{bad}");
+        }
+    }
 }
