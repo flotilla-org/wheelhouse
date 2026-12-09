@@ -472,8 +472,6 @@ impl Subjects {
     }
 }
 
-/// Takes `row` from `key`'s entry of `index`, and the entry once it has
-/// no rows.
 /// The repository an address names, as its `repo:` segment has it
 /// (`forge:github/repo:org%2Fcleat/cr:5` is in `org/cleat`).
 fn repository(address: &str) -> Option<String> {
@@ -506,6 +504,8 @@ fn decoded(value: &str) -> Option<String> {
     String::from_utf8(bytes).ok().filter(|repository| !repository.is_empty())
 }
 
+/// Takes `row` from `key`'s entry of `index`, and the entry once it has
+/// no rows.
 fn remove_row<K: Ord>(index: &mut BTreeMap<K, BTreeSet<RowId>>, key: &K, row: RowId) {
     if let Some(rows) = index.get_mut(key) {
         rows.remove(&row);
