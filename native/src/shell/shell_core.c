@@ -4655,6 +4655,8 @@ rd_panel_value(RD_PanelAddress panel, String8 name)
 internal void
 rd_panel_value_set(RD_PanelAddress panel, String8 name, String8 value)
 {
+  // Nothing to do when the value is already there: the same non-empty value,
+  // or an empty one with no entry. (An entry with an empty value still goes.)
   if(str8_match(value, rd_panel_value(panel, name), 0) &&
      (value.size != 0 || cfg_node_child_from_string(rd_panel_presentation_from_panel(panel), name) == &cfg_nil_node)) { return; }
   if(value.size == 0)

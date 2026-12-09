@@ -195,12 +195,15 @@ rd_tab_style_rotated(RD_TabStyle *style, RD_TabEdge edge)
   return rd_tab_edge_is_side(edge) && style->side_text == RD_TabSideText_Rotated;
 }
 
+#define RD_TabSideListDefaultEM 12.f
+
 // A side strip's width, in ems, when its panel has none of its own: a
 // rotated strip is as thick as a top one; an upright one fits a label.
+
 internal F32
 rd_tab_style_side_default_em(RD_TabStyle *style)
 {
-  return style->side_text == RD_TabSideText_Rotated ? rd_tab_style_height_px(style)/ui_top_font_size() : 12.f;
+  return style->side_text == RD_TabSideText_Rotated ? rd_tab_style_height_px(style)/ui_top_font_size() : RD_TabSideListDefaultEM;
 }
 
 // Whether corner `c` of a tab box faces the body.
