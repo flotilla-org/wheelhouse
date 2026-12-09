@@ -94,6 +94,8 @@ uishell_shell_panel_menu_specs(void)
     UIShell_MenuSep(),
     UIShell_MenuCmd("tab_bar_top", 0),
     UIShell_MenuCmd("tab_bar_bottom", 0),
+    UIShell_MenuCmd("tab_bar_left", 0),
+    UIShell_MenuCmd("tab_bar_right", 0),
   };
   local_persist RD_AppMenuSpec specs[] =
   {
@@ -1015,15 +1017,13 @@ uishell_dispatch_tab_command(String8 name)
     wm_set_clipboard_text(full_path);
     scratch_end(scratch);
   }
-  // The tab bar's side is the panel's Presentation State, beside the
+  // The tab bar's edge is the panel's Presentation State, beside the
   // arrangement rather than in it.
-  else if(str8_match(name, str8_lit("tab_bar_top"), 0))
+  else if(str8_match(name, str8_lit("tab_bar_top"), 0) || str8_match(name, str8_lit("tab_bar_bottom"), 0) ||
+          str8_match(name, str8_lit("tab_bar_left"), 0) || str8_match(name, str8_lit("tab_bar_right"), 0))
   {
-    rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_bottom"), 0);
-  }
-  else if(str8_match(name, str8_lit("tab_bar_bottom"), 0))
-  {
-    if(rd_panel_exists(uishell_regs()->panel)) { rd_panel_flag_set(uishell_regs()->panel, str8_lit("tabs_on_bottom"), 1); }
+    RD_TabEdge edge = rd_tab_edge_from_name(str8_skip(name, str8_lit("tab_bar_").size));
+    if(rd_panel_exists(uishell_regs()->panel)) { rd_panel_tab_edge_set(uishell_regs()->panel, edge); }
   }
   else if(str8_match(name, str8_lit("tab_settings"), 0))
   {
@@ -1187,7 +1187,7 @@ uishell_dispatch_panel_command(String8 name)
         }
       }
 
-      if(panel->tab_side == Side_Max && split_axis == Axis2_X)
+      if(panel->tab_edge == RD_TabEdge_Bottom && split_axis == Axis2_X)
       {
         UIShell_RegsScope(.panel = new_panel_address)
         {
