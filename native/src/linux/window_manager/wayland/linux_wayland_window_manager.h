@@ -210,7 +210,6 @@ struct WAY_WM_State
   Vec2F32 pointer_pos; // surface-local
   U32 pointer_enter_serial;
   U32 last_input_serial;
-  U32 button_press_serial[3];
   Vec2F32 scroll_value;
   Vec2F32 scroll_value120;
   B32 scroll_has_value120;

@@ -50,6 +50,8 @@ internal Vec2F32
 way_wm_pointer_client_pos(WAY_WM_Window *w)
 {
   WAY_WM_State *s = way_wm_state;
+  // A configure answers the next buffer commit. Until that frame is
+  // presented, the compositor still routes input at the previous origin.
   return w && w->owner ? add_2f32(s->pointer_pos, w->popup_presented_pos) : s->pointer_pos;
 }
 
@@ -410,15 +412,12 @@ way_wm_pointer_button(void *data, struct wl_pointer *pointer, uint32_t serial, u
   }
   if(key == WM_Key_Null) { return; }
   way_wm_set_key_down(key, pressed);
-  if(w)
+  if(w && pressed)
   {
-    U32 index = key == WM_Key_LeftMouseButton ? 0 : key == WM_Key_MiddleMouseButton ? 1 : 2;
-    if(pressed) { s->button_press_serial[index] = serial; }
     WAY_WM_Window *owner = way_wm_owner(w);
-    owner->menu_press_serial = s->button_press_serial[index];
+    owner->menu_press_serial = serial;
     // The press sets next_ctx_menu_open. Its layout appears one build later.
     owner->menu_press_frames = 2;
-    if(!pressed) { s->button_press_serial[index] = 0; }
   }
   WM_Event *e = way_wm_push_event(pressed ? WM_EventKind_Press : WM_EventKind_Release, w);
   if(e != 0)
@@ -551,7 +550,6 @@ way_wm_keyboard_finish_leave(void)
   s->keyboard_left = 0;
   // Presses released while another window has focus never reach us.
   MemoryZeroArray(s->key_down);
-  MemoryZeroArray(s->button_press_serial);
   w->menu_press_serial = 0;
   s->modifiers = 0;
   s->repeat_keycode = 0;
@@ -580,7 +578,7 @@ way_wm_keyboard_leave(void *data, struct wl_keyboard *keyboard, uint32_t serial,
 {
   WAY_WM_State *s = way_wm_state;
   // A menu grab can move protocol focus between two surfaces of this owner.
-  s->keyboard_left = s->keyboard_window;
+  if(s->keyboard_window) { s->keyboard_left = s->keyboard_window; }
   s->keyboard_window = 0;
 }
 

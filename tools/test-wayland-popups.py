@@ -48,7 +48,7 @@ def request(path, route, payload=None):
         connection.close()
 
 
-def wait_for(predicate, description, *processes, timeout=10):
+def wait_for(predicate, description, *processes, timeout=20):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         for process in processes:
@@ -159,11 +159,23 @@ def check_popup(binary, root, compositor):
         assert py < ay, f'labwc did not flip the menu above its anchor: {config[0]}'
         assert px + pw - 32 > width, f'the usable popup did not extend past the owner: {config[0]}'
 
+        # Wayland sends the configure before the first popup buffer is mapped.
+        surface = wait_for(lambda: protocol(r'get_xdg_surface\(new id xdg_surface[#@]\d+, wl_surface[#@](\d+)\)', offset),
+                           'the popup surface', app, compositor)[1]
+        wait_for(lambda: protocol(rf'wl_surface[#@]{surface}\.attach\(wl_buffer[#@]\d+,', offset),
+                 'the first popup buffer', app, compositor)
+
         # The second row duplicates the tab. Click its right side, outside the owner's surface.
         click_x = x + px + pw - 30
         click_y = y + py + 16 + round((ph - 32) * 4.375 / 22)
-        pointer('mousemove', click_x, click_y)
-        time.sleep(0.4)
+        pointer_offset = trace.stat().st_size
+        popup_enter = rf'wl_pointer[#@]\d+\.enter\(\d+, wl_surface[#@]{surface},'
+
+        def enter_popup():
+            pointer('mousemove', click_x - 2, click_y, 'mousemove', click_x, click_y)
+            return protocol(popup_enter, pointer_offset)
+
+        wait_for(enter_popup, 'the compositor to route the pointer to the popup surface', app, compositor)
         screenshot = os.environ.get('WHEELHOUSE_POPUP_SCREENSHOT')
         if screenshot:
             subprocess.run(['import', '-window', 'root', 'png:' + screenshot], check=True, timeout=5)
@@ -204,7 +216,7 @@ def main():
     if missing:
         message = 'Wayland popup diagnostic requires ' + ', '.join(missing)
         if args.skip_unavailable:
-            print('SKIP ' + message)
+            print('SKIP ' + message, file=sys.stderr)
             return
         parser.error(message)
     binary = str(Path(args.binary).resolve())
