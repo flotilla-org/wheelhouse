@@ -13058,7 +13058,8 @@ rd_frame(void)
     // build that is never presented still advances caches as if it had drawn.
     for(B32 pumped = 0;; pumped = 1)
     {
-      B32 any_ready = 0, any_pending = 0;
+      // No window state exists before the first frame makes one.
+      B32 any_ready = 0, any_pending = 0, any_unshown = rd_state->first_window_state == &rd_nil_window_state;
       if(rd_state->frame_deadline_us != 0 && now_time_us() >= rd_state->frame_deadline_us)
       {
         rd_state->frame_deadline_us = 0;
@@ -13072,6 +13073,7 @@ rd_frame(void)
         B32 presentable = !rd_state->frame_replay.no_presentation;
         any_ready |= requested && presentable && r_window_frame_ready(w->os, w->r);
         any_pending |= presentable && r_window_frame_pending(w->os, w->r);
+        any_unshown |= w->frames_alive == 0;
       }
       if(pumped && (any_ready || !any_pending)) { break; }
       // Presentation callbacks wake the same pump as input.
@@ -13082,8 +13084,9 @@ rd_frame(void)
       // A request no window can present (each one covered or its display
       // asleep, with no drawable coming) builds unseen, and an unseen build
       // doesn't use up the request. Pace those builds rather than pumping
-      // without a wait: input still wakes the pump at once.
-      if(!wait && !any_ready && !any_pending)
+      // without a wait: input still wakes the pump at once. A window is shown
+      // after its first build, so that one comes at once.
+      if(!wait && !any_ready && !any_pending && !any_unshown)
       {
         wait = 1;
         U64 unseen_due_us = now_time_us() + RD_UNSEEN_FRAME_INTERVAL_US;
