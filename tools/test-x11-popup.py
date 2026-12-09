@@ -182,18 +182,31 @@ def check_menu(driver, popup_windows, expect_popup):
         # An unfocused or unmapped owner cannot keep a menu mapped.
         driver("focus", 0)
         wait_for(lambda: not menus(owner), "Menu remained mapped after focus left the owner")
-        driver("focus", owner.id)
-        open_menu(api, panel)
-        wait_for(lambda: menus(owner), "Menu did not reopen after focus returned")
-        driver("unmap", owner.id)
-        wait_for(lambda: not menus(owner), "Menu remained mapped after its owner was hidden")
+        frame = int(driver("reparent", owner.id))
+        try:
+            driver("focus", owner.id)
+            open_menu(api, panel)
+            [before_move] = wait_for(lambda: menus(owner), "Menu did not reopen after reparenting")
+            driver("focus", 0)
+            wait_for(lambda: not menus(owner), "Reparented menu stayed mapped after focus loss")
 
-        # The owner also releases its pooled popup when closed.
-        popup_ids = {window.id for window in menus(owner, mapped=False)}
-        assert popup_ids
-        driver("close", owner.id)
-        wait_for(lambda: not popup_ids.intersection(window.id for window in windows(driver)),
-                 "Closing the owner left native menu windows behind")
+            # The frame moves without a synthetic ConfigureNotify to the client.
+            driver("move", frame, owner.x + 80, owner.y)
+            driver("focus", owner.id)
+            open_menu(api, panel)
+            [after_move] = wait_for(lambda: menus(owner), "Menu did not reopen after the frame moved")
+            assert after_move.x == before_move.x + 80, "Popup reopened at the stale owner origin"
+            driver("unmap", owner.id)
+            wait_for(lambda: not menus(owner), "Menu remained mapped after its owner was hidden")
+
+            # The owner also releases its pooled popup when closed.
+            popup_ids = {window.id for window in menus(owner, mapped=False)}
+            assert popup_ids
+            driver("close", owner.id)
+            wait_for(lambda: not popup_ids.intersection(window.id for window in windows(driver)),
+                     "Closing the owner left native menu windows behind")
+        finally:
+            driver("destroy", frame)
 
 
 def check_compositor_changes(driver, compositor):

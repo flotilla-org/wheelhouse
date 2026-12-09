@@ -124,6 +124,21 @@ main(int argc, char **argv)
     assert(argc == 5);
     XMoveWindow(display, window, atoi(argv[3]), atoi(argv[4]));
   }
+  else if(strcmp(action, "reparent") == 0)
+  {
+    XWindowAttributes attrs;
+    assert(XGetWindowAttributes(display, window, &attrs));
+    Window frame = XCreateSimpleWindow(display, root, attrs.x, attrs.y, attrs.width, attrs.height, 0, 0, 0);
+    // Later driver invocations move the frame without notifying its client.
+    XSetCloseDownMode(display, RetainTemporary);
+    XReparentWindow(display, window, frame, 0, 0);
+    XMapWindow(display, frame);
+    printf("%lu\n", frame);
+  }
+  else if(strcmp(action, "destroy") == 0)
+  {
+    XDestroyWindow(display, window);
+  }
   else if(strcmp(action, "unmap") == 0)
   {
     XUnmapWindow(display, window);

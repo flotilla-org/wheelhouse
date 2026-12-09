@@ -720,8 +720,8 @@ wm_window_close(WM_Window handle)
   if(w->counter_xid != None) { XSyncDestroyCounter(lnx_wm_state->display, w->counter_xid); }
   XDestroyWindow(lnx_wm_state->display, w->window);
   DLLRemove(lnx_wm_state->first_window, lnx_wm_state->last_window, w);
-  // Queued WM events carry owner handles. Only popup records can be reused,
-  // since their events are routed through the owner before they leave X11.
+  // The WM arena retains owner records because queued events carry their
+  // handles. Popup records can be reused since their events leave as owners.
   if(w->popup_owner != 0) { SLLStackPush(lnx_wm_state->free_window, w); }
 }
 
@@ -1073,12 +1073,16 @@ lnx_wm_popup_update(LNX_WM_Window *popup)
   }
 
   Rng2F32 rect = popup->popup_rect;
+  Vec2S32 previous_origin = owner->popup_origin;
   Vec2S32 origin;
+  // A frame can move without the WM forwarding ConfigureNotify to the client.
+  if(!popup->popup_mapped) { owner->popup_origin_valid = 0; }
   if(lnx_wm_state->compositor == None || !lnx_wm_popup_origin(owner, &origin))
   {
     lnx_wm_popup_hide(popup);
     return;
   }
+  if(origin.x != previous_origin.x || origin.y != previous_origin.y) { owner->popup_bounds_valid = 0; }
   Vec2S32 pos = v2s32(origin.x + (S32)rect.x0, origin.y + (S32)rect.y0);
   Vec2S32 size = v2s32((S32)(rect.x1 - rect.x0), (S32)(rect.y1 - rect.y0));
   if(pos.x != popup->popup_root_pos.x || pos.y != popup->popup_root_pos.y ||
@@ -1294,7 +1298,8 @@ wm_get_events(Arena *arena, B32 wait)
   WM_EventList evts = {0};
   U64 timeout_us = wait ? wm_take_wait_timeout_us() : 0;
   U64 until_us = timeout_us == max_U64 ? max_U64 : now_time_us() + timeout_us;
-  // Without XFixes, bound idle waits so the fallback notices compositor changes.
+  // With an ARGB visual but no XFixes, check selection ownership once a second
+  // while idle. An unchanged selection does not schedule a frame.
   B32 poll_compositor = lnx_wm_state->popup_visual != 0 && lnx_wm_state->compositor_event_type == 0;
   U64 now = now_time_us();
   if(poll_compositor && now >= lnx_wm_state->compositor_check_us)
