@@ -51,6 +51,7 @@ struct LNX_WM_Window
   Rng2F32 popup_rect;
   Vec2S32 popup_root_pos;
   B32 mapped;
+  Window popup_frame;
   B32 popup_origin_valid;
   B32 popup_bounds_valid;
   Vec2S32 popup_origin;

@@ -196,6 +196,11 @@ def check_menu(driver, popup_windows, expect_popup):
             open_menu(api, panel)
             [after_move] = wait_for(lambda: menus(owner), "Menu did not reopen after the frame moved")
             assert after_move.x == before_move.x + 80, "Popup reopened at the stale owner origin"
+
+            # Moving the frame again while the popup is visible must update it.
+            driver("move", frame, owner.x + 120, owner.y)
+            wait_for(lambda: any(window.x == before_move.x + 120 for window in menus(owner)),
+                     "Mapped popup did not follow the owner frame")
             driver("unmap", owner.id)
             wait_for(lambda: not menus(owner), "Menu remained mapped after its owner was hidden")
 

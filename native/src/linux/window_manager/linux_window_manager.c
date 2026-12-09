@@ -136,11 +136,35 @@ lnx_wm_hide_owner_popups(LNX_WM_Window *owner, B32 include_cards)
   }
 }
 
+internal Window
+lnx_wm_popup_frame(LNX_WM_Window *owner)
+{
+  Display *display = lnx_wm_state->display;
+  Window root = DefaultRootWindow(display);
+  if(owner->popup_frame == None)
+  {
+    for(Window frame = owner->window; frame != None;)
+    {
+      Window tree_root = None, parent = None, *children = 0;
+      unsigned int count = 0;
+      Status ok = XQueryTree(display, frame, &tree_root, &parent, &children, &count);
+      if(children != 0) { XFree(children); }
+      if(!ok) { break; }
+      if(parent == root)
+      {
+        owner->popup_frame = frame;
+        break;
+      }
+      frame = parent;
+    }
+  }
+  return owner->popup_frame;
+}
+
 internal void
 lnx_wm_restack_popups(void)
 {
   Display *display = lnx_wm_state->display;
-  Window root = DefaultRootWindow(display);
   for(U32 layer = WM_PopupLayer_Card; layer <= WM_PopupLayer_Tooltip; layer++)
   {
     for(LNX_WM_Window *popup = lnx_wm_state->first_window; popup != 0; popup = popup->next)
@@ -149,18 +173,12 @@ lnx_wm_restack_popups(void)
       if(layer == WM_PopupLayer_Card)
       {
         // A reparenting WM stacks the owner's frame, which is the card's sibling.
-        Window frame = popup->popup_owner->window;
-        for(Window parent = None; ;)
+        Window frame = lnx_wm_popup_frame(popup->popup_owner);
+        if(frame != None)
         {
-          Window tree_root = None, *children = 0;
-          unsigned int count = 0;
-          Status ok = XQueryTree(display, frame, &tree_root, &parent, &children, &count);
-          if(children != 0) { XFree(children); }
-          if(!ok || parent == None || parent == root) { break; }
-          frame = parent;
+          XWindowChanges changes = {.sibling = frame, .stack_mode = Above};
+          XConfigureWindow(display, popup->window, CWSibling|CWStackMode, &changes);
         }
-        XWindowChanges changes = {.sibling = frame, .stack_mode = Above};
-        XConfigureWindow(display, popup->window, CWSibling|CWStackMode, &changes);
       }
       else
       {
@@ -399,7 +417,7 @@ wm_init(CmdLine *cmdln)
   lnx_wm_state->net_workarea = XInternAtom(display, "_NET_WORKAREA", False);
   lnx_wm_state->net_current_desktop = XInternAtom(display, "_NET_CURRENT_DESKTOP", False);
   lnx_wm_state->net_client_list_stacking = XInternAtom(display, "_NET_CLIENT_LIST_STACKING", False);
-  XSelectInput(display, DefaultRootWindow(display), PropertyChangeMask|StructureNotifyMask);
+  XSelectInput(display, DefaultRootWindow(display), PropertyChangeMask|StructureNotifyMask|SubstructureNotifyMask);
   int major = 0, minor = 0, event_base = 0, error_base = 0;
   lnx_wm_state->shape_input = XShapeQueryExtension(display, &event_base, &error_base) &&
                               XShapeQueryVersion(display, &major, &minor) && (major > 1 || (major == 1 && minor >= 1));
@@ -1076,7 +1094,11 @@ lnx_wm_popup_update(LNX_WM_Window *popup)
   Vec2S32 previous_origin = owner->popup_origin;
   Vec2S32 origin;
   // A frame can move without the WM forwarding ConfigureNotify to the client.
-  if(!popup->popup_mapped) { owner->popup_origin_valid = 0; }
+  if(!popup->popup_mapped)
+  {
+    lnx_wm_popup_frame(owner);
+    owner->popup_origin_valid = 0;
+  }
   if(lnx_wm_state->compositor == None || !lnx_wm_popup_origin(owner, &origin))
   {
     lnx_wm_popup_hide(popup);
@@ -1290,6 +1312,23 @@ lnx_wm_pointer_owner(LNX_WM_Window *window, Window root, int root_x, int root_y,
     *pos = v2f32(root_x - origin.x, root_y - origin.y);
   }
   return window;
+}
+
+internal B32
+lnx_wm_owner_geometry_changed(LNX_WM_Window *owner)
+{
+  owner->popup_origin_valid = 0;
+  owner->popup_bounds_valid = 0;
+  B32 moved_popups = 0;
+  for(LNX_WM_Window *popup = lnx_wm_state->first_window; popup != 0; popup = popup->next)
+  {
+    if(popup->popup_owner == owner && popup->popup_shown)
+    {
+      lnx_wm_popup_update(popup);
+      moved_popups = 1;
+    }
+  }
+  return moved_popups;
 }
 
 internal WM_EventList
@@ -1611,20 +1650,25 @@ wm_get_events(Arena *arena, B32 wait)
       // drag's burst of sizes coalesces into one frame at the latest size.
       case ConfigureNotify:
       {
+        if(evt.xconfigure.event == root && evt.xconfigure.window != root)
+        {
+          // Root substructure notifications see frame moves even when a WM
+          // skips the synthetic ConfigureNotify on the client.
+          for(LNX_WM_Window *owner = lnx_wm_state->first_window; owner != 0; owner = owner->next)
+          {
+            if(owner->popup_frame == evt.xconfigure.window && owner->window != owner->popup_frame &&
+               lnx_wm_owner_geometry_changed(owner))
+            {
+              WM_Event *e = wm_event_list_push_new(arena, &evts, WM_EventKind_Wakeup);
+              e->window.u64[0] = (U64)owner;
+            }
+          }
+          break;
+        }
         LNX_WM_Window *window = lnx_window_from_x11window(evt.xconfigure.window);
         Vec2S32 size = v2s32(evt.xconfigure.width, evt.xconfigure.height);
         if(window == 0 || window->popup_owner != 0) { break; }
-        window->popup_origin_valid = 0;
-        window->popup_bounds_valid = 0;
-        B32 moved_popups = 0;
-        for(LNX_WM_Window *popup = lnx_wm_state->first_window; popup != 0; popup = popup->next)
-        {
-          if(popup->popup_owner == window && popup->popup_shown)
-          {
-            lnx_wm_popup_update(popup);
-            moved_popups = 1;
-          }
-        }
+        B32 moved_popups = lnx_wm_owner_geometry_changed(window);
         if(moved_popups || size.x != window->configured_size.x || size.y != window->configured_size.y)
         {
           window->configured_size = size;
@@ -1664,6 +1708,7 @@ wm_get_events(Arena *arena, B32 wait)
       {
         LNX_WM_Window *window = lnx_window_from_x11window(evt.xreparent.window);
         if(window == 0 || window->popup_owner != 0) { break; }
+        window->popup_frame = None;
         window->popup_origin_valid = 0;
         window->popup_bounds_valid = 0;
         wm_event_list_push_new(arena, &evts, WM_EventKind_Wakeup);

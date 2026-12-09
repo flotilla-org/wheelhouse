@@ -12849,10 +12849,13 @@ rd_window_state_release(RD_WindowState *ws)
   rd_drag_kill_from_window(ws->cfg_id);
   uishell_sidebar_release(ws->sidebar);
   ui_state_release(ws->ui);
+  // Renderer teardown uses the native handle, so it must finish before
+  // close returns the popup record to the window manager's pool.
   for(U64 i = 0; i < ArrayCount(ws->popups); i++)
   {
     if(!r_handle_match(ws->popups[i].r, r_handle_zero())) { r_window_unequip(ws->popups[i].os, ws->popups[i].r); }
     if(!wm_window_match(ws->popups[i].os, wm_window_zero())) { wm_window_close(ws->popups[i].os); }
+    MemoryZeroStruct(&ws->popups[i]);
   }
   r_window_unequip(ws->os, ws->r);
   wm_window_close(ws->os);
