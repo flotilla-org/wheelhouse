@@ -13381,21 +13381,15 @@ rd_frame(void)
       events.frame_ready |= batch.frame_ready;
       wm_event_list_concat_in_place(&events, &batch);
       pumped = 1;
+      // Windows' timed waits can end up to a timer tick early.
       if(poll_bounds_wait && events.count == 0 && !events.frame_ready && wm_wakeups_sent() == rd_state->wakeups_built &&
-         now_time_us() >= rd_state->idle_poll_due_us)
+         now_time_us() + RD_IDLE_POLL_EARLY_US >= rd_state->idle_poll_due_us)
       {
         rd_state->idle_poll_due_us = 0;
         rd_state->idle_poll();
         pumped = 0;
       }
     }
-    rd_state->trace_events = events.count;
-    rd_state->trace_frame_ready = events.frame_ready;
-    rd_state->trace_new_wakes = wm_wakeups_sent()-rd_state->wakeups_built;
-    rd_state->trace_first_kind = events.first ? events.first->kind : 99;
-    rd_state->trace_requested = rd_state->num_frames_requested;
-    rd_state->trace_render_pending = rd_state->first_window_state->render_pending;
-    rd_state->trace_deadline = rd_state->frame_deadline_us;
     rd_state->wakeups_built = wm_wakeups_sent();
     if(rd_state->frame_metrics != 0) { rd_state->frame_metrics->event_wait_us += events.wait_time_us; }
   }
@@ -13700,10 +13694,11 @@ rd_frame(void)
       }
       
       //- rjf: do fall-through
-      // A wake that names no window (wm_send_wakeup_event's, on macOS) carries
-      // nothing for the UI: the frame it woke is built either way, and running
-      // a command would ask for four more. What woke it asks for any it needs.
-      if(!take && event->kind == WM_EventKind_Wakeup && event->window.u64[0] == 0)
+      // A wake (wm_send_wakeup_event's on macOS, or a window-system notice on
+      // X11) carries nothing for the UI: the frame it woke is built either
+      // way, and running a command would ask for four more. What woke it asks
+      // for any it needs.
+      if(!take && event->kind == WM_EventKind_Wakeup)
       {
         take = 1;
       }
@@ -14097,7 +14092,6 @@ rd_frame(void)
         
         // rjf: request frame
         rd_request_frame();
-        if(rd_state->trace_cmds) { fprintf(stderr, "IDLE_TRACE cmd %.*s kind=%d\n", str8_varg(cmd->name), cmd->regs->wm_event ? (int)cmd->regs->wm_event->kind : -1); }
         
         // An Automation Endpoint invocation's commands may be refused, and
         // the user errors they log are its result (ADR 0014); they still

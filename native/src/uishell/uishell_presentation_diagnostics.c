@@ -285,23 +285,19 @@ uishell_unseen_frame_diagnostics(void)
 // only because something changed or is due. Builds are counted, not
 // presentations, so the count doesn't depend on the display.
 global U64 uishell_idle_frame_builds;
+global U64 uishell_idle_frame_presented;
+global U64 uishell_idle_frame_most_requested;
 global U64 uishell_idle_frame_until_us;
 
 internal void
 uishell_idle_frame_prepare(RD_WindowState *ws)
 {
-  B32 ready = ws->render_ready;
+  uishell_idle_frame_presented += ws->render_ready;
   // The frame the run's own timed request builds at its end isn't counted.
   if(now_time_us() < uishell_idle_frame_until_us)
   {
     uishell_idle_frame_builds += 1;
-    if(1)
-    {
-      fprintf(stderr, "IDLE_TRACE t=%llu events=%llu kind=%llu frame_ready=%llu new_wakes=%llu requested=%llu render_pending=%llu deadline=%lld ui_events=%llu render_ready=%d frames_alive=%llu\n",
-              (unsigned long long)now_time_us()/1000, rd_state->trace_events, rd_state->trace_first_kind, rd_state->trace_frame_ready,
-              rd_state->trace_new_wakes, rd_state->trace_requested, rd_state->trace_render_pending,
-              rd_state->trace_deadline ? (long long)(rd_state->trace_deadline-now_time_us())/1000 : 0LL, (unsigned long long)ws->ui_events.count, ready, (unsigned long long)ws->frames_alive);
-    }
+    uishell_idle_frame_most_requested = Max(uishell_idle_frame_most_requested, rd_state->num_frames_requested);
   }
 }
 
@@ -310,8 +306,18 @@ uishell_idle_frame_prepare(RD_WindowState *ws)
 internal U64
 uishell_idle_frame_run(U64 duration_us)
 {
+  // A window that can't present (a CI runner's, with no display) never uses
+  // up a request, and builds it again paced (RD_UNSEEN_FRAME_INTERVAL_US) for
+  // as long as it waits. Requests left from before a run that presented
+  // nothing are dropped, so a run counts only what is asked for in it.
+  if(uishell_idle_frame_presented == 0)
+  {
+    rd_state->num_frames_requested = 0;
+    for(RD_WindowState *w = rd_state->first_window_state; w != &rd_nil_window_state; w = w->order_next) { w->render_pending = 0; }
+  }
+  uishell_idle_frame_presented = 0;
+  uishell_idle_frame_most_requested = 0;
   U64 before = uishell_idle_frame_builds;
-  rd_state->trace_cmds = 1;
   uishell_idle_frame_until_us = now_time_us()+duration_us;
   while(now_time_us() < uishell_idle_frame_until_us)
   {
@@ -349,14 +355,15 @@ uishell_idle_frame_diagnostics(void)
   }
   // A wake from another thread with nothing behind it builds the frame it
   // woke, and asks for no more. (macOS delivers it as an event; X11 and
-  // Windows as a wait that returns none.)
+  // Windows as a wait that returns none.) Requests are counted, not builds:
+  // a window that can't present builds a wake's frame again, paced.
   {
     wm_send_wakeup_event();
     U64 builds = uishell_idle_frame_run(500000);
-    B32 single = builds >= 1 && builds <= 2;
-    fprintf(stderr, "idle frames: a bare wake built %llu frames, 1 or 2 expected: %s\n",
-            (unsigned long long)builds, single ? "passed" : "FAILED");
-    ok = ok && single;
+    B32 quiet = builds >= 1 && uishell_idle_frame_most_requested == 0;
+    fprintf(stderr, "idle frames: a bare wake built %llu frames, asking for at most %llu more: %s\n",
+            (unsigned long long)builds, (unsigned long long)uishell_idle_frame_most_requested, quiet ? "passed" : "FAILED");
+    ok = ok && quiet;
   }
   // What the sidebar's poll watches changes: a fact lapses a second in, and
   // the poll's tick finds it gone.

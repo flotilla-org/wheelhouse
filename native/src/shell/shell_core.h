@@ -670,6 +670,7 @@ struct RD_DropCompletionTask
 
 // the most often frames build while no window can present them
 #define RD_UNSEEN_FRAME_INTERVAL_US 100000
+#define RD_IDLE_POLL_EARLY_US 20000
 
 typedef struct RD_WorkspaceSurfaceEntry RD_WorkspaceSurfaceEntry;
 struct RD_WorkspaceSurfaceEntry
@@ -1123,9 +1124,6 @@ struct RD_State
   // hasn't been answered by a build. Its byte or message may already have
   // been drained by a wait that saw no change in the count.
   U64 wakeups_built;
-  // TEMP(#888): why each build after the pump happened.
-  B32 trace_cmds;
-  U64 trace_events, trace_frame_ready, trace_new_wakes, trace_first_kind, trace_requested, trace_render_pending, trace_deadline;
   F64 time_in_seconds;
   U64 time_in_us;
 
