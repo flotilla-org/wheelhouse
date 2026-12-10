@@ -63,7 +63,8 @@ illustrative. They show the shape, not the final grammar.
    subject and the line of parents up to it show, not their other hidden
    children. When the workspace closes, the tree goes back to the rules.
    Saved state never changes. Every open workspace reveals its line, not
-   only the current one.
+   only the current one. A subject with several parents reveals one line,
+   through the first parent by address, as home does with no mark (7).
    - **A collapsed parent on the line** (a group node included) draws
      expanded, showing only the next row on the line. Toggling it by hand
      behaves as it would without the reveal.

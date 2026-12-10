@@ -3149,6 +3149,9 @@ impl ControllerState {
             };
             let cx = TreeContext { catalog, index, form, tree, open, revealed, roots, homes };
             let mut placed_by = PlacedBy::default(tree, TREE_ORPHAN_SEGMENT, false);
+            // Orphans are open subjects and the parents revealed for their
+            // lines (decision 6). Only a revealed parent is drawn dimmed, not
+            // the open subject itself.
             placed_by.revealed = !open.contains(&entity.entity);
             let (node, _) = self.evaluate_tree_node(&cx, position, placed_by, &parent, &mut ancestors, prior.remove(&entity.entity));
             if in_group {
