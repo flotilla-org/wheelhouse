@@ -2411,12 +2411,33 @@ uishell_store_follow_name(UIShell_SidebarState *state, CFG_Node *owner)
   wheelhouse_overlay_free(overlay);
 }
 
-// Sends a workspace's name (`setting` label) or mood (theme, by a theme's
-// name) to the core as rename-workspace or set-workspace-mood, `value`
+// Applies a workspace's name (`setting` label) or mood (theme, `sent` a
+// theme's code name) as rename-workspace or set-workspace-mood, `sent`
 // empty clearing the user's, then copies back what the core has. Neither
-// has effects to carry out. A theme name that names no theme is refused.
-// The core's request, and why it refused, go to `request` and `refusal`
-// (in `arena`) when given. Returns whether the core accepted it.
+// has effects to carry out. The core's request, and why it refused, go to
+// `request` and `refusal` (in `arena`) when given. Returns whether the
+// core accepted it.
+internal B32
+uishell_store_apply_name(UIShell_SidebarState *state, CFG_Node *owner, String8 setting, String8 sent, Arena *arena, U64 *request,
+                         String8 *refusal)
+{
+  if(!state || !state->core) { return 0; }
+  B32 mood = str8_match(setting, str8_lit("theme"), 0);
+  WheelhouseIntent intent = {.kind = mood ? WHEELHOUSE_INTENT_SET_WORKSPACE_MOOD : WHEELHOUSE_INTENT_RENAME_WORKSPACE,
+    .workspace_id = uishell_sidebar_workspace(uishell_workspace_id_from_cfg(owner)), .has_value = sent.size != 0,
+    .value = uishell_sidebar_text(sent)};
+  char *error = 0;
+  B32 accepted = wheelhouse_apply_intent(state->core, &intent, request, &error) == WHEELHOUSE_INTENT_ACCEPTED;
+  state->store_calls += 1;
+  if(!accepted && refusal && arena) { *refusal = push_str8_copy(arena, str8_cstring(error ? error : "the core refused it")); }
+  wheelhouse_string_free(error);
+  uishell_store_follow_name(state, owner);
+  if(accepted) { rd_request_frame(); }
+  return accepted;
+}
+
+// As uishell_store_apply_name, a theme by a theme's display or code name:
+// one that names no theme is refused.
 internal B32
 uishell_store_send_name(UIShell_SidebarState *state, CFG_Node *owner, String8 setting, String8 value, Arena *arena, U64 *request,
                         String8 *refusal)
@@ -2426,22 +2447,9 @@ uishell_store_send_name(UIShell_SidebarState *state, CFG_Node *owner, String8 se
   B32 mood = str8_match(setting, str8_lit("theme"), 0);
   String8 sent = mood ? uishell_theme_code_from_name(scratch.arena, value) : value;
   B32 accepted = 0;
-  String8 why = {0};
-  if(mood && value.size && !sent.size) { why = push_str8f(scratch.arena, "no theme %S", value); }
-  else
-  {
-    WheelhouseIntent intent = {.kind = mood ? WHEELHOUSE_INTENT_SET_WORKSPACE_MOOD : WHEELHOUSE_INTENT_RENAME_WORKSPACE,
-      .workspace_id = uishell_sidebar_workspace(uishell_workspace_id_from_cfg(owner)), .has_value = sent.size != 0,
-      .value = uishell_sidebar_text(sent)};
-    char *error = 0;
-    accepted = wheelhouse_apply_intent(state->core, &intent, request, &error) == WHEELHOUSE_INTENT_ACCEPTED;
-    state->store_calls += 1;
-    if(!accepted) { why = push_str8_copy(scratch.arena, str8_cstring(error ? error : "the core refused it")); }
-    wheelhouse_string_free(error);
-  }
-  if(refusal && arena) { *refusal = push_str8_copy(arena, why); }
-  uishell_store_follow_name(state, owner);
-  if(accepted) { rd_request_frame(); }
+  if(mood && value.size && !sent.size)
+  { if(refusal && arena) { *refusal = push_str8f(arena, "no theme %S", value); } }
+  else { accepted = uishell_store_apply_name(state, owner, setting, sent, arena, request, refusal); }
   scratch_end(scratch);
   return accepted;
 }
@@ -2462,14 +2470,18 @@ uishell_store_migrate_name(UIShell_SidebarState *state, CFG_Node *owner)
                    overlay->has_subject_name ? uishell_sidebar_string(overlay->subject_name) : str8_zero();
     String8 mood = overlay->has_mood ? uishell_sidebar_string(overlay->mood) : str8_zero();
     String8 label = push_str8_copy(scratch.arena, uishell_store_setting(owner, str8_lit("label")));
-    String8 theme = uishell_theme_code_from_name(scratch.arena, uishell_store_setting(owner, str8_lit("theme")));
+    String8 saved = push_str8_copy(scratch.arena, uishell_store_setting(owner, str8_lit("theme")));
+    // A saved theme that names no theme here is a theme file's that isn't
+    // installed: kept as it is, since the presentation file no longer will.
+    String8 theme = saved.size ? uishell_theme_code_from_name(scratch.arena, saved) : str8_zero();
+    if(saved.size && !theme.size) { theme = saved; }
     // Before #676 the core was sent the theme's display name as the mood:
     // sent again, it is its code name.
     if(!theme.size) { theme = uishell_theme_code_from_name(scratch.arena, mood); }
     B32 sends[] = {label.size && !str8_match(label, name, 0), theme.size && !str8_match(theme, mood, 0)};
     String8 values[] = {label, theme};
     wheelhouse_overlay_free(overlay);
-    for EachElement(i, sends) { if(sends[i]) { uishell_store_send_name(state, owner, uishell_store_name_settings[i], values[i], 0, 0, 0); } }
+    for EachElement(i, sends) { if(sends[i]) { uishell_store_apply_name(state, owner, uishell_store_name_settings[i], values[i], 0, 0, 0); } }
   }
   scratch_end(scratch);
 }

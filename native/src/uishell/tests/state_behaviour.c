@@ -2578,6 +2578,14 @@ entry_point(CmdLine *cmdline)
     at += id_line.size;
     String8 old = push_str8f(scratch.arena, "%S\nlabel: \"Old review\"\ntheme: \"%S\"%S", str8_prefix(presentation, at),
                              rd_theme_preset_display_string_table[RD_ThemePreset_SolarizedDark], str8_skip(presentation, at));
+    // A theme file that isn't installed is kept by its name, not dropped.
+    CFG_Node *notes_node = state_workspace_labelled(window, str8_lit("Notes"));
+    WheelhouseWorkspaceId notes_id = uishell_sidebar_workspace(uishell_workspace_id_from_cfg(notes_node));
+    String8 notes_line = push_str8f(scratch.arena, "workspace_id: \"%S\"", uishell_string_from_workspace_id(scratch.arena, uishell_workspace_id_from_cfg(notes_node)));
+    U64 notes_at = str8_find_needle(old, 0, notes_line, 0);
+    StateCheck(notes_at < old.size);
+    notes_at += notes_line.size;
+    old = push_str8f(scratch.arena, "%S\ntheme: \"gone_theme_file\"%S", str8_prefix(old, notes_at), str8_skip(old, notes_at));
     StateCheck(write_data_to_file_path(uishell_dashboard.presentation_path, old));
     ws = state_restart(ws, &theme, str8_zero());
     state = ws->sidebar;
@@ -2590,6 +2598,12 @@ entry_point(CmdLine *cmdline)
     CFG_Node *seeded_node = state_workspace_labelled(window, str8_lit("Workspace 1"));
     StateCheck(str8_match(uishell_store_setting(seeded_node, str8_lit("theme")), solarized, 0) && state_drawn_in(seeded_node, solarized));
     state_setting_edit(seeded_node, str8_lit("theme"), str8_zero());
+    overlay = wheelhouse_overlay_get(state->core, notes_id, 0);
+    StateCheck(overlay && overlay->has_mood && str8_match(uishell_sidebar_string(overlay->mood), str8_lit("gone_theme_file"), 0));
+    wheelhouse_overlay_free(overlay);
+    notes_node = state_workspace_labelled(window, str8_lit("Notes"));
+    StateCheck(str8_match(uishell_store_setting(notes_node, str8_lit("theme")), str8_lit("gone_theme_file"), 0));
+    state_setting_edit(notes_node, str8_lit("theme"), str8_zero());
     overlay = wheelhouse_overlay_get(state->core, id, 0);
     StateCheck(overlay && overlay->has_name && str8_match(uishell_sidebar_string(overlay->name), str8_lit("Old review"), 0) &&
                overlay->has_mood && str8_match(uishell_sidebar_string(overlay->mood), str8_lit("solarized_dark"), 0));
