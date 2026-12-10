@@ -11,8 +11,6 @@
 // Whether this frame's build annotates its boxes: a client wanted the
 // Placement Tree when it began.
 global B32 uishell_placement_annotating;
-// Annotate every frame, whoever asks: the placement diagnostics.
-global B32 uishell_placement_forced;
 
 internal WheelhouseIngressText
 uishell_placement_text(String8 text)
