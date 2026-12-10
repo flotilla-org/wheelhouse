@@ -584,7 +584,7 @@ uishell_workspace_lifecycle_diagnostics(CFG_Node *window)
   {
     LifecycleCheck(cfg_node_child_from_string(subject, str8_lit("label")) != &cfg_nil_node, "subject workspace has a label");
     // The name is the core's: the label is native's copy of it.
-    LifecycleCheck(uishell_store_send_name(state, subject, str8_lit("label"), str8_lit("Workspace 1")) &&
+    LifecycleCheck(uishell_store_send_name(state, subject, str8_lit("label"), str8_lit("Workspace 1"), 0, 0, 0) &&
                    str8_match(rd_label_from_cfg(subject), str8_lit("Workspace 1"), 0), "name the subject workspace");
     UIShell_RegsScope(.window = window->id, .cfg = subject_id) { uishell_dispatch_window_command(str8_lit("detach_workspace")); }
     CFG_Node *fresh = uishell_new_workspace(window);
@@ -592,7 +592,7 @@ uishell_workspace_lifecycle_diagnostics(CFG_Node *window)
                    !str8_match(rd_label_from_cfg(fresh), str8_lit("Workspace 1"), 0),
                    "a new default name skips a detached workspace's name");
     UIShell_RegsScope(.window = window->id, .cfg = fresh->id) { uishell_dispatch_window_command(str8_lit("close_workspace")); }
-    uishell_store_send_name(state, subject, str8_lit("label"), str8_zero());
+    uishell_store_send_name(state, subject, str8_lit("label"), str8_zero(), 0, 0, 0);
     split = uishell_root_controlled_split_from_window(scratch.arena, window);
     uishell_sidebar_observe(state, &split);
     uishell_sidebar_refresh(state);

@@ -872,6 +872,11 @@ impl Sidebar {
         Ok(vec![])
     }
 
+    fn set_workspace_mood(&mut self, id: WorkspaceId, mood: Option<String>) -> Result<Vec<HostEffect>, String> {
+        self.with_workspace(id, |record, clock, _, _| Ok::<_, String>(record.set_mood(clock, mood)))?;
+        Ok(vec![])
+    }
+
     /// The subject's Kept Workspace, if it has one.
     fn kept_workspace(&self, subject: &EntityRef) -> Option<WorkspaceId> {
         self.workspaces
@@ -1972,11 +1977,7 @@ impl Sidebar {
             Intent::CloseWorkspace { workspace, keep } => self.close_workspace(workspace, keep),
             Intent::SetWorkspaceHome { workspace, edit } => self.set_workspace_home(workspace, edit),
             Intent::RenameWorkspace { workspace, name } => self.rename_workspace(workspace, name.filter(|name| !name.is_empty())),
-            Intent::SetWorkspaceMood { workspace, mood } => {
-                let mood = mood.filter(|mood| !mood.is_empty());
-                self.with_workspace(workspace, |record, clock, _, _| Ok::<_, String>(record.set_mood(clock, mood)))?;
-                Ok(vec![])
-            }
+            Intent::SetWorkspaceMood { workspace, mood } => self.set_workspace_mood(workspace, mood.filter(|mood| !mood.is_empty())),
             Intent::RemoveEnded { entity } => self.remove_ended(&entity),
         }
     }

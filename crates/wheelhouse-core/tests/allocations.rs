@@ -5,6 +5,7 @@
 mod common;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::hint::black_box;
 
 use common::{entity, patch, text, worker, Feed, CONFIG};
 use wheelhouse_core::sidebar::{Action, HostEffect, Workspace};
@@ -79,11 +80,11 @@ fn session() -> Sidebar {
 /// copies labels and themes from. Returns the generation it saw.
 fn frame(sidebar: &Sidebar, copied: u64) -> u64 {
     let gate = [sidebar.revision(), sidebar.content_revision(), sidebar.overlay_revision(), sidebar.life_generation()];
-    std::hint::black_box(gate);
+    black_box(gate);
     let names = sidebar.name_generation();
     if names != copied {
         for id in [worker(), local()] {
-            std::hint::black_box(sidebar.overlay(id).unwrap());
+            black_box(sidebar.overlay(id).unwrap());
         }
     }
     names

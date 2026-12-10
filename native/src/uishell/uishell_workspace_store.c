@@ -2378,7 +2378,6 @@ uishell_store_retry(UIShell_SidebarState *state, CFG_Node *owner)
 // arrangement's (PROVIDER_CHANGED, SOFT, UNRESOLVED), and the slots
 // tombstones hide.
 
-// The settings that copy a workspace's name and mood.
 read_only global String8 uishell_store_name_settings[] = {str8_lit_comp("label"), str8_lit_comp("theme")};
 
 // `owner` is a workspace whose name and mood the core keeps.
@@ -2389,59 +2388,58 @@ uishell_store_names_kept(UIShell_SidebarState *state, CFG_Node *owner)
   return wheelhouse_workspace_registered(state->core, uishell_sidebar_workspace(uishell_workspace_id_from_cfg(owner)), 0);
 }
 
-// Copies the core's name and mood into the workspace's label and theme: the
-// user's name, else its subject's; the mood as its theme's name, or none.
+// Copies the core's name and mood, `overlay` as read, into the workspace's
+// label and theme: the user's name, else its subject's; the mood as its
+// theme's name, or none.
+internal void
+uishell_store_follow_overlay(CFG_Node *owner, WheelhouseOverlay *overlay)
+{
+  if(!overlay) { return; }
+  if(overlay->has_name) { uishell_store_set_setting(owner, str8_lit("label"), uishell_sidebar_string(overlay->name)); }
+  else if(overlay->has_subject_name) { uishell_store_set_setting(owner, str8_lit("label"), uishell_sidebar_string(overlay->subject_name)); }
+  if(overlay->has_mood) { uishell_store_set_setting(owner, str8_lit("theme"), uishell_theme_name_from_code(uishell_sidebar_string(overlay->mood))); }
+  else { uishell_store_drop_setting(owner, str8_lit("theme")); }
+}
+
 internal void
 uishell_store_follow_name(UIShell_SidebarState *state, CFG_Node *owner)
 {
   if(!uishell_store_names_kept(state, owner)) { return; }
   WheelhouseWorkspaceId workspace = uishell_sidebar_workspace(uishell_workspace_id_from_cfg(owner));
   WheelhouseOverlay *overlay = UIShell_StoreCall(state, wheelhouse_overlay_get(state->core, workspace, 0));
-  if(overlay)
-  {
-    if(overlay->has_name) { uishell_store_set_setting(owner, str8_lit("label"), uishell_sidebar_string(overlay->name)); }
-    else if(overlay->has_subject_name) { uishell_store_set_setting(owner, str8_lit("label"), uishell_sidebar_string(overlay->subject_name)); }
-    if(overlay->has_mood) { uishell_store_set_setting(owner, str8_lit("theme"), uishell_theme_name_from_code(uishell_sidebar_string(overlay->mood))); }
-    else { uishell_store_drop_setting(owner, str8_lit("theme")); }
-  }
+  uishell_store_follow_overlay(owner, overlay);
   wheelhouse_overlay_free(overlay);
 }
 
 // Sends a workspace's name (`setting` label) or mood (theme, by a theme's
 // name) to the core as rename-workspace or set-workspace-mood, `value`
 // empty clearing the user's, then copies back what the core has. Neither
-// has effects to carry out. The receipt is kept as a lifecycle intent's,
-// for the Automation Endpoint; a theme name that names no theme is
-// refused. Returns whether the core accepted it.
+// has effects to carry out. A theme name that names no theme is refused.
+// The core's request, and why it refused, go to `request` and `refusal`
+// (in `arena`) when given. Returns whether the core accepted it.
 internal B32
-uishell_store_send_name(UIShell_SidebarState *state, CFG_Node *owner, String8 setting, String8 value)
+uishell_store_send_name(UIShell_SidebarState *state, CFG_Node *owner, String8 setting, String8 value, Arena *arena, U64 *request,
+                        String8 *refusal)
 {
-  if(uishell_workspace_lifecycle_arena == 0) { uishell_workspace_lifecycle_arena = arena_alloc(); }
-  arena_clear(uishell_workspace_lifecycle_arena);
-  uishell_workspace_lifecycle_request = 0;
-  if(!state || !state->core)
-  {
-    uishell_workspace_lifecycle_refusal = str8_lit("no window with a sidebar has that workspace");
-    return 0;
-  }
-  Temp scratch = scratch_begin(0, 0);
+  if(!state || !state->core) { return 0; }
+  Temp scratch = scratch_begin(&arena, arena ? 1 : 0);
   B32 mood = str8_match(setting, str8_lit("theme"), 0);
   String8 sent = mood ? uishell_theme_code_from_name(scratch.arena, value) : value;
   B32 accepted = 0;
-  if(mood && value.size && !sent.size)
-  { uishell_workspace_lifecycle_refusal = push_str8f(uishell_workspace_lifecycle_arena, "no theme %S", value); }
+  String8 why = {0};
+  if(mood && value.size && !sent.size) { why = push_str8f(scratch.arena, "no theme %S", value); }
   else
   {
     WheelhouseIntent intent = {.kind = mood ? WHEELHOUSE_INTENT_SET_WORKSPACE_MOOD : WHEELHOUSE_INTENT_RENAME_WORKSPACE,
       .workspace_id = uishell_sidebar_workspace(uishell_workspace_id_from_cfg(owner)), .has_value = sent.size != 0,
       .value = uishell_sidebar_text(sent)};
     char *error = 0;
-    accepted = wheelhouse_apply_intent(state->core, &intent, &uishell_workspace_lifecycle_request, &error) == WHEELHOUSE_INTENT_ACCEPTED;
+    accepted = wheelhouse_apply_intent(state->core, &intent, request, &error) == WHEELHOUSE_INTENT_ACCEPTED;
     state->store_calls += 1;
-    uishell_workspace_lifecycle_refusal = accepted ? str8_zero() :
-      push_str8_copy(uishell_workspace_lifecycle_arena, str8_cstring(error ? error : "the core refused it"));
+    if(!accepted) { why = push_str8_copy(scratch.arena, str8_cstring(error ? error : "the core refused it")); }
     wheelhouse_string_free(error);
   }
+  if(refusal && arena) { *refusal = push_str8_copy(arena, why); }
   uishell_store_follow_name(state, owner);
   if(accepted) { rd_request_frame(); }
   scratch_end(scratch);
@@ -2465,10 +2463,13 @@ uishell_store_migrate_name(UIShell_SidebarState *state, CFG_Node *owner)
     String8 mood = overlay->has_mood ? uishell_sidebar_string(overlay->mood) : str8_zero();
     String8 label = push_str8_copy(scratch.arena, uishell_store_setting(owner, str8_lit("label")));
     String8 theme = uishell_theme_code_from_name(scratch.arena, uishell_store_setting(owner, str8_lit("theme")));
+    // Before #676 the core was sent the theme's display name as the mood:
+    // sent again, it is its code name.
+    if(!theme.size) { theme = uishell_theme_code_from_name(scratch.arena, mood); }
     B32 sends[] = {label.size && !str8_match(label, name, 0), theme.size && !str8_match(theme, mood, 0)};
     String8 values[] = {label, theme};
     wheelhouse_overlay_free(overlay);
-    for EachElement(i, sends) { if(sends[i]) { uishell_store_send_name(state, owner, uishell_store_name_settings[i], values[i]); } }
+    for EachElement(i, sends) { if(sends[i]) { uishell_store_send_name(state, owner, uishell_store_name_settings[i], values[i], 0, 0, 0); } }
   }
   scratch_end(scratch);
 }
@@ -2505,7 +2506,7 @@ uishell_store_setting_write(CFG_Node *owner, String8 key, String8 value, B32 has
   // One the core never registered (a subject's opened while its records
   // weren't kept) is named as one without a subject.
   uishell_store_register(state, owner);
-  uishell_store_send_name(state, owner, key, has_value ? value : str8_zero());
+  uishell_store_send_name(state, owner, key, has_value ? value : str8_zero(), 0, 0, 0);
   return 1;
 }
 
@@ -2520,9 +2521,10 @@ uishell_store_entry_find(UIShell_SidebarState *state, UIShell_WorkspaceId id)
 internal UIShell_StoreEntry *uishell_store_entry(UIShell_SidebarState *state, UIShell_WorkspaceId id);
 internal CFG_NodePtrList uishell_store_owners(Arena *arena, CFG_Node *window);
 
-// Reads what the core says of each workspace's overlay, for the notices.
+// Reads what the core says of each workspace's overlay, for the notices,
+// and when `names_moved`, copies its name and mood.
 internal void
-uishell_store_read_overlay(UIShell_SidebarState *state, CFG_Node *window)
+uishell_store_read_overlay(UIShell_SidebarState *state, CFG_Node *window, B32 names_moved)
 {
   if(!state->store_overlay_arena) { state->store_overlay_arena = arena_alloc(); }
   Arena *arena = state->store_overlay_arena;
@@ -2546,8 +2548,10 @@ uishell_store_read_overlay(UIShell_SidebarState *state, CFG_Node *window)
     WheelhouseWorkspaceArrangement *arrangement = slots ? UIShell_StoreCall(state, wheelhouse_arrangement_get(state->core, workspace, 0)) : 0;
     entry->arrangement_flags = arrangement ? arrangement->flags : 0;
     wheelhouse_arrangement_free(arrangement);
-    WheelhouseOverlay *overlay = slots ? UIShell_StoreCall(state, wheelhouse_overlay_get(state->core, workspace, 0)) : 0;
+    B32 follow = names_moved && uishell_store_names_kept(state, n->v);
+    WheelhouseOverlay *overlay = slots || follow ? UIShell_StoreCall(state, wheelhouse_overlay_get(state->core, workspace, 0)) : 0;
     wheelhouse_slots_free(slots);
+    if(follow) { uishell_store_follow_overlay(n->v, overlay); }
     entry->departed = 0;
     entry->departed_count = 0;
     if(overlay)
@@ -3531,13 +3535,10 @@ uishell_workspace_store_sync(UIShell_SidebarState *state, CFG_Node *window, B32 
   CFG_NodePtrList owners = uishell_store_owners(scratch.arena, window);
   // Labels and themes are copied when the core's names move, not every sync.
   U64 names = UIShell_StoreCall(state, wheelhouse_workspace_name_generation(state->core, 0));
-  if(names != state->store_name_generation)
-  {
-    for(CFG_NodePtrNode *n = owners.first; n; n = n->next) { uishell_store_follow_name(state, n->v); }
-    state->store_name_generation = names;
-  }
+  B32 names_moved = names != state->store_name_generation;
+  state->store_name_generation = names;
   for(CFG_NodePtrNode *n = owners.first; n; n = n->next) { uishell_store_sync_owner(state, n->v, revision_moved); }
-  uishell_store_read_overlay(state, window);
+  uishell_store_read_overlay(state, window, names_moved);
   // Kept workspaces aren't materialized: their Slots wait until they open.
   for(CFG_NodePtrNode *n = owners.first; n; n = n->next)
   {

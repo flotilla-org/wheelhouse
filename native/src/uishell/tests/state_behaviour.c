@@ -2510,9 +2510,14 @@ entry_point(CmdLine *cmdline)
     String8 grove = rd_theme_preset_display_string_table[RD_ThemePreset_Grove];
     WheelhouseWorkspaceId id = uishell_sidebar_workspace(uishell_workspace_id_from_cfg(reviewer));
     U64 calls = state->store_calls;
+    // A settings edit leaves an Automation Endpoint's receipt alone.
+    uishell_workspace_lifecycle_request = 0x5eed;
+    uishell_workspace_lifecycle_refusal = str8_lit("an endpoint's refusal");
     state_setting_edit(reviewer, str8_lit("label"), str8_lit("Review"));
     state_setting_edit(reviewer, str8_lit("theme"), grove);
     StateCheck(state->store_calls > calls);
+    StateCheck(uishell_workspace_lifecycle_request == 0x5eed &&
+               str8_match(uishell_workspace_lifecycle_refusal, str8_lit("an endpoint's refusal"), 0));
     WheelhouseOverlay *overlay = wheelhouse_overlay_get(state->core, id, 0);
     StateCheck(overlay && overlay->has_name && str8_match(uishell_sidebar_string(overlay->name), str8_lit("Review"), 0) &&
                overlay->has_mood && str8_match(uishell_sidebar_string(overlay->mood), str8_lit("grove"), 0));
@@ -2557,6 +2562,13 @@ entry_point(CmdLine *cmdline)
     wheelhouse_overlay_free(overlay);
     // A profile saved before the core kept names has its workspaces' labels
     // and themes in this device's file: each is sent once, as the user's.
+    // One whose mood the core already has was sent its theme's display
+    // name: it is sent again as the code name.
+    String8 solarized = rd_theme_preset_display_string_table[RD_ThemePreset_SolarizedDark];
+    WheelhouseWorkspaceId seeded = uishell_sidebar_workspace(uishell_workspace_id_from_cfg(state_workspace_labelled(window, str8_lit("Workspace 1"))));
+    WheelhouseIntent seed = {.kind = WHEELHOUSE_INTENT_SET_WORKSPACE_MOOD, .workspace_id = seeded, .has_value = 1, .value = uishell_sidebar_text(solarized)};
+    StateCheck(wheelhouse_apply_intent(state->core, &seed, 0, 0) == WHEELHOUSE_INTENT_ACCEPTED);
+    state_frame(ws);
     rd_autosave();
     state_pump();
     presentation = data_from_file_path(scratch.arena, uishell_dashboard.presentation_path);
@@ -2572,6 +2584,12 @@ entry_point(CmdLine *cmdline)
     window = cfg_node_from_id(ws->cfg_id);
     reviewer = state_workspace_labelled(window, str8_lit("Old review"));
     StateCheck(reviewer != &cfg_nil_node);
+    overlay = wheelhouse_overlay_get(state->core, seeded, 0);
+    StateCheck(overlay && overlay->has_mood && str8_match(uishell_sidebar_string(overlay->mood), str8_lit("solarized_dark"), 0));
+    wheelhouse_overlay_free(overlay);
+    CFG_Node *seeded_node = state_workspace_labelled(window, str8_lit("Workspace 1"));
+    StateCheck(str8_match(uishell_store_setting(seeded_node, str8_lit("theme")), solarized, 0) && state_drawn_in(seeded_node, solarized));
+    state_setting_edit(seeded_node, str8_lit("theme"), str8_zero());
     overlay = wheelhouse_overlay_get(state->core, id, 0);
     StateCheck(overlay && overlay->has_name && str8_match(uishell_sidebar_string(overlay->name), str8_lit("Old review"), 0) &&
                overlay->has_mood && str8_match(uishell_sidebar_string(overlay->mood), str8_lit("solarized_dark"), 0));
@@ -2591,9 +2609,15 @@ entry_point(CmdLine *cmdline)
     StateCheck(wheelhouse_workspace_forget(state->core, late_id, 0));
     uishell_store_set_setting(late, str8_lit("label"), str8_lit("Late"));
     uishell_store_set_setting(late, str8_lit("theme"), grove);
-    StateCheck(uishell_store_register(state, late));
+    // Registered by the Automation Endpoint's rename as by Workspace
+    // Settings: the saved theme migrates, and the endpoint's name wins.
+    WheelhouseIngressIntent rename = {.name = {(U8 *)"rename-workspace", 16}, .has_value = 1, .value = {(U8 *)"Renamed late", 12}};
+    MemoryCopy(rename.workspace, late_ws.v, sizeof(rename.workspace));
+    WheelhouseIngressIntentApplied applied = {0};
+    String8 why = {0};
+    StateCheck(uishell_automation_apply_lifecycle(scratch.arena, window, &rename, &applied, &why) == 0);
     overlay = wheelhouse_overlay_get(state->core, late_id, 0);
-    StateCheck(overlay && overlay->has_name && str8_match(uishell_sidebar_string(overlay->name), str8_lit("Late"), 0) &&
+    StateCheck(overlay && overlay->has_name && str8_match(uishell_sidebar_string(overlay->name), str8_lit("Renamed late"), 0) &&
                overlay->has_mood && str8_match(uishell_sidebar_string(overlay->mood), str8_lit("grove"), 0));
     wheelhouse_overlay_free(overlay);
     StateCheck(uishell_workspace_close(window, late_ws, 0));

@@ -572,9 +572,18 @@ uishell_automation_apply_lifecycle(Arena *arena, CFG_Node *window, const Wheelho
     case WHEELHOUSE_INTENT_RENAME_WORKSPACE:
     case WHEELHOUSE_INTENT_SET_WORKSPACE_MOOD:
     {
+      // As Workspace Settings does: one the core never registered is named
+      // as one without a subject. The receipt is its own, not a lifecycle
+      // intent's.
+      UIShell_SidebarState *state = uishell_sidebar_window_state(window);
+      if(!state || !state->core) { *why = str8_lit("no window with a sidebar has that workspace"); return 422; }
+      uishell_store_register(state, workspace);
       String8 setting = kind == WHEELHOUSE_INTENT_RENAME_WORKSPACE ? str8_lit("label") : str8_lit("theme");
-      accepted = uishell_store_send_name(uishell_sidebar_window_state(window), workspace, setting, in->has_value ? value : str8_zero());
-    }break;
+      String8 refusal = {0};
+      if(!uishell_store_send_name(state, workspace, setting, in->has_value ? value : str8_zero(), arena, &applied->request, &refusal))
+      { *why = refusal; return 422; }
+      return 0;
+    }
     case WHEELHOUSE_INTENT_REMOVE_ENDED:
     {
       WheelhouseEntity entity = {{in->entity_provider.data, in->entity_provider.len}, {in->entity_kind.data, in->entity_kind.len},
