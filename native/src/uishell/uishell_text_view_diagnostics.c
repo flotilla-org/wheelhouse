@@ -274,6 +274,8 @@ internal B32
 uishell_text_view_layout_step(RD_WindowState *ws)
 {
   UIShell_TextDiagLayout *S = &uishell_text_diag_layout;
+  // TextCheck counts into a local `failures`: carried in from the first
+  // pass and the steps before, and stored back for the steps after.
   U32 failures = S->failures;
   U64 lines = S->line_count, appended = UISHELL_TEXT_DIAG_APPENDED;
   UI_State *saved_ui = ui_state, *saved_window_ui = ws->ui;
