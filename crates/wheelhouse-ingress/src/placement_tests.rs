@@ -3,25 +3,13 @@
 //! malformed ones refused.
 use hegel::generators as gs;
 use hegel::TestCase;
-use wheelhouse_core::automation::{Bounds, Kind, PanelAddress, State, ViewAddress, ViewOwner};
+use wheelhouse_core::automation::{Bounds, Kind, Node, PanelAddress, State, ViewAddress, ViewOwner};
 
 use super::*;
+use crate::automation::placement::*;
 
 fn borrow(s: &str) -> Text {
     Text { data: s.as_ptr(), len: s.len() }
-}
-
-fn format(parts: &AutomationIdParts) -> Option<String> {
-    let len = unsafe { wheelhouse_ingress_automation_id(parts, std::ptr::null_mut(), 0) };
-    if len == 0 {
-        return None;
-    }
-    // Too little room first: the length still says how much is needed.
-    let mut buffer = vec![0u8; len];
-    let short = unsafe { wheelhouse_ingress_automation_id(parts, buffer.as_mut_ptr(), len / 2) };
-    assert_eq!(short, len);
-    unsafe { wheelhouse_ingress_automation_id(parts, buffer.as_mut_ptr(), len) };
-    Some(String::from_utf8(buffer).unwrap())
 }
 
 /// A key: a number, a word, or one with the characters row keys have
@@ -34,57 +22,63 @@ fn draw_key(tc: &TestCase) -> String {
     }
 }
 
-// Every Automation ID the UI asks Rust for reads back, through the parsers
+// Every Automation ID the walk's parts make reads back, through the parsers
 // the endpoint's commands and intents use, as the thing its parts named: a
 // window and a workspace by ID, a panel by owner and key (its number when it
 // has no key), a View with its instance, a row by region and node key; a
 // tab strip is its panel's ID with `/tabs`; cards, overlays and tiles sit
-// under their window. The kinds, owners, keys and numbers are all drawn.
+// under their window. Parts that name nothing (no key where one is needed,
+// no owner) make no ID, and the walk refuses them. The kinds (one past each
+// end too), owners, keys and numbers are all drawn.
 #[hegel::test(test_cases = 300)]
 fn automation_ids_read_back_as_what_their_parts_name(tc: TestCase) {
     let id = WorkspaceId::from_bytes(tc.draw(gs::arrays(gs::integers::<u8>())));
     let other = WorkspaceId::from_bytes(tc.draw(gs::arrays(gs::integers::<u8>())));
-    let window_owned = tc.draw(gs::booleans());
-    let owner = if window_owned { ViewOwner::Window(id) } else { ViewOwner::Workspace(id) };
+    let owner_code = tc.draw(gs::integers::<u32>().max_value(AUTOMATION_OWNER_WINDOW));
     let keyless = tc.draw(gs::booleans());
     let key = if keyless { String::new() } else { draw_key(&tc) };
     let row = draw_key(&tc);
     let number = tc.draw(gs::integers::<u64>());
     let previous = tc.draw(gs::booleans());
-    let kind = tc.draw(gs::integers::<u32>().min_value(AUTOMATION_ID_WINDOW).max_value(AUTOMATION_ID_TILE + 1));
-    let parts = AutomationIdParts {
-        kind,
-        view: View {
-            owner: if window_owned { AUTOMATION_OWNER_WINDOW } else { AUTOMATION_OWNER_WORKSPACE },
-            id: id.to_bytes(),
-            key: borrow(&key),
-            previous: u32::from(previous),
-        },
-        number,
-        row: borrow(&row),
-        other: other.to_bytes(),
+    let kind = tc.draw(gs::integers::<u32>().max_value(PLACEMENT_TILE + 1));
+    let parts = IdParts { owner: owner_code, id: id.to_bytes(), key: &key, previous, number, row: &row, other: other.to_bytes() };
+    let formatted = parts.automation_id(kind);
+    assert_eq!(formatted.is_some(), parts.names(kind));
+    let owner = match owner_code {
+        AUTOMATION_OWNER_WORKSPACE => Some(ViewOwner::Workspace(id)),
+        AUTOMATION_OWNER_WINDOW => Some(ViewOwner::Window(id)),
+        _ => None,
     };
-    let formatted = format(&parts);
-    let panel_key = if keyless { number.to_string() } else { key.clone() };
-    let panel = PanelAddress { owner, id: panel_key };
-    match kind {
-        AUTOMATION_ID_WINDOW => assert_eq!(ViewOwner::from_automation_id(&formatted.unwrap()), Some(ViewOwner::Window(id))),
-        AUTOMATION_ID_WORKSPACE => assert_eq!(ViewOwner::from_automation_id(&formatted.unwrap()), Some(ViewOwner::Workspace(id))),
-        AUTOMATION_ID_PANEL => assert_eq!(PanelAddress::from_automation_id(&formatted.unwrap()), Some(panel)),
-        AUTOMATION_ID_TAB_STRIP => assert_eq!(formatted, Some(format!("{}/tabs", panel.automation_id()))),
-        AUTOMATION_ID_VIEW if keyless => assert_eq!(formatted, None),
-        AUTOMATION_ID_VIEW => {
-            assert_eq!(ViewAddress::from_automation_id(&formatted.unwrap()), Some(ViewAddress { owner, key: key.clone(), previous }))
+    let panel = owner.map(|owner| PanelAddress { owner, id: if keyless { number.to_string() } else { key.clone() } });
+    let expected = match kind {
+        PLACEMENT_WINDOW => Some(ViewOwner::Window(id).automation_id()),
+        PLACEMENT_WORKSPACE => Some(ViewOwner::Workspace(id).automation_id()),
+        PLACEMENT_PANEL => panel.as_ref().map(PanelAddress::automation_id),
+        PLACEMENT_TAB_STRIP => panel.as_ref().map(|panel| format!("{}/tabs", panel.automation_id())),
+        PLACEMENT_VIEW if keyless => None,
+        PLACEMENT_VIEW => owner.map(|owner| ViewAddress { owner, key: key.clone(), previous }.automation_id()),
+        PLACEMENT_SECTION | PLACEMENT_ROW | PLACEMENT_CARD | PLACEMENT_OVERLAY if keyless => None,
+        PLACEMENT_SECTION => Some(format!("section/{key}")),
+        PLACEMENT_ROW => Some(intents::Row { region: key.clone(), key: row.clone() }.automation_id()),
+        PLACEMENT_CARD => Some(format!("window/{id}/card/{key}")),
+        PLACEMENT_OVERLAY => Some(format!("window/{id}/overlay/{key}")),
+        PLACEMENT_TILE => Some(format!("window/{id}/overview/tile/{other}")),
+        _ => None,
+    };
+    assert_eq!(formatted, expected);
+    // And the parsers read them back as the parts.
+    match (kind, &formatted) {
+        (PLACEMENT_PANEL, Some(f)) => assert_eq!(PanelAddress::from_automation_id(f), panel),
+        (PLACEMENT_VIEW, Some(f)) => {
+            assert_eq!(ViewAddress::from_automation_id(f), owner.map(|owner| ViewAddress { owner, key: key.clone(), previous }))
         }
-        AUTOMATION_ID_SECTION | AUTOMATION_ID_ROW | AUTOMATION_ID_CARD | AUTOMATION_ID_OVERLAY if keyless => assert_eq!(formatted, None),
-        AUTOMATION_ID_SECTION => assert_eq!(formatted, Some(format!("section/{key}"))),
-        AUTOMATION_ID_ROW => {
-            assert_eq!(intents::Row::from_automation_id(&formatted.unwrap()), Some(intents::Row { region: key.clone(), key: row.clone() }))
+        (PLACEMENT_ROW, Some(f)) => {
+            assert_eq!(intents::Row::from_automation_id(f), Some(intents::Row { region: key.clone(), key: row.clone() }))
         }
-        AUTOMATION_ID_CARD => assert_eq!(formatted, Some(format!("window/{id}/card/{key}"))),
-        AUTOMATION_ID_OVERLAY => assert_eq!(formatted, Some(format!("window/{id}/overlay/{key}"))),
-        AUTOMATION_ID_TILE => assert_eq!(formatted, Some(format!("window/{id}/overview/tile/{other}"))),
-        _ => assert_eq!(formatted, None),
+        (PLACEMENT_WINDOW | PLACEMENT_WORKSPACE, Some(f)) => {
+            assert_eq!(ViewOwner::from_automation_id(f).map(|o| o.automation_id()), Some(f.clone()))
+        }
+        _ => {}
     }
 }
 
@@ -110,10 +104,14 @@ fn props() -> PlacementProps {
     }
 }
 
-fn record<'a>(id: &'a str, kind: &'a str, parent: usize, props: *const PlacementProps) -> PlacementNode {
+fn parts(key: &str, row: &str) -> AutomationIdParts {
+    AutomationIdParts { view: View { owner: 0, id: [7; 16], key: borrow(key), previous: 0 }, number: 0, row: borrow(row), other: [0; 16] }
+}
+
+fn record(kind: u32, id: AutomationIdParts, parent: usize, props: *const PlacementProps) -> PlacementNode {
     PlacementNode {
-        id: borrow(id),
-        kind: borrow(kind),
+        kind,
+        id,
         name: borrow(""),
         parent,
         x0: 0.4,
@@ -125,10 +123,17 @@ fn record<'a>(id: &'a str, kind: &'a str, parent: usize, props: *const Placement
     }
 }
 
-fn give(records: &[PlacementNode], settled: bool) -> automation::Build {
-    let mut out = automation::Build { valid: true, ..Default::default() };
-    unsafe { wheelhouse_ingress_automation_placement(&mut out, records.as_ptr(), records.len(), u32::from(settled)) };
-    out
+/// The tree `records` make for a still window, or `None` when refused.
+fn give(records: &[PlacementNode]) -> Option<Vec<Node>> {
+    let mut out = AutomationBuild { valid: true, ..Default::default() };
+    unsafe { wheelhouse_ingress_automation_placement(&mut out, records.as_ptr(), records.len(), 1) };
+    if !out.valid {
+        assert!(out.placement.is_empty(), "a refused walk left bytes");
+        return None;
+    }
+    let mut frames = Frames::default();
+    frames.settle(&out.placement);
+    frames.decode()
 }
 
 // A window's walk becomes its nodes, nested by parent index, with rounded
@@ -147,41 +152,58 @@ fn a_walk_becomes_the_windows_nodes() {
     let mut window = props();
     (window.has_screen, window.screen_x, window.screen_y, window.scale) = (1, 10.0, 20.0, 2.0);
     let records = [
-        record("window/w", "window", PLACEMENT_ROOT, &window),
-        record("section/r/row/k", "row", 0, &row),
-        record("window/w/overlay/palette", "overlay", 0, &overlay),
-        record("section/r/row/k/x", "tab_strip", 1, std::ptr::null()),
+        record(PLACEMENT_WINDOW, parts("", ""), PLACEMENT_ROOT, &window),
+        record(PLACEMENT_ROW, parts("r", "k"), 0, &row),
+        record(PLACEMENT_OVERLAY, parts("palette", ""), 0, &overlay),
+        record(PLACEMENT_CARD, parts("k", ""), 1, std::ptr::null()),
     ];
-    let out = give(&records, false);
-    assert!(out.valid);
-    let [placement] = &out.placement[..] else { panic!("one window") };
-    assert!(!placement.settled);
-    let w = &placement.window;
-    assert_eq!((w.kind, w.bounds), (Kind::Window, Some(Bounds { x: 0, y: 2, width: 101, height: 48 })));
-    assert_eq!(w.state, vec![State::Visible, State::Selected]);
+    let [w] = &give(&records).expect("a tree")[..] else { panic!("one window") };
+    let id = WorkspaceId::from_bytes([7; 16]);
+    assert_eq!(
+        (w.id.clone(), w.kind, w.bounds),
+        (format!("window/{id}"), Kind::Window, Some(Bounds { x: 0, y: 2, width: 101, height: 48 }))
+    );
+    assert_eq!(w.state, vec![State::Selected, State::Visible]);
     assert_eq!((w.props.screen_origin.map(|p| (p.x, p.y)), w.props.scale), (Some((10.0, 20.0)), Some(2.0)));
     let r = &w.children[0];
+    assert_eq!(r.id, "section/r/row/k");
     assert_eq!((r.props.role.as_deref(), r.props.depth), (Some("card"), Some(2)));
     assert_eq!(r.props.entity, Some(EntityRef::new("github", "issue", "7")));
     assert_eq!(r.props.workspace, Some(format!("workspace/{}", WorkspaceId::from_bytes([1; 16]))));
-    assert_eq!(r.children[0].id, "section/r/row/k/x");
+    assert_eq!(r.children[0].id, format!("window/{id}/card/k"));
     let o = &w.children[1];
-    assert_eq!((o.props.query.as_deref(), o.props.items.len(), o.durable), (Some("op"), 2, false));
+    assert_eq!(o.id, format!("window/{id}/overlay/palette"));
+    assert_eq!(
+        (o.props.query.as_deref(), o.props.items.clone(), o.durable),
+        (Some("op"), vec!["command/open_url".to_owned(), "command/split_panel".to_owned()], false)
+    );
 }
 
-// A record the UI can't mean is refused, and the frame's build with it:
-// a kind or role that isn't one, an empty ID, or a parent after its child.
+// A walk the UI can't mean is refused, leaving the frame's bytes as they
+// were: a kind or role that isn't one, parts that name nothing, text that
+// isn't UTF-8, or a parent after its child.
 #[test]
 fn malformed_records_are_refused() {
     let mut bad_role = props();
     bad_role.role = borrow("tile");
-    let cases: [&[PlacementNode]; 4] = [
-        &[record("window/w", "pane", PLACEMENT_ROOT, std::ptr::null())],
-        &[record("window/w", "row", PLACEMENT_ROOT, &bad_role)],
-        &[record("", "window", PLACEMENT_ROOT, std::ptr::null())],
-        &[record("window/w", "window", 1, std::ptr::null()), record("window/w/x", "card", PLACEMENT_ROOT, std::ptr::null())],
+    let bad = [0xff_u8];
+    let not_text = Text { data: bad.as_ptr(), len: 1 };
+    let cases: [&[PlacementNode]; 5] = [
+        &[record(PLACEMENT_TILE + 1, parts("", ""), PLACEMENT_ROOT, std::ptr::null())],
+        &[record(PLACEMENT_ROW, parts("r", "k"), PLACEMENT_ROOT, &bad_role)],
+        &[record(PLACEMENT_SECTION, parts("", ""), PLACEMENT_ROOT, std::ptr::null())],
+        &[record(
+            PLACEMENT_SECTION,
+            AutomationIdParts { view: View { owner: 0, id: [0; 16], key: not_text, previous: 0 }, ..parts("", "") },
+            PLACEMENT_ROOT,
+            std::ptr::null(),
+        )],
+        &[
+            record(PLACEMENT_WINDOW, parts("", ""), 1, std::ptr::null()),
+            record(PLACEMENT_CARD, parts("x", ""), PLACEMENT_ROOT, std::ptr::null()),
+        ],
     ];
     for records in cases {
-        assert!(!give(records, true).valid);
+        assert_eq!(give(records), None);
     }
 }

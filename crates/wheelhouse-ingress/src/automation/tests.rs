@@ -2,7 +2,10 @@ use super::*;
 use hegel::generators as gs;
 use hegel::TestCase;
 use serde_json::{json, Value};
-use wheelhouse_core::automation::Bounds;
+use wheelhouse_core::automation::placement::strip_bounds;
+
+use super::placement::{encode_window, Frames, PLACEMENT_PANEL, PLACEMENT_WINDOW};
+use crate::{AutomationIdParts, PlacementNode, Text, View, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ROOT};
 
 const A: &str = "workspace/00000000-0000-0000-0000-00000000000a";
 const B: &str = "workspace/00000000-0000-0000-0000-00000000000b";
@@ -55,7 +58,7 @@ pub(super) fn build(mut nodes: Vec<Node>, screens: bool) -> Build {
             }
         });
     }
-    Build { workspaces: nodes, terminals, ..Build::default() }
+    Build { workspaces: nodes, terminals, valid: true, ..Build::default() }
 }
 
 fn published(nodes: Vec<Node>) -> Published {
@@ -129,34 +132,82 @@ fn the_size_cap_drops_terminal_text_first() {
     assert_eq!(fit(Cow::Owned(tree), within(100)), None);
 }
 
-/// A window's placement: the window, and a panel at `x`.
-fn window(id: &str, x: i64) -> Node {
-    let mut panel = Node::new(format!("{A}/panel/2"), Kind::Panel);
-    panel.bounds = Some(Bounds { x, y: 0, width: 10, height: 10 });
-    let mut window = Node::new(format!("window/{id}"), Kind::Window);
-    window.bounds = Some(Bounds { x: 0, y: 0, width: 100, height: 100 });
-    window.children.push(panel);
-    window
+fn no_text() -> Text {
+    Text { data: std::ptr::null(), len: 0 }
+}
+
+/// Window `n`'s walk, as the UI gives it: the window, 100 square, and
+/// A's panel 2 at `x`; its camera `settled` or in a flight.
+fn walk(n: u8, x: f32, settled: bool, out: &mut Vec<u8>) {
+    let a = A.strip_prefix("workspace/").unwrap().parse::<WorkspaceId>().unwrap().to_bytes();
+    let parts = |owner, id, number| AutomationIdParts {
+        view: View { owner, id, key: no_text(), previous: 0 },
+        number,
+        row: no_text(),
+        other: [0; 16],
+    };
+    let record = |kind, id, parent, x0: f32, x1: f32| PlacementNode {
+        kind,
+        id,
+        name: no_text(),
+        parent,
+        x0,
+        y0: 0.0,
+        x1,
+        y1: 10.0,
+        state: 0,
+        props: std::ptr::null(),
+    };
+    let records = [
+        record(PLACEMENT_WINDOW, parts(0, [n; 16], 0), PLACEMENT_ROOT, 0.0, 100.0),
+        record(PLACEMENT_PANEL, parts(AUTOMATION_OWNER_WORKSPACE, a, 2), 0, x, x + 10.0),
+    ];
+    // The records borrow nothing past the call.
+    assert!(unsafe { encode_window(&records, settled, out) });
+}
+
+/// The Placement Tree of still windows, each `(n, x)` as [`walk`] has it.
+fn placed(windows: &[(u8, f32)]) -> Vec<Node> {
+    let mut raw = Vec::new();
+    for &(n, x) in windows {
+        walk(n, x, true, &mut raw);
+    }
+    let mut frames = Frames::default();
+    frames.settle(&raw);
+    frames.decode().unwrap()
+}
+
+fn window_id(n: u8) -> String {
+    format!("window/{}", WorkspaceId::from_bytes([n; 16]))
 }
 
 // The generation never goes down, and moves exactly when either tree
 // differs from the last frame's: semantic shapes and placement shapes are
 // drawn apart, so a frame may change either, both or neither. Screens
-// alone don't count.
+// alone don't count. A stream is open and wants the Placement Tree.
 #[hegel::test(test_cases = 200)]
 fn the_generation_only_increases_and_moves_only_on_change(tc: TestCase) {
+    extern "C" fn wake() {}
+    let automation = Automation::new(wake);
+    automation.streams.store(1, SeqCst);
+    automation.placement.store(1, SeqCst);
     let shapes = [nodes(), nodes()[..1].to_vec(), Vec::new()];
-    let placements = [vec![window("a", 0)], vec![window("a", 5)], vec![window("a", 0), window("b", 0)], Vec::new()];
+    let placements: [&[(u8, f32)]; 4] = [&[(1, 0.0)], &[(1, 5.0)], &[(1, 0.0), (2, 0.0)], &[]];
     let mut generation = Generation::default();
     let mut last = None;
     for _ in 0..tc.draw(gs::integers::<usize>().max_value(12)) {
         let shape = tc.draw(gs::integers::<usize>().max_value(2));
         let placement = tc.draw(gs::integers::<usize>().max_value(3));
-        let nodes = build(shapes[shape].clone(), tc.draw(gs::booleans())).assemble().semantic;
+        let screens = tc.draw(gs::booleans());
         let before = generation.generation;
-        let moved = generation.observe(&nodes, &placements[placement]);
+        frame_end(&automation, &mut generation, AUTOMATION_FULL, false, |_, out| {
+            *out = build(shapes[shape].clone(), screens);
+            for &(n, x) in placements[placement] {
+                walk(n, x, true, &mut out.placement);
+            }
+            true
+        });
         let changed = last != Some((shape, placement));
-        assert_eq!(moved, changed);
         assert_eq!(generation.generation, before + u64::from(changed));
         last = Some((shape, placement));
     }
@@ -168,24 +219,27 @@ fn the_generation_only_increases_and_moves_only_on_change(tc: TestCase) {
 // frame draws whether the camera is still and where the panel is.
 #[hegel::test(test_cases = 200)]
 fn a_window_in_flight_keeps_its_settled_placement(tc: TestCase) {
-    let mut generation = Generation::default();
-    let mut still: Option<Node> = None;
+    let mut frames = Frames::default();
+    let mut still: Option<f32> = None;
+    let mut raw = Vec::new();
     for _ in 0..tc.draw(gs::integers::<usize>().max_value(10)) {
-        let walked = window("a", tc.draw(gs::integers::<i64>().min_value(0).max_value(3)));
+        let x = f32::from(tc.draw(gs::integers::<u8>().max_value(3)));
         let settled = tc.draw(gs::booleans());
-        let placed = generation.settle(vec![WindowPlacement { window: walked.clone(), settled }]);
-        let expected = match (settled, &still) {
-            (true, _) => walked.clone(),
-            (false, Some(kept)) => kept.clone(),
+        raw.clear();
+        walk(1, x, settled, &mut raw);
+        frames.settle(&raw);
+        let expected = match (settled, still) {
+            (true, _) => placed(&[(1, x)]),
+            (false, Some(kept)) => placed(&[(1, kept)]),
             (false, None) => {
-                let mut bare = walked.clone();
-                strip_bounds(&mut bare);
+                let mut bare = placed(&[(1, x)]);
+                bare.iter_mut().for_each(strip_bounds);
                 bare
             }
         };
-        assert_eq!(placed, vec![expected]);
+        assert_eq!(frames.decode().unwrap(), expected);
         if settled {
-            still = Some(walked);
+            still = Some(x);
         }
     }
 }
@@ -201,7 +255,8 @@ struct Endpoint {
     stop: Arc<std::sync::atomic::AtomicBool>,
     automation: Arc<Automation>,
     tree: Arc<std::sync::Mutex<Vec<Node>>>,
-    placement: Arc<std::sync::Mutex<Vec<WindowPlacement>>>,
+    /// Each window's `(n, x)`, as [`walk`] has it.
+    placement: Arc<std::sync::Mutex<Vec<(u8, f32)>>>,
     mode: Arc<AtomicU32>,
     screens: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -226,7 +281,7 @@ impl Endpoint {
             runtime.block_on(async move { axum::serve(tokio::net::UnixListener::from_std(listener).unwrap(), routes).await.unwrap() });
         });
         let tree = Arc::new(std::sync::Mutex::new(nodes()));
-        let placement = Arc::new(std::sync::Mutex::new(vec![WindowPlacement { window: window("a", 0), settled: true }]));
+        let placement = Arc::new(std::sync::Mutex::new(vec![(1, 0.0)]));
         let mode = Arc::new(AtomicU32::new(AUTOMATION_FULL));
         let screens = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -243,11 +298,13 @@ impl Endpoint {
         endpoint.frames = Some(std::thread::spawn(move || {
             let mut generation = Generation::default();
             while !stop.load(SeqCst) {
-                frame_end(&automation, &mut generation, mode.load(SeqCst), false, |asked| {
+                frame_end(&automation, &mut generation, mode.load(SeqCst), false, |asked, out| {
                     screens.store(asked, SeqCst);
-                    let mut built = build(tree.lock().unwrap().clone(), asked);
-                    built.placement = placement.lock().unwrap().clone();
-                    Some(built)
+                    *out = build(tree.lock().unwrap().clone(), asked);
+                    for &(n, x) in placement.lock().unwrap().iter() {
+                        walk(n, x, true, &mut out.placement);
+                    }
+                    true
                 });
                 std::thread::sleep(Duration::from_millis(10));
             }
@@ -414,9 +471,9 @@ fn the_placement_tree_reads_and_streams_when_asked() {
     let (status, _, body) = endpoint.read("/v1/observed/placement", "");
     assert_eq!(status, 200);
     let tree: Tree = serde_json::from_slice(&body).unwrap();
-    assert_eq!(tree.nodes, vec![window("a", 0)]);
-    let (status, _, body) = endpoint.read("/v1/observed/placement?root=window/a", "");
-    assert_eq!((status, serde_json::from_slice::<Tree>(&body).unwrap().nodes[0].id.as_str()), (200, "window/a"));
+    assert_eq!(tree.nodes, placed(&[(1, 0.0)]));
+    let (status, _, body) = endpoint.read(&format!("/v1/observed/placement?root={}", window_id(1)), "");
+    assert_eq!((status, serde_json::from_slice::<Tree>(&body).unwrap().nodes[0].id.clone()), (200, window_id(1)));
     assert_eq!(endpoint.read("/v1/observed/placement?root=window/none", "").0, 404);
 
     let (_, _, mut both) = endpoint.get("/v1/observed/events?include=placement", "");
@@ -424,12 +481,12 @@ fn the_placement_tree_reads_and_streams_when_asked() {
     let first = next(&mut both, wait).unwrap();
     assert!(matches!(first.event, Event::Snapshot { .. }));
     let Event::Placement { tree } = next(&mut both, wait).unwrap().event else { panic!("no placement event") };
-    assert_eq!(tree.nodes, vec![window("a", 0)]);
+    assert_eq!(tree.nodes, placed(&[(1, 0.0)]));
     snapshot(next(&mut semantic, wait).unwrap());
 
-    endpoint.placement.lock().unwrap()[0].window = window("a", 7);
+    endpoint.placement.lock().unwrap()[0].1 = 7.0;
     let Event::Placement { tree } = next(&mut both, wait).unwrap().event else { panic!("a snapshot for a placement change") };
-    assert_eq!(tree.nodes, vec![window("a", 7)]);
+    assert_eq!(tree.nodes, placed(&[(1, 7.0)]));
     assert!(tree.generation > first_generation(&first));
     assert_eq!(next(&mut semantic, Duration::from_millis(300)), None, "a placement change reached a semantic stream");
 
@@ -439,10 +496,10 @@ fn the_placement_tree_reads_and_streams_when_asked() {
     assert_eq!(snapshot(next(&mut semantic, wait).unwrap()).nodes[1].name.as_deref(), Some("renamed"));
 
     // A root in the Placement Tree only: its placement events, no snapshots.
-    let (status, _, mut rooted) = endpoint.get("/v1/observed/events?include=placement&root=window/a", "");
+    let (status, _, mut rooted) = endpoint.get(&format!("/v1/observed/events?include=placement&root={}", window_id(1)), "");
     assert_eq!(status, 200);
     let Event::Placement { tree } = next(&mut rooted, wait).unwrap().event else { panic!("a snapshot without its root") };
-    assert_eq!(tree.nodes[0].id, "window/a");
+    assert_eq!(tree.nodes[0].id, window_id(1));
 }
 
 #[cfg(unix)]
@@ -508,7 +565,10 @@ fn reads_answer_from_the_next_frame() {
 fn an_unknown_mode_is_off() {
     extern "C" fn wake() {}
     let automation = Automation::new(wake);
-    frame_end(&automation, &mut Generation::default(), AUTOMATION_FULL + 1, false, |screens| Some(build(nodes(), screens)));
+    frame_end(&automation, &mut Generation::default(), AUTOMATION_FULL + 1, false, |screens, out| {
+        *out = build(nodes(), screens);
+        true
+    });
     assert_eq!(automation.mode.load(SeqCst), AUTOMATION_OFF);
 }
 
@@ -604,9 +664,15 @@ fn a_change_waits_for_its_screens() {
     automation.streams.store(1, SeqCst);
     automation.screen_streams.store(1, SeqCst);
     let mut generation = Generation::default();
-    frame_end(&automation, &mut generation, AUTOMATION_FULL, false, |screens| (!screens).then(|| build(nodes(), false)));
+    frame_end(&automation, &mut generation, AUTOMATION_FULL, false, |screens, out| {
+        *out = build(nodes(), false);
+        !screens
+    });
     assert!(automation.published.borrow().tree.is_none(), "published without its screens");
-    frame_end(&automation, &mut generation, AUTOMATION_FULL, false, |screens| Some(build(nodes(), screens)));
+    frame_end(&automation, &mut generation, AUTOMATION_FULL, false, |screens, out| {
+        *out = build(nodes(), screens);
+        true
+    });
     let published = automation.published.borrow().clone();
     assert_eq!(published.tree.as_deref(), Some(&nodes()));
 }

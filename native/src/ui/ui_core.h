@@ -389,7 +389,8 @@ typedef U64 UI_BoxFlags;
 
 //- Automation annotations: what the app says a box is, for the Automation
 // Endpoint's Placement Tree and, later, AccessKit. The toolkit keeps and
-// walks them; every string and kind is the app's.
+// walks them; the kind and the record are the app's. Small and fixed, from
+// the build arena, as the box's other equips are.
 typedef U32 UI_AnnotationFlags;
 enum
 {
@@ -403,9 +404,7 @@ enum
 typedef struct UI_Annotation UI_Annotation;
 struct UI_Annotation
 {
-  String8 id;
-  String8 kind;
-  String8 name;
+  U32 kind;
   UI_AnnotationFlags flags;
   // The app's own record for the node; it must last the build.
   void *user;

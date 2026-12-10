@@ -112,6 +112,7 @@
 #include "uishell/uishell_rich_text.c"
 #include "uishell/uishell_agent_documents.c"
 #include "uishell/uishell_jackstay.c"
+#include "uishell/uishell_placement.c"
 #include "shell/shell_inc.c"
 #include "uishell/uishell_automation.c"
 #include "uishell/uishell_jackstay_diagnostics.c"
@@ -182,6 +183,9 @@ frame(void)
     uishell_jackstay_tick(1,0);
     uishell_overview_benchmark_begin();
     uishell_terminal_retire_gestures(0);
+    // Boxes are annotated for the Placement Tree only while a client wants it.
+    uishell_placement_annotating = uishell_placement_forced ||
+      (uishell_ingress != 0 && wheelhouse_ingress_automation_placement_wanted(uishell_ingress));
     rd_frame();
     uishell_terminal_retire_gestures(1);
     uishell_cleat_attachments_end_frame();

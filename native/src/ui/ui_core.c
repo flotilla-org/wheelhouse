@@ -1360,6 +1360,9 @@ ui_end_build(void)
     {
       ui_layout_root(ui_state->root, axis);
     }
+    // Layout places children in their parents; the root, at the window's
+    // origin, has the window's size, so a walk reads it as the window.
+    ui_state->root->rect = r2f32p(0, 0, ui_state->root->fixed_size.x, ui_state->root->fixed_size.y);
   }
   
   //- rjf: close ctx menu if untouched
@@ -3003,11 +3006,8 @@ ui_box_equip_custom_draw(UI_Box *box, UI_BoxCustomDrawFunctionType *custom_draw,
 internal void
 ui_box_equip_annotation(UI_Box *box, UI_Annotation *annotation)
 {
-  UI_Annotation *copy = push_array(ui_build_arena(), UI_Annotation, 1);
+  UI_Annotation *copy = push_array_no_zero(ui_build_arena(), UI_Annotation, 1);
   *copy = *annotation;
-  copy->id = push_str8_copy(ui_build_arena(), annotation->id);
-  copy->kind = push_str8_copy(ui_build_arena(), annotation->kind);
-  copy->name = push_str8_copy(ui_build_arena(), annotation->name);
   box->annotation = copy;
 }
 

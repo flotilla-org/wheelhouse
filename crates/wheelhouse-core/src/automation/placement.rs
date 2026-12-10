@@ -1,7 +1,9 @@
 //! The Placement Tree (#564; docs/protocol/automation-endpoint.md): what a
 //! frontend drew where. The frontend walks its annotated boxes after layout
 //! and gives them parents first, each with the index of its nearest
-//! annotated ancestor; [`nest`] makes the tree. Only leaf panels are drawn as
+//! annotated ancestor; [`nest`] makes the tree. A node drawn in pieces (a
+//! sidebar section's header and its body) is annotated on each; the pieces
+//! are joined. Only leaf panels are drawn as
 //! boxes, so [`nest_panels`] puts a workspace's under the splits its
 //! Semantic Tree node has.
 use std::collections::HashMap;
@@ -41,7 +43,37 @@ pub fn nest(placed: Vec<Placed>) -> Result<Vec<Node>, Malformed> {
             node.children = kids;
         }
     }
-    Ok(roots.into_iter().filter_map(|root| nodes[root].take()).collect())
+    Ok(join(roots.into_iter().filter_map(|root| nodes[root].take()).collect()))
+}
+
+/// Siblings with one ID are pieces of one node, where the first piece was:
+/// bounded by all of them, in every state any is, holding what each holds.
+fn join(siblings: Vec<Node>) -> Vec<Node> {
+    let mut joined: Vec<Node> = Vec::with_capacity(siblings.len());
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for node in siblings {
+        let Some(&index) = at.get(&node.id) else {
+            at.insert(node.id.clone(), joined.len());
+            joined.push(node);
+            continue;
+        };
+        let first = &mut joined[index];
+        first.bounds = match (first.bounds, node.bounds) {
+            (Some(a), Some(b)) => Some(a.union(b)),
+            (a, b) => a.or(b),
+        };
+        for state in node.state {
+            if !first.state.contains(&state) {
+                first.state.push(state);
+            }
+        }
+        first.state.sort();
+        first.children.extend(node.children);
+    }
+    for node in &mut joined {
+        node.children = join(std::mem::take(&mut node.children));
+    }
+    joined
 }
 
 /// The tab strip of the panel `panel`: `<panel>/tabs`.
@@ -65,7 +97,7 @@ pub fn nest_panels(workspace: &mut Node, semantic: &Node) {
                 panels.insert(child.id.clone(), child);
             }
             Kind::TabStrip => strips.push(child),
-            _ => order.push(Slot::Other(child)),
+            _ => order.push(Slot::Other(Box::new(child))),
         }
     }
     for strip in strips {
@@ -77,14 +109,14 @@ pub fn nest_panels(workspace: &mut Node, semantic: &Node) {
                 }
                 panel.children.insert(0, strip);
             }
-            None => order.push(Slot::Other(strip)),
+            None => order.push(Slot::Other(Box::new(strip))),
         }
     }
     let trees: Vec<Node> = semantic.children.iter().filter(|n| n.kind == Kind::Panel).filter_map(|n| split(n, &mut panels)).collect();
     let mut trees = Some(trees);
     for slot in order {
         match slot {
-            Slot::Other(node) => workspace.children.push(node),
+            Slot::Other(node) => workspace.children.push(*node),
             Slot::Panel(id) => {
                 // The panel trees go where the first panel was drawn.
                 if let Some(trees) = trees.take() {
@@ -100,7 +132,7 @@ pub fn nest_panels(workspace: &mut Node, semantic: &Node) {
 
 enum Slot {
     Panel(String),
-    Other(Node),
+    Other(Box<Node>),
 }
 
 /// The placed panel `semantic` names, or the split it is holding what is

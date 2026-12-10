@@ -28,10 +28,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use wheelhouse_core::{
-    automation::{
-        placement::{nest_panels, strip_bounds},
-        Cursor, Kind, Node, State as Flag, Terminal,
-    },
+    automation::{placement::nest_panels, Cursor, Kind, Node, State as Flag, Terminal},
     EntityRef, WorkspaceId,
 };
 
@@ -176,6 +173,9 @@ pub struct Automation {
     /// Streams that asked for terminal text: the UI gives screens only when
     /// the tree has changed.
     pub screen_streams: AtomicUsize,
+    /// Reads waiting for the Placement Tree and streams that asked for it:
+    /// while there are none, the UI neither annotates nor walks its boxes.
+    pub placement: AtomicUsize,
     pub published: watch::Sender<Arc<Published>>,
     /// The command tables, as the UI gave them once.
     pub commands: OnceLock<Vec<commands::Command>>,
@@ -192,6 +192,7 @@ impl Automation {
             streams: AtomicUsize::new(0),
             screens: AtomicUsize::new(0),
             screen_streams: AtomicUsize::new(0),
+            placement: AtomicUsize::new(0),
             published: watch::channel(Arc::default()).0,
             commands: OnceLock::new(),
             queued: Mutex::new(Vec::new()),
@@ -203,14 +204,16 @@ impl Automation {
         format!("{}:{generation}", instance_uuid())
     }
 
-    /// The tree as of the UI's next frame, with `screens` if asked: 404
-    /// while automation is off, 503 when no frame comes in time.
-    async fn fresh(self: &Arc<Self>, screens: bool) -> Result<Arc<Published>, StatusCode> {
+    /// The trees as of the UI's next frame, with `screens` and the
+    /// `placement` if asked: 404 while automation is off, 503 when no frame
+    /// comes in time.
+    async fn fresh(self: &Arc<Self>, screens: bool, placement: bool) -> Result<Arc<Published>, StatusCode> {
         if self.mode.load(SeqCst) == AUTOMATION_OFF {
             return Err(StatusCode::NOT_FOUND);
         }
         // Counted before the ticket, so the frame that serves it sees it.
         let _screens = screens.then(|| Held::new(self, |a| &a.screens));
+        let _placement = placement.then(|| Held::new(self, |a| &a.placement));
         let mut published = self.published.subscribe();
         let ticket = self.requested.fetch_add(1, SeqCst) + 1;
         (self.wake)();
@@ -262,7 +265,7 @@ async fn placement(State(automation): State<Arc<Automation>>, Query(params): Que
 
 async fn read(automation: Arc<Automation>, params: Params, headers: HeaderMap, which: Which) -> Response {
     let cbor = cbor_wanted(&headers);
-    let published = match automation.fresh(params.terminal_text()).await {
+    let published = match automation.fresh(params.terminal_text(), which == Which::Placement).await {
         Ok(published) => published,
         Err(status) => return status.into_response(),
     };
@@ -278,7 +281,7 @@ async fn caller(State(automation): State<Arc<Automation>>, Query(params): Query<
         return (StatusCode::BAD_REQUEST, "session is required").into_response();
     };
     // `self` gives no screens.
-    let published = match automation.fresh(false).await {
+    let published = match automation.fresh(false, false).await {
         Ok(published) => published,
         Err(status) => return status.into_response(),
     };
@@ -325,7 +328,10 @@ async fn events(State(automation): State<Arc<Automation>>, Query(params): Query<
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let screens = params.terminal_text().then(|| Held::new(&automation, |a| &a.screen_streams));
-    let published = match automation.fresh(params.terminal_text()).await {
+    let placement = params.includes("placement");
+    // Held with the stream, so every frame walks while it is open.
+    let screens = (screens, placement.then(|| Held::new(&automation, |a| &a.placement)));
+    let published = match automation.fresh(params.terminal_text(), placement).await {
         Ok(published) => published,
         Err(status) => return status.into_response(),
     };
@@ -501,7 +507,9 @@ fn caller_views(workspaces: &[Node], session: &str, root: Option<&str>) -> Optio
 
 /// The trees as the UI gives them at a frame's end: each core's workspaces,
 /// which workspaces windows show, which View has focus, what it knows of
-/// terminals, and what each window drew where.
+/// terminals, and what each window drew where, as bytes
+/// (placement::encode_window). Kept across frames and cleared, so its
+/// buffers are reused.
 #[derive(Default)]
 pub struct Build {
     pub workspaces: Vec<Node>,
@@ -510,24 +518,8 @@ pub struct Build {
     pub terminals: Vec<(String, Terminal)>,
     /// The Automation IDs of the Views keys go to, one per window at most.
     pub focused: Vec<String>,
-    pub placement: Vec<WindowPlacement>,
+    pub placement: Vec<u8>,
     pub valid: bool,
-}
-
-/// One window's Placement Tree as its walk gave it, and whether its camera
-/// is still: not in a flight.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WindowPlacement {
-    pub window: Node,
-    pub settled: bool,
-}
-
-/// A frame's trees: the Semantic Tree without its screens, each window's
-/// placement, and the screens apart until the tree has been compared.
-pub struct Assembled {
-    pub semantic: Vec<Node>,
-    pub placement: Vec<WindowPlacement>,
-    pub screens: Screens,
 }
 
 /// The terminals' screens, by the View's Automation ID, apart from the tree
@@ -535,20 +527,29 @@ pub struct Assembled {
 pub struct Screens(HashMap<String, (Option<Vec<String>>, Option<Cursor>)>);
 
 impl Build {
+    /// Empty, keeping its buffers' room.
+    pub fn clear(&mut self) {
+        self.workspaces.clear();
+        self.selected.clear();
+        self.terminals.clear();
+        self.focused.clear();
+        self.placement.clear();
+        self.valid = true;
+    }
+
     /// The Semantic Tree, with what the UI knows merged into its nodes, all
-    /// but the screens, which it gives apart; and each window's placement,
-    /// a shown workspace's panels under its splits.
-    pub fn assemble(self) -> Assembled {
+    /// but the screens, which it gives apart.
+    pub fn assemble(&mut self) -> (Vec<Node>, Screens) {
         let mut screens = HashMap::new();
         let terminals: HashMap<_, _> = self
             .terminals
-            .into_iter()
+            .drain(..)
             .map(|(id, mut known)| {
                 screens.insert(id.clone(), (known.text.take(), known.cursor.take()));
                 (id, known)
             })
             .collect();
-        let mut nodes = self.workspaces;
+        let mut nodes = std::mem::take(&mut self.workspaces);
         for workspace in &mut nodes {
             if self.selected.iter().any(|id| workspace.id == format!("workspace/{id}")) {
                 workspace.state.push(Flag::Selected);
@@ -565,18 +566,22 @@ impl Build {
                 }
             });
         }
-        let mut placement = self.placement;
-        for window in &mut placement {
-            window.window.visit_mut(&mut |node| {
-                if node.kind != Kind::Workspace {
-                    return;
-                }
-                if let Some(semantic) = nodes.iter().find(|semantic| semantic.id == node.id) {
-                    nest_panels(node, semantic);
-                }
-            });
-        }
-        Assembled { semantic: nodes, placement, screens: Screens(screens) }
+        (nodes, Screens(screens))
+    }
+}
+
+/// Each window's placement, a shown workspace's panels under the splits
+/// its Semantic Tree node has.
+fn nest_workspaces(windows: &mut [Node], semantic: &[Node]) {
+    for window in windows {
+        window.visit_mut(&mut |node| {
+            if node.kind != Kind::Workspace {
+                return;
+            }
+            if let Some(semantic) = semantic.iter().find(|semantic| semantic.id == node.id) {
+                nest_panels(node, semantic);
+            }
+        });
     }
 }
 
@@ -596,72 +601,53 @@ impl Screens {
 
 /// Change detection: the generation moves when either tree, the Semantic
 /// Tree compared before its screens are merged, differs from the last one
-/// built.
+/// built. Its buffers are reused from frame to frame.
 #[derive(Default)]
 pub struct Generation {
     pub generation: u64,
-    last: Option<Vec<u8>>,
-    /// Each window's placement as of when its camera was last still.
-    settled: HashMap<String, Node>,
+    semantic: Vec<u8>,
+    last: Vec<u8>,
+    stale: bool,
+    placement: placement::Frames,
+    /// The last Placement Tree built, while a client wants it.
+    tree: Option<Arc<Vec<Node>>>,
+    build: Build,
 }
 
 impl Generation {
     /// Forget the last trees, so the next ones count as a change.
     pub fn forget(&mut self) {
-        self.last = None;
+        self.stale = true;
+        self.placement.forget();
     }
 
-    /// The windows' Placement Tree. A window whose camera is in a flight
-    /// keeps what it had when the camera was last still, so its bounds
-    /// don't move until the camera settles; one never seen still has no
-    /// bounds.
-    pub fn settle(&mut self, windows: Vec<WindowPlacement>) -> Vec<Node> {
-        let mut settled = HashMap::new();
-        let nodes = windows
-            .into_iter()
-            .map(|WindowPlacement { mut window, settled: still }| {
-                if !still {
-                    match self.settled.remove(&window.id) {
-                        Some(kept) => window = kept,
-                        None => strip_bounds(&mut window),
-                    }
-                }
-                settled.insert(window.id.clone(), window.clone());
-                window
-            })
-            .collect();
-        self.settled = settled;
-        nodes
-    }
-
-    /// Compare the trees with the last ones; whether the generation moved.
-    pub fn observe(&mut self, semantic: &[Node], placement: &[Node]) -> bool {
+    /// Compare the Semantic Tree with the last one; whether it changed.
+    fn observe(&mut self, semantic: &[Node]) -> bool {
+        self.semantic.clear();
         // Called from C, so no panics: a tree that won't serialise counts as
         // changed.
-        let bytes = serde_json::to_vec(&(semantic, placement)).ok();
-        let changed = bytes.is_none() || self.last != bytes;
+        let written = serde_json::to_writer(&mut self.semantic, semantic).is_ok();
+        let changed = !written || self.stale || self.semantic != self.last;
         if changed {
-            self.generation += 1;
-            self.last = bytes;
+            std::mem::swap(&mut self.semantic, &mut self.last);
+            self.stale = !written;
         }
         changed
     }
 }
 
 /// The UI's side, at each frame's end: note the setting, and while a read
-/// waits or a stream is open, build the trees with `build`, compare them,
-/// and publish them if a read waits or they changed. `build` is told whether
-/// to give screens: when a waiting read asked, or when a tree changed and a
-/// stream asked. It gives `None` when the trees aren't available now; reads
-/// then time out. A setting it doesn't know is taken as off. `settling` is
-/// that this frame did commands or intents, whose cursor must follow what
-/// they did.
+/// waits or a stream is open, have `build` fill the trees in (with screens,
+/// if a waiting read asked), and publish them if a read waits or they
+/// changed. `build` gives false when there is nothing to publish this frame.
+/// Nothing is allocated here on a frame where nothing is wanted, or nothing
+/// changed and no read waits, beyond what `build` does.
 pub fn frame_end(
     automation: &Automation,
     generation: &mut Generation,
     mode: u32,
     settling: bool,
-    mut build: impl FnMut(bool) -> Option<Build>,
+    mut build: impl FnMut(bool, &mut Build) -> bool,
 ) {
     let mode = if mode > AUTOMATION_FULL { AUTOMATION_OFF } else { mode };
     automation.mode.store(mode, SeqCst);
@@ -671,42 +657,62 @@ pub fn frame_end(
     if !waiting && automation.streams.load(SeqCst) == 0 {
         return;
     }
-    let screens = automation.screens.load(SeqCst) > 0;
-    let assembled = match mode {
-        AUTOMATION_OFF => None,
-        _ => match build(screens) {
-            Some(built) => Some(built.assemble()),
-            None => return,
-        },
+    let publish = |generation: &Generation, tree: Option<Vec<Node>>, placement: Option<Arc<Vec<Node>>>| {
+        let served = requested.max(current.served);
+        let tree = tree.map(Arc::new);
+        automation.published.send_replace(Arc::new(Published { served, generation: generation.generation, tree, placement }));
     };
-    let mut trees = assembled.map(|a| {
-        let placement = generation.settle(a.placement);
-        (a.semantic, placement, a.screens)
-    });
-    let changed = match &trees {
-        Some((semantic, placement, _)) => generation.observe(semantic, placement),
+    if mode == AUTOMATION_OFF {
         // Turning off ends the streams.
-        None => current.tree.is_some(),
-    };
+        generation.forget();
+        generation.tree = None;
+        if waiting || current.tree.is_some() {
+            publish(generation, None, None);
+        }
+        return;
+    }
+    let screens = automation.screens.load(SeqCst) > 0;
+    let mut built = std::mem::take(&mut generation.build);
+    built.clear();
+    if !build(screens, &mut built) {
+        generation.build = built;
+        return;
+    }
+    let (semantic, mut screened) = built.assemble();
+    let wanted = automation.placement.load(SeqCst) > 0;
+    let placement_changed = if wanted { generation.placement.settle(&built.placement) } else { generation.placement.clear() };
+    generation.build = built;
+    let changed = generation.observe(&semantic) | placement_changed;
+    if changed {
+        generation.generation += 1;
+    }
+    if !wanted {
+        generation.tree = None;
+    } else if changed || generation.tree.is_none() {
+        generation.tree = generation.placement.decode().map(|mut windows| {
+            nest_workspaces(&mut windows, &semantic);
+            Arc::new(windows)
+        });
+    }
     // Streams that asked get screens with each change, not every frame: a
     // second build, reading every core again, but only on frames that
     // changed. If it fails, nothing is published, and the next frame tries
     // again. Its trees were compared already, so only its screens are kept.
-    if changed && trees.is_some() && !screens && automation.screen_streams.load(SeqCst) > 0 {
-        match (build(true), trees.as_mut()) {
-            (Some(screened), Some(trees)) => trees.2 = screened.assemble().screens,
-            _ => return generation.forget(),
+    if changed && !screens && automation.screen_streams.load(SeqCst) > 0 {
+        let mut again = Build::default();
+        again.clear();
+        if !build(true, &mut again) {
+            return generation.forget();
         }
+        screened = again.assemble().1;
     }
     if waiting || changed {
-        let served = requested.max(current.served);
-        let (tree, placement) = match trees {
-            Some((semantic, placement, screens)) => (Some(Arc::new(screens.merge(semantic))), Some(Arc::new(placement))),
-            None => (None, None),
-        };
-        automation.published.send_replace(Arc::new(Published { served, generation: generation.generation, tree, placement }));
+        publish(generation, Some(screened.merge(semantic)), generation.tree.clone());
     }
 }
 
+#[cfg(test)]
+mod allocation_tests;
+pub mod placement;
 #[cfg(test)]
 mod tests;

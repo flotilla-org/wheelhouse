@@ -62,6 +62,50 @@ fn nesting_keeps_every_node_under_its_parent(tc: TestCase) {
     }
 }
 
+// Behaviour: a node drawn in pieces, each annotated with its ID, is one
+// node: where its first piece was, bounded by every piece, holding what
+// each piece holds. The walk is a root with several sections, each in up
+// to three pieces at drawn bounds, every piece holding drawn rows, the
+// pieces interleaved with each other's.
+#[hegel::test(test_cases = 300)]
+fn pieces_of_a_node_are_joined(tc: TestCase) {
+    let sections = tc.draw(gs::integers::<usize>().min_value(1).max_value(3));
+    let mut placed = vec![Placed { node: node("w".into(), Kind::Window), parent: None }];
+    let mut expected: Vec<(Bounds, Vec<String>)> = vec![(Bounds { x: i64::MAX, y: i64::MAX, width: 0, height: 0 }, Vec::new()); sections];
+    let mut order = Vec::new();
+    let pieces = tc.draw(gs::integers::<usize>().min_value(sections).max_value(sections * 3));
+    for piece in 0..pieces {
+        // Every section has a piece; the rest go to any of them.
+        let section = if piece < sections { piece } else { tc.draw(gs::integers::<usize>().max_value(sections - 1)) };
+        let (x, y) =
+            (tc.draw(gs::integers::<i64>().min_value(-500).max_value(500)), tc.draw(gs::integers::<i64>().min_value(-500).max_value(500)));
+        let (width, height) =
+            (tc.draw(gs::integers::<i64>().min_value(0).max_value(200)), tc.draw(gs::integers::<i64>().min_value(0).max_value(200)));
+        let index = placed.len();
+        placed.push(Placed { node: bounded(&format!("s{section}"), Kind::Section, x, y, width, height), parent: Some(0) });
+        let mut b = Bounds { x, y, width, height };
+        let (old, rows) = &mut expected[section];
+        if old.x != i64::MAX {
+            b = old.union(b);
+        }
+        *old = b;
+        for row in 0..tc.draw(gs::integers::<usize>().max_value(2)) {
+            let id = format!("s{section}/r{piece}.{row}");
+            rows.push(id.clone());
+            placed.push(Placed { node: node(id, Kind::Row), parent: Some(index) });
+        }
+        if !order.contains(&section) {
+            order.push(section);
+        }
+    }
+    let [window] = &nest(placed).expect("parents come first")[..] else { panic!("one root") };
+    let found: Vec<(String, Bounds, Vec<String>)> =
+        window.children.iter().map(|s| (s.id.clone(), s.bounds.unwrap(), s.children.iter().map(|r| r.id.clone()).collect())).collect();
+    let wanted: Vec<(String, Bounds, Vec<String>)> =
+        order.iter().map(|&s| (format!("s{s}"), expected[s].0, expected[s].1.clone())).collect();
+    assert_eq!(found, wanted);
+}
+
 // Behaviour: a walk whose parent doesn't come before its child (itself, or
 // later) isn't a tree, and is refused.
 #[hegel::test]
