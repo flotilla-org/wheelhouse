@@ -342,7 +342,8 @@ reads about to where it is on screen, and interpret a screenshot.
   subject, and `props.workspace` the workspace it opens. Rows scrolled out
   of a region aren't built, so aren't placed.
 - **Detached Cards** (`card`) are under the window, or the row or region
-  that holds them. An **overlay** (`overlay`, the query) has `props.query`,
+  that holds them; one floated into a popup window of its own isn't placed
+  yet. An **overlay** (`overlay`, the query) has `props.query`,
   what has been typed into it. Its visible items aren't placed yet.
 - **The overview,** while it shows, is a `tile` per workspace, with
   `props.workspace` and its bounds after the camera, the current one
