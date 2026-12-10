@@ -6523,19 +6523,13 @@ uishell_sidebar_diagnostics(CFG_Node *window)
          tree.root->first->tabs.count == 1 && tree.root->last->tabs.count == 2;
     // Authoritative end and focus retain the host's user-selected overflow tab
     // and panel identities, including content that the producer did not create.
-    String8 daily = str8_cstring((char *)uishell_sidebar_daily_config), finished = str8_lit("\"show-finished\" type=\"bool\" default=false");
-    U64 finished_at = str8_find_needle(daily, 0, finished, 0);
-    String8 retained_config = push_str8f(scratch.arena, "%S\"show-finished\" type=\"bool\" default=true%S",
-                                        str8_prefix(daily, finished_at), str8_skip(daily, finished_at+finished.size));
-    error = 0;
-    B32 retained_call_ok = finished_at < daily.size && wheelhouse_configure(state->core, uishell_sidebar_text(retained_config), &error);
-    ok = uishell_sidebar_result(state, retained_call_ok, error) && ok;
+    // The ended subject's open workspace keeps its row (sidebar-rules.md, 13).
     WheelhouseFact end_fact = {0};
     end_fact.key = uishell_sidebar_text(str8_lit("subject.state"));
     end_fact.kind = WHEELHOUSE_FACT_TEXT;
     end_fact.text = uishell_sidebar_text(str8_lit("Landed"));
     error = 0;
-    retained_call_ok = wheelhouse_apply_entity(state->core, 0, uishell_sidebar_text(uishell_sidebar_host_provider), uishell_sidebar_text(str8_lit("convoy")),
+    B32 retained_call_ok = wheelhouse_apply_entity(state->core, 0, uishell_sidebar_text(uishell_sidebar_host_provider), uishell_sidebar_text(str8_lit("convoy")),
       uishell_sidebar_text(str8_lit(UIShell_FixtureMulti)), uishell_sidebar_text(str8_lit("flotilla-tables")), &end_fact, 1, &error);
     ok = uishell_sidebar_result(state, retained_call_ok, error) && ok;
     uishell_sidebar_refresh(state);

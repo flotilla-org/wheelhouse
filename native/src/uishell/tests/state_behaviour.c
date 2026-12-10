@@ -1360,15 +1360,9 @@ entry_point(CmdLine *cmdline)
   state_producer(state);
   state_frame(ws);
 
-  //- Sidebar: a display variable off, a project collapsed, and the
-  // Workspaces group's rows reordered.
+  //- Sidebar: a project collapsed, and the Workspaces group's rows
+  // reordered.
   {
-    UIShell_DisplayControlIterator it = {state};
-    WheelhouseControl control = {0}; WheelhouseText name = {0};
-    UIShell_SidebarIntent toggle = {0};
-    while(uishell_sidebar_next_persistent_control(&it, &control, &name))
-    { if(str8_match(uishell_sidebar_string(name), str8_lit("show-issues"), 0)) { toggle = uishell_sidebar_control_intent(control); break; } }
-    state_click(ws, toggle);
     UIShell_SidebarNode project = {0};
     StateCheck(state_find(state, str8_lit("project"), str8_lit("project:p"), &project) && !project.collapsed);
     state_click(ws, uishell_sidebar_toggle_intent(project));
