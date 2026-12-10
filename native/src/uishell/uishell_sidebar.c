@@ -2816,8 +2816,12 @@ uishell_sidebar_header_more_ui(UIShell_HeaderTabs *tabs)
     for(U64 i = 0, n = 0; i < p->count; i++)
     {
       if(!l->unseen[i]) { continue; }
-      if(ui_clicked(ui_button(push_str8f(scratch.arena, "%S###more_%I64x", labels[n++], rd_view_ui_key(p->items[i].view).u64[0]))))
-      { uishell_sidebar_header_select(tabs->panel, tabs->v[i]); ui_ctx_menu_close(); }
+      // Keyed by the View; the title is only shown, so a "##" in it is part
+      // of the title, not the start of a key.
+      UI_Signal choice = ui_button(push_str8f(scratch.arena, "###more_%I64x", rd_view_ui_key(p->items[i].view).u64[0]));
+      choice.box->flags |= UI_BoxFlag_DisableIDString;
+      ui_box_equip_display_string(choice.box, labels[n++]);
+      if(ui_clicked(choice)) { uishell_sidebar_header_select(tabs->panel, tabs->v[i]); ui_ctx_menu_close(); }
     }
   }
   scratch_end(scratch);
