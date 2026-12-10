@@ -413,6 +413,31 @@ uishell_tab_list_diagnostics(RD_WindowState *ws)
                 uishell_tab_list_content, dim_2f32(uishell_tab_list_visible).v[run], (unsigned long long)uishell_tab_list_hidden_count, (unsigned long long)uishell_tab_list_unseen);
         failures += !crowded;
 
+        //- The "+N" chip's menu lists a tab that can't be seen by its whole
+        // title, "##" and all.
+        if(edge_kind == RD_TabEdge_Top)
+        {
+          // Scrolled off the start, or (sharing) hidden before the selected last.
+          RD_ViewAddress first = rd_view_address_from_cfg(views[share ? ArrayCount(views)-2 : 0]);
+          String8 title = str8_lit("Plan ## draft");
+          rd_view_setting_set(first, str8_lit("label"), title);
+          uishell_tab_list_settle(scratch, ws, window, owner);
+          UI_Box *chip = ui_box_from_key(ui_key_from_stringf(ui_key_from_stringf(rd_panel_ui_key(left), "tab_bar"), "more"));
+          Vec2F32 at = center_2f32(chip->rect);
+          uishell_tab_list_frames(scratch, ws, window, owner, 1, at, (UI_Event){.kind = UI_EventKind_Press, .key = WM_Key_LeftMouseButton, .pos = at, .timestamp_us = 50000000});
+          uishell_tab_list_frames(scratch, ws, window, owner, 2, at, (UI_Event){.kind = UI_EventKind_Release, .key = WM_Key_LeftMouseButton, .pos = at, .timestamp_us = 50020000});
+          B32 listed = 0;
+          for(UI_Box *b = ui_state->root; !ui_box_is_nil(b); b = ui_box_rec_df_pre(b, ui_state->root).next)
+          { listed |= (b->flags & UI_BoxFlag_Clickable) && str8_match(ui_box_display_string(b), str8_lit("PLAN ## DRAFT"), StringMatchFlag_CaseInsensitive); }
+          B32 ok = !ui_box_is_nil(chip) && ui_any_ctx_menu_is_open() && listed;
+          fprintf(stderr, "%s tab list %.*s %.*s: the +N menu shows a hidden tab's whole title, \"##\" and all\n", ok ? "PASS" : "FAIL",
+                  str8_varg(style), str8_varg(edge));
+          failures += !ok;
+          ui_ctx_menu_close();
+          rd_view_setting_clear(first, str8_lit("label"));
+          uishell_tab_list_settle(scratch, ws, window, owner);
+        }
+
         //- The prepass's layout is where the build put each tab.
         U32 placed = 0;
         F32 origin = strip.p0.v[run] - floor_f32(uishell_tab_list_scroll);

@@ -7219,7 +7219,12 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
                 if(!lay->unseen[i]) { continue; }
                 RD_TabItem *item = &tl->items[i];
                 String8 title = dr_string_from_fstrs(scratch.arena, &item->title);
-                if(ui_clicked(ui_buttonf("%S###more_%I64x", title, rd_view_ui_key(item->view).u64[0])))
+                // Keyed by the View; the title is only shown, so a "##" in it
+                // is part of the title, not the start of a key.
+                UI_Signal choice = ui_buttonf("###more_%I64x", rd_view_ui_key(item->view).u64[0]);
+                choice.box->flags |= UI_BoxFlag_DisableIDString;
+                ui_box_equip_display_string(choice.box, title);
+                if(ui_clicked(choice))
                 {
                   UIShell_RegsScope(.panel = panel->address, .view = item->view, .tab = item->view) { uishell_cmd("focus_tab"); uishell_cmd("focus_panel"); }
                   ui_ctx_menu_close();
