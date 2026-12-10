@@ -465,6 +465,8 @@ struct UIShell_SidebarState
   U64 store_entry_count, store_entry_capacity;
   B32 store_synced;
   U64 store_cfg_gen, store_arrangement_version, store_content_revision, store_overlay_revision;
+  // The core's name generation the workspaces' labels and themes last copied.
+  U64 store_name_generation;
   // Calls to the core, commits, and full syncs of every workspace (the
   // frames whose skip test failed), which the behaviour harness counts.
   U64 store_calls, store_commits, store_syncs;
@@ -2062,10 +2064,10 @@ uishell_sidebar_init(RD_WindowState *ws)
     state->initialized = 1;
     char *error = 0;
     // A host requires exactly the ABI it was built against.
-    if(wheelhouse_abi_version() != 22)
+    if(wheelhouse_abi_version() != 23)
     {
       Temp scratch = scratch_begin(0, 0);
-      uishell_sidebar_set_error(state, push_str8f(scratch.arena, "Core ABI 22 is required; this library has ABI %u",
+      uishell_sidebar_set_error(state, push_str8f(scratch.arena, "Core ABI 23 is required; this library has ABI %u",
         (U32)wheelhouse_abi_version()));
       scratch_end(scratch);
       return state;
