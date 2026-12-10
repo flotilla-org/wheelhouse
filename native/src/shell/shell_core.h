@@ -1114,6 +1114,11 @@ struct RD_State
   U64 frame_time_us_history[64];
   U64 num_frames_requested;
   U64 frame_deadline_us; // the earliest rd_request_frame_at, or 0
+  // Work between frames that runs on a clock: when idle_poll_due_us comes
+  // with nothing else to do, the pump runs idle_poll and builds no frame
+  // unless it asks for one (rd_request_idle_poll_at).
+  void (*idle_poll)(void);
+  U64 idle_poll_due_us;
   F64 time_in_seconds;
   U64 time_in_us;
 
@@ -1838,6 +1843,7 @@ internal String8Array rd_gather_auto_exprs(Arena *arena);
 
 internal void rd_request_frame(void);
 internal void rd_request_frame_at(U64 at_us);
+internal void rd_request_idle_poll_at(U64 at_us);
 
 ////////////////////////////////
 //~ rjf: Main State Accessors
