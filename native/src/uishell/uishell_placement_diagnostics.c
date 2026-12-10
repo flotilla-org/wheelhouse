@@ -104,6 +104,26 @@ uishell_placement_walk_diagnostics(RD_WindowState *ws, Arena *arena)
   PlacementCheck(seen, "a box a clip hides is walked, not visible");
   PlacementCheck(bounds, "each node's rect is its box's, after layout");
   PlacementCheck(shape && (walked.v[0].annotation->flags & UI_AnnotationFlag_Selected), "a box keeps its annotation's flags");
+  // A chain deeper than the walk's first stack, every other box annotated:
+  // each annotated box is under the one two levels up.
+  ui_begin_build(ws->os, &events, &icons, ws->theme, &animation, 1.f/60, 1.f/60);
+  UI_Annotation link = {6, 0, 0};
+  U64 levels = 300;
+  for(U64 i = 0; i < levels; i++)
+  {
+    UI_Box *level_box;
+    UI_Rect(r2f32p(0, 0, 10, 10)) level_box = ui_build_box_from_stringf(0, "###deep_%I64u", i);
+    if(i % 2 == 0) { ui_box_equip_annotation(level_box, &link); }
+    ui_push_parent(level_box);
+  }
+  for(U64 i = 0; i < levels; i++) { ui_pop_parent(); }
+  UI_Rect(r2f32p(0, 0, 10, 10)) ui_box_equip_annotation(ui_build_box_from_string(0, str8_lit("###after_deep")), &e);
+  ui_end_build();
+  walked = uishell_placement_diagnostic_walk(arena, test);
+  B32 chain = walked.count == levels/2 + 1;
+  for(U64 i = 0; chain && i < levels/2; i++) { chain = walked.v[i].parent == (i == 0 ? max_U64 : i-1); }
+  chain = chain && walked.v[levels/2].parent == max_U64;
+  PlacementCheck(chain, "a deep chain walks whole, and the walk comes back out of it to the next sibling");
   // An annotation lasts one build.
   ui_begin_build(ws->os, &events, &icons, ws->theme, &animation, 1.f/60, 1.f/60);
   UI_Rect(r2f32p(0, 0, 100, 100)) ui_build_box_from_string(0, str8_lit("###a"));

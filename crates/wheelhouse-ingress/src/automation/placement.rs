@@ -141,7 +141,10 @@ pub unsafe fn encode_window(records: &[PlacementNode], settled: bool, out: &mut 
         out.truncate(start);
         return false;
     }
-    let size = u32::try_from(out.len() - body).unwrap_or(u32::MAX);
+    let Ok(size) = u32::try_from(out.len() - body) else {
+        out.truncate(start);
+        return false;
+    };
     out[length..length + 4].copy_from_slice(&size.to_ne_bytes());
     true
 }
@@ -176,12 +179,12 @@ unsafe fn put_records(records: &[PlacementNode], out: &mut Vec<u8>) -> Option<()
         put_u32(out, r.state);
         put_u32(out, parts.owner);
         out.extend_from_slice(&parts.id);
-        put_str(out, parts.key);
+        put_str(out, parts.key)?;
         out.push(u8::from(parts.previous));
         out.extend_from_slice(&parts.number.to_ne_bytes());
-        put_str(out, parts.row);
+        put_str(out, parts.row)?;
         out.extend_from_slice(&parts.other);
-        put_str(out, str_of(&r.name)?);
+        put_str(out, str_of(&r.name)?)?;
         let Some(p) = r.props.as_ref() else {
             out.push(0);
             continue;
@@ -193,20 +196,20 @@ unsafe fn put_records(records: &[PlacementNode], out: &mut Vec<u8>) -> Option<()
         if !role.is_empty() && Role::deserialize(StrDeserializer::<serde::de::value::Error>::new(role)).is_err() {
             return None;
         }
-        put_str(out, role);
+        put_str(out, role)?;
         out.push(u8::from(p.has_depth != 0));
         put_u32(out, p.depth);
         for t in [&p.entity_provider, &p.entity_kind, &p.entity_id] {
-            put_str(out, str_of(t)?);
+            put_str(out, str_of(t)?)?;
         }
         out.push(u8::from(p.has_workspace != 0));
         out.extend_from_slice(&p.workspace);
         out.push(u8::from(p.has_query != 0));
-        put_str(out, str_of(&p.query)?);
+        put_str(out, str_of(&p.query)?)?;
         let items = if p.item_count == 0 || p.items.is_null() { &[][..] } else { std::slice::from_raw_parts(p.items, p.item_count) };
         put_u32(out, u32::try_from(items.len()).ok()?);
         for item in items {
-            put_str(out, str_of(item)?);
+            put_str(out, str_of(item)?)?;
         }
         out.push(u8::from(p.has_screen != 0));
         for v in [p.screen_x, p.screen_y, p.scale] {
@@ -224,15 +227,18 @@ fn put_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_ne_bytes());
 }
 
-fn put_str(out: &mut Vec<u8>, s: &str) {
-    put_u32(out, u32::try_from(s.len()).unwrap_or(u32::MAX));
+/// `s` after its length; `None`, writing nothing, for one too long for it.
+fn put_str(out: &mut Vec<u8>, s: &str) -> Option<()> {
+    put_u32(out, u32::try_from(s.len()).ok()?);
     out.extend_from_slice(s.as_bytes());
+    Some(())
 }
 
+/// A window's segment. `body` was read back by its u32 length, so it fits one.
 fn put_segment(out: &mut Vec<u8>, window: &[u8; 16], bounded: bool, body: &[u8]) {
     out.extend_from_slice(window);
     out.push(u8::from(bounded));
-    put_u32(out, u32::try_from(body.len()).unwrap_or(u32::MAX));
+    put_u32(out, body.len() as u32);
     out.extend_from_slice(body);
 }
 

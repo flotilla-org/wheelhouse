@@ -1361,7 +1361,8 @@ ui_end_build(void)
       ui_layout_root(ui_state->root, axis);
     }
     // Layout places children in their parents; the root, at the window's
-    // origin, has the window's size, so a walk reads it as the window.
+    // origin, has the window's size, so a walk reads it as the window. The
+    // root is never scrolled or offset: it is the window.
     ui_state->root->rect = r2f32p(0, 0, ui_state->root->fixed_size.x, ui_state->root->fixed_size.y);
   }
   
@@ -3020,29 +3021,14 @@ struct UI_AnnotatedNodeChunk
   UI_AnnotatedNode v;
 };
 
-internal void
-ui_annotated_nodes_gather(Arena *arena, UI_Box *box, U64 parent, Rng2F32 clip, UI_AnnotatedNodeChunk **last, U64 *count)
+// What a box's children inherit: their nearest annotated ancestor's index,
+// and the clip they are drawn in.
+typedef struct UI_AnnotatedLevel UI_AnnotatedLevel;
+struct UI_AnnotatedLevel
 {
-  UI_Annotation *annotation = box->annotation;
-  if(annotation != 0 && annotation->flags & UI_AnnotationFlag_Hidden) { return; }
-  Rng2F32 shown = intersect_2f32(clip, box->rect);
-  if(annotation != 0)
-  {
-    UI_AnnotatedNodeChunk *node = push_array(arena, UI_AnnotatedNodeChunk, 1);
-    node->v.annotation = annotation;
-    node->v.rect = box->rect;
-    node->v.parent = parent;
-    node->v.visible = (shown.x1 > shown.x0 && shown.y1 > shown.y0);
-    (*last)->next = node;
-    *last = node;
-    parent = (*count)++;
-  }
-  if(box->flags & UI_BoxFlag_Clip) { clip = shown; }
-  for(UI_Box *child = box->first; !ui_box_is_nil(child); child = child->next)
-  {
-    ui_annotated_nodes_gather(arena, child, parent, clip, last, count);
-  }
-}
+  U64 parent;
+  Rng2F32 clip;
+};
 
 // Every annotated box under `root`, root included, parents first. A hidden
 // annotation drops its whole subtree; boxes without one are passed through,
@@ -3053,9 +3039,54 @@ ui_annotated_nodes_from_root(Arena *arena, UI_Box *root)
   Temp scratch = scratch_begin(&arena, 1);
   UI_AnnotatedNodeChunk first = {0}, *last = &first;
   U64 count = 0;
-  if(!ui_box_is_nil(root))
+  // Depth first, without recursion, as layout walks: `level` is what the
+  // current box and its siblings inherit, and `stack` holds each ancestor's.
+  U64 depth = 0, capacity = 64;
+  UI_AnnotatedLevel *stack = push_array_no_zero(scratch.arena, UI_AnnotatedLevel, capacity);
+  UI_AnnotatedLevel level = {max_U64, r2f32p(-inf32(), -inf32(), inf32(), inf32())};
+  for(UI_Box *box = root; !ui_box_is_nil(box);)
   {
-    ui_annotated_nodes_gather(scratch.arena, root, max_U64, r2f32p(-inf32(), -inf32(), inf32(), inf32()), &last, &count);
+    UI_Annotation *annotation = box->annotation;
+    B32 hidden = (annotation != 0 && annotation->flags & UI_AnnotationFlag_Hidden);
+    UI_AnnotatedLevel inner = level;
+    if(!hidden)
+    {
+      Rng2F32 shown = intersect_2f32(level.clip, box->rect);
+      if(annotation != 0)
+      {
+        UI_AnnotatedNodeChunk *node = push_array(scratch.arena, UI_AnnotatedNodeChunk, 1);
+        node->v.annotation = annotation;
+        node->v.rect = box->rect;
+        node->v.parent = level.parent;
+        node->v.visible = (shown.x1 > shown.x0 && shown.y1 > shown.y0);
+        last->next = node;
+        last = node;
+        inner.parent = count++;
+      }
+      if(box->flags & UI_BoxFlag_Clip) { inner.clip = shown; }
+    }
+    // Into its children, unless it is hidden or has none.
+    if(!hidden && !ui_box_is_nil(box->first))
+    {
+      if(depth == capacity)
+      {
+        UI_AnnotatedLevel *grown = push_array_no_zero(scratch.arena, UI_AnnotatedLevel, capacity*2);
+        MemoryCopy(grown, stack, sizeof(*stack)*capacity);
+        stack = grown;
+        capacity *= 2;
+      }
+      stack[depth++] = level;
+      level = inner;
+      box = box->first;
+      continue;
+    }
+    // Else on to the next sibling, of it or of the nearest ancestor with one.
+    while(box != root && ui_box_is_nil(box->next) && depth > 0)
+    {
+      box = box->parent;
+      level = stack[--depth];
+    }
+    box = (box == root) ? &ui_nil_box : box->next;
   }
   UI_AnnotatedNodeArray result = {push_array(arena, UI_AnnotatedNode, count), count};
   U64 i = 0;
