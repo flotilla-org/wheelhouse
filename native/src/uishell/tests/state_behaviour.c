@@ -2520,6 +2520,9 @@ entry_point(CmdLine *cmdline)
     StateCheck(str8_match(uishell_store_setting(reviewer, str8_lit("label")), str8_lit("Review"), 0) &&
                str8_match(uishell_store_setting(reviewer, str8_lit("theme")), grove, 0) && state_drawn_in(reviewer, grove));
     state_frame(ws);
+    // The logical state's mood is the core's code name, not the copy's display name.
+    String8 logical = uishell_logical_state_text(scratch.arena);
+    StateCheck(str8_find_needle(logical, 0, str8_lit(" mood=\"grove\""), 0) < logical.size);
     // A name the core refuses changes nothing: a theme that is none.
     state_setting_edit(reviewer, str8_lit("theme"), str8_lit("No such theme"));
     StateCheck(str8_match(uishell_store_setting(reviewer, str8_lit("theme")), grove, 0));

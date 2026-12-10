@@ -68,7 +68,23 @@ fn overlays(sidebar: &Sidebar) -> [OverlayView; 2] {
     [sidebar.overlay(worker()).unwrap(), sidebar.overlay(local()).unwrap()]
 }
 
-fn check(sidebar: &Sidebar, model: &Model) {
+/// What a host copies of each workspace, and the name generation it copied
+/// at.
+type Copied = (u64, Vec<(Option<String>, Option<String>)>);
+
+fn copy(sidebar: &Sidebar) -> Copied {
+    let names = overlays(sidebar).into_iter().map(|overlay| (overlay.name.or(overlay.subject_name), overlay.mood)).collect();
+    (sidebar.name_generation(), names)
+}
+
+/// The model's names and moods are the overlays' and the Semantic Tree's,
+/// and a host copying them when the name generation moves misses none.
+fn check(sidebar: &Sidebar, model: &Model, copied: &mut Copied) {
+    let now = copy(sidebar);
+    if now.1 != copied.1 {
+        assert_ne!(now.0, copied.0, "a name or mood changed and the name generation didn't move");
+    }
+    *copied = now;
     let workspaces = [worker(), local()];
     let nodes = sidebar.semantic_workspaces();
     for (at, overlay) in overlays(sidebar).into_iter().enumerate() {
@@ -84,12 +100,14 @@ fn check(sidebar: &Sidebar, model: &Model) {
 /// Rename and set-mood, cleared or not, on either workspace or one the core
 /// doesn't know, among the provider relabelling the subject: the overlay
 /// always answers with the user's name and mood while set, else the
-/// subject's name and no mood, and a refused intent changes nothing.
+/// subject's name and no mood, and a refused intent changes nothing. The
+/// name generation moves with any of them.
 #[hegel::test(test_cases = 300)]
 fn the_users_name_and_mood_win_until_cleared(tc: TestCase) {
     let mut sidebar = session();
     let mut model = Model { names: [None, Some("Local".into())], moods: [None, None], label: LABELS[0].into() };
-    check(&sidebar, &model);
+    let mut copied = copy(&sidebar);
+    check(&sidebar, &model, &mut copied);
     let pick = |tc: &TestCase, values: &[&str]| {
         tc.draw(gs::sampled_from(values.iter().map(|value| Some(value.to_string())).chain([None]).collect::<Vec<_>>()))
     };
@@ -118,7 +136,7 @@ fn the_users_name_and_mood_win_until_cleared(tc: TestCase) {
                 let next = tc.draw(gs::sampled_from(LABELS.to_vec()));
                 label(&mut sidebar, now, next);
                 model.label = next.into();
-                check(&sidebar, &model);
+                check(&sidebar, &model, &mut copied);
                 continue;
             }
         };
@@ -134,7 +152,7 @@ fn the_users_name_and_mood_win_until_cleared(tc: TestCase) {
                 assert_eq!(sidebar.content_revision(), revision, "a refusal ({reason}) moved the content revision");
             }
         }
-        check(&sidebar, &model);
+        check(&sidebar, &model, &mut copied);
     }
 }
 
