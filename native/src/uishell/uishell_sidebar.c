@@ -4214,6 +4214,8 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
   U64 *project_owner = push_array(scratch.arena, U64, count);
   F32 *project_open = push_array(scratch.arena, F32, count);
   F32 *project_child_heights = push_array(scratch.arena, F32, count);
+  // Each shown row's full height, for a card folding to its open line.
+  F32 *row_extent = push_array(scratch.arena, F32, count);
   // A section's only group passes through: no row, and its items are the
   // section's rows (uishell_sidebar_node_at).
   B32 *passed = push_array(scratch.arena, B32, count);
@@ -4254,15 +4256,15 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
       // A project's children remain available while its viewport closes.
       // Nested collapse state still determines their full, unanimated layout.
       // Under a collapsed parent, a row on the line to an open subject still
-      // shows; a collapsed card holding one opens on that line alone.
-      B32 collapsed = !nodes[parent].is_section && nodes[parent].collapsed && !nodes[i].open_line;
-      hidden[i] = hidden[parent] || (collapsed && (project_owner[parent] != parent || nodes[parent].open_line));
+      // shows (sidebar-rules.md, 6).
+      hidden[i] = hidden[parent] || (!nodes[parent].is_section && project_owner[parent] != parent &&
+        nodes[parent].collapsed && !nodes[i].open_line);
     }
     depth[i] = nodes[i].depth;
     if(nodes[i].role == WHEELHOUSE_ROLE_CARD)
     {
       project_owner[i] = i;
-      F32 target = nodes[i].collapsed && !nodes[i].open_line ? 0.f : 1.f;
+      F32 target = nodes[i].collapsed ? 0.f : 1.f;
       project_open[i] = ui_anim(ui_key_from_stringf(root->key, "project_open_%S", uishell_sidebar_string(nodes[i].key)),
         target, .initial = target, .rate = rd_state->menu_animation_rate, .epsilon = 0.0001f,
         .reset = state->reveal_workspace_id != 0);
@@ -4347,10 +4349,13 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
       F32 node_height = node_rows*row_height+card_height;
       node_height += uishell_sidebar_inline_height(state, uishell_sidebar_string(nodes[i].key));
       U64 owner = project_owner[i];
+      row_extent[i] = node_height;
+      // A card closes to the line down to its open subject: the rows off it
+      // fold away, and its rows stay.
       if(owner != WHEELHOUSE_NONE && owner != i)
       {
+        if(!nodes[i].open_line) { node_height *= project_open[owner]; }
         project_child_heights[owner] += node_height;
-        node_height *= project_open[owner];
       }
       content_heights[n] += node_height;
     }
@@ -4778,6 +4783,10 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
         UI_Box *project_box = 0;
         U64 project_depth = 0, project_index = WHEELHOUSE_NONE;
         F32 project_children_y = 0;
+        // A run of a card's rows folding away beside its open line: its
+        // clip, where it starts, and its rows' full height.
+        B32 fold_run = 0;
+        F32 fold_y = 0, fold_extent = 0;
         ui_spacer(ui_px(body_top_padding, 1));
         F32 row_y = body_top_padding;
         // Make footers (sidebar-headers.md): a group's opens when the pointer
@@ -4823,6 +4832,13 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
         // One step past the section's last row closes its last card.
         for(U64 i = sections[n]; i <= end; i++)
         {
+          if(fold_run && (i == end || depth[i] <= project_depth || nodes[i].open_line))
+          {
+            ui_pop_flags();
+            ui_pop_parent();
+            row_y = fold_y + fold_extent*project_open[project_index];
+            fold_run = 0;
+          }
           if(project_box && (i == end || depth[i] <= project_depth))
           {
             ui_pop_flags();
@@ -4861,13 +4877,31 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
               }
             }
             footer_extra += card_footer + outer_footer;
-            row_y = project_children_y + project_child_heights[project_index]*project_open[project_index] + project_padding+project_gap + card_footer+outer_footer;
+            row_y = project_children_y + project_child_heights[project_index] + project_padding+project_gap + card_footer+outer_footer;
             project_box = 0;
           }
           if(i == end) { break; }
           U64 owner = project_owner[i];
           if(hidden[i] || inlined[i] || passed[i] ||
-             (owner != WHEELHOUSE_NONE && owner != i && project_open[owner] == 0.f)) { continue; }
+             (owner != WHEELHOUSE_NONE && owner != i && project_open[owner] == 0.f && !nodes[i].open_line)) { continue; }
+          // Beside an open line, a closing card's other rows fold in runs,
+          // each clipped as the card's own children are.
+          if(!fold_run && project_box && owner == project_index && !nodes[i].open_line &&
+             nodes[project_index].open_line && project_open[project_index] < 1.f)
+          {
+            fold_extent = 0;
+            for(U64 j = i; j < end && depth[j] > project_depth && !nodes[j].open_line; j++) { fold_extent += row_extent[j]; }
+            fold_y = row_y;
+            fold_run = 1;
+            UI_Box *fold_box;
+            UI_PrefHeight(ui_px(fold_extent*project_open[project_index], 1)) UI_ChildLayoutAxis(Axis2_Y)
+            {
+              fold_box = ui_build_box_from_stringf(UI_BoxFlag_Clip|UI_BoxFlag_AllowOverflowY,
+                "###project_fold_%S", uishell_sidebar_string(nodes[i].key));
+            }
+            ui_push_parent(fold_box);
+            ui_push_flags(ui_top_flags() | (nodes[project_index].collapsed ? UI_BoxFlag_Disabled|UI_BoxFlag_IgnoreInteraction : 0));
+          }
           UIShell_SidebarNode node = nodes[i];
           B32 children = node.discloses;
           String8 node_key = uishell_sidebar_string(node.key);
@@ -5244,7 +5278,7 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
           if(project)
           {
             UI_Box *children_box;
-            UI_PrefHeight(ui_px(project_child_heights[i]*project_open[i], 1)) UI_ChildLayoutAxis(Axis2_Y)
+            UI_PrefHeight(ui_px(project_child_heights[i], 1)) UI_ChildLayoutAxis(Axis2_Y)
             {
               children_box = ui_build_box_from_stringf(UI_BoxFlag_Clip|UI_BoxFlag_AllowOverflowY,
                 "###project_children_%S", node_key);
@@ -5253,7 +5287,8 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
             ui_push_parent(children_box);
             // Semantic collapse disables input immediately, while the previous
             // rows can still be drawn through the shrinking viewport.
-            ui_push_flags(ui_top_flags() | (node.collapsed ? UI_BoxFlag_Disabled|UI_BoxFlag_IgnoreInteraction : 0));
+            // Its open line stays live; the rows off it are disabled as they fold.
+            ui_push_flags(ui_top_flags() | (node.collapsed && !node.open_line ? UI_BoxFlag_Disabled|UI_BoxFlag_IgnoreInteraction : 0));
           }
         }
         // A section without group cards (one group, or Workspaces): its
@@ -6050,8 +6085,13 @@ uishell_sidebar_motion_diagnostics(RD_WindowState *ws, UIShell_ControlledSplit *
       ok &= !!(children->flags & UI_BoxFlag_Clip);
       ok &= !ui_box_is_nil(children->first) && dim_2f32(children->first->rect).y == floor_f32(11.f*2.2f);
       U64 disabled_buttons = 0;
+      // The project's first row is the line down to its open workspace: it
+      // stays, and stays live, while the rows off it fold away.
       for(UI_Box *box = children->first; !ui_box_is_nil(box); box = ui_box_rec_df_pre(box, children).next)
       {
+        B32 on_line = 0;
+        for(UI_Box *up = box; up != children && !ui_box_is_nil(up); up = up->parent) { on_line |= up == children->first; }
+        if(on_line) { ok &= !(box->flags & UI_BoxFlag_Disabled); continue; }
         if(box->flags & UI_BoxFlag_Clickable)
         {
           disabled_buttons++;
@@ -6069,7 +6109,8 @@ uishell_sidebar_motion_diagnostics(RD_WindowState *ws, UIShell_ControlledSplit *
   }
   ok &= child_heights[0] > 0 && child_heights[2] > 0 && child_heights[2] < child_heights[0];
   ok &= child_heights[3] > 0 && child_heights[3] < child_heights[2] && child_heights[4] > child_heights[3];
-  ok &= child_heights[5] == child_heights[0] && child_heights[6] == 0 && child_heights[7] == child_heights[0];
+  // Closed, it keeps the line down to its open workspace: one row.
+  ok &= child_heights[5] == child_heights[0] && child_heights[6] == floor_f32(11.f*2.2f) && child_heights[7] == child_heights[0];
   // The header does not shrink, and the section's scroll extent follows the clip.
   ok &= abs_f32((group_heights[0]-child_heights[0])-(group_heights[2]-child_heights[2])) < 1.f;
   ok &= abs_f32((content_heights[0]-content_heights[2])-(child_heights[0]-child_heights[2])) < 1.f;
@@ -6297,8 +6338,9 @@ uishell_sidebar_diagnostics(CFG_Node *window)
     tree = uishell_workspace_mount_from_owner_cfg(scratch.arena, window, workspace).panel_tree;
     ok = ok && rd_cfg_from_view(tree.root->last->selected_tab) == tools_tab;
     uishell_sidebar_refresh(state);
-    // Reveal finds its tree occurrence, expands its ancestor through
-    // intents, and emits no host effects.
+    // Reveal finds its tree occurrence. A collapsed ancestor already shows
+    // the line down to it, so it stays collapsed, and reveal emits no host
+    // effects (sidebar-rules.md, 6).
     U64 reveal_target = uishell_sidebar_reveal_target(state, created);
     UIShell_SidebarNode reveal_node = {0}, reveal_parent = {0};
     ok = ok && reveal_target != WHEELHOUSE_NONE &&
@@ -6324,10 +6366,15 @@ uishell_sidebar_diagnostics(CFG_Node *window)
     uishell_sidebar_expand_reveal(state);
     reveal_target = uishell_sidebar_reveal_target(state, created);
     ok = ok && uishell_sidebar_node(state, reveal_target, &reveal_node) &&
-      uishell_sidebar_node(state, reveal_node.parent, &reveal_parent) && !reveal_parent.collapsed;
+      uishell_sidebar_node(state, reveal_node.parent, &reveal_parent) && reveal_parent.collapsed &&
+      reveal_node.open_line && reveal_parent.open_line;
     WheelhouseEffects *reveal_effects = wheelhouse_effects_take(state->core, 0);
     ok = ok && reveal_effects && wheelhouse_effects_count(reveal_effects) == 0;
     wheelhouse_effects_release(reveal_effects);
+    error = 0;
+    ok = ok && uishell_sidebar_intend(state, uishell_sidebar_toggle_intent(reveal_parent), &error);
+    uishell_sidebar_result(state, ok, error);
+    uishell_sidebar_refresh(state);
     state->reveal_workspace_id = 0;
     ok = ok && uishell_sidebar_motion_diagnostics(ws, &split, reveal_node.parent, created);
     // Reveal must open a docked View's saved collapse state, not just the
