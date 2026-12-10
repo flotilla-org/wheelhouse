@@ -2582,6 +2582,22 @@ entry_point(CmdLine *cmdline)
     state_frame(ws);
     StateCheck(str8_match(uishell_store_setting(reviewer, str8_lit("label")), str8_lit("critic"), 0) &&
                cfg_node_child_from_string(reviewer, str8_lit("theme")) == &cfg_nil_node);
+    // One the core registers only after load has its saved label and theme
+    // sent as well, before the presentation file stops keeping them.
+    CFG_Node *late = uishell_new_workspace_in(window, str8_lit("Scratch"), str8_zero(), str8_zero());
+    StateCheck(late != &cfg_nil_node);
+    UIShell_WorkspaceId late_ws = uishell_workspace_id_from_cfg(late);
+    WheelhouseWorkspaceId late_id = uishell_sidebar_workspace(late_ws);
+    StateCheck(wheelhouse_workspace_forget(state->core, late_id, 0));
+    uishell_store_set_setting(late, str8_lit("label"), str8_lit("Late"));
+    uishell_store_set_setting(late, str8_lit("theme"), grove);
+    StateCheck(uishell_store_register(state, late));
+    overlay = wheelhouse_overlay_get(state->core, late_id, 0);
+    StateCheck(overlay && overlay->has_name && str8_match(uishell_sidebar_string(overlay->name), str8_lit("Late"), 0) &&
+               overlay->has_mood && str8_match(uishell_sidebar_string(overlay->mood), str8_lit("grove"), 0));
+    wheelhouse_overlay_free(overlay);
+    StateCheck(uishell_workspace_close(window, late_ws, 0));
+    state_frame(ws);
     uishell_cmd("select_workspace", .window = window->id, .cfg = state_workspace_labelled(window, str8_lit("Workspace 1"))->id);
     state_frame(ws);
   }

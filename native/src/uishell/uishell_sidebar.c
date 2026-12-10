@@ -1967,8 +1967,7 @@ uishell_sidebar_register(UIShell_SidebarState *state, UIShell_ControlledSplit *s
     if(uishell_workspace_cfg_has_subject(w->mount.owner_cfg)) { continue; }
     B32 known = 0;
     for(U64 i = 0; i < state->observed_count && !known; i++) { known = uishell_workspace_id_match(state->observed[i], w->workspace_id); }
-    char *error = 0;
-    if(!known) { ok = uishell_sidebar_result(state, wheelhouse_workspace_register(state->core, uishell_sidebar_workspace(w->workspace_id), &error), error); }
+    if(!known) { ok = uishell_store_register(state, w->mount.owner_cfg); }
   }
   if(!ok) { return; }
   uishell_workspace_lives_follow(state, split->owner_cfg);

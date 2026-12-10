@@ -173,3 +173,18 @@ fn clearing_returns_to_the_subjects(tc: TestCase) {
     sidebar.dispatch(Action::SetWorkspaceMood { workspace: worker(), mood: clear }).unwrap();
     assert_eq!(sidebar.overlay(worker()).unwrap(), before);
 }
+
+/// Registering or forgetting a workspace changes which names a host copies:
+/// the name generation moves with either, even when the forgotten record's
+/// generation was the greatest.
+#[test]
+fn registering_and_forgetting_move_the_name_generation() {
+    let mut sidebar = session();
+    sidebar.dispatch(Action::RenameWorkspace { workspace: local(), name: Some("Latest".into()) }).unwrap();
+    let before = sidebar.name_generation();
+    assert!(sidebar.forget_workspace(local()));
+    let forgotten = sidebar.name_generation();
+    assert!(forgotten > before, "forgetting left it at {before}");
+    assert!(sidebar.register_workspace(unknown()));
+    assert!(sidebar.name_generation() > forgotten, "registering left it at {forgotten}");
+}

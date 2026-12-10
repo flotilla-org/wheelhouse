@@ -1251,7 +1251,9 @@ impl Sidebar {
     /// differently: the user's (with its other overlay edits), its subject's
     /// label, or which workspaces are registered. Cheap, and allocation-free,
     /// to read every frame; a host copying names reads overlays only when it
-    /// moves.
+    /// moves. Registering a workspace restamps its record and forgetting one
+    /// ticks `lives_changed`, both in `overlay_revision`, so the fold still
+    /// moves when the record that held the maximum goes.
     pub fn name_generation(&self) -> u64 {
         self.workspaces.values().map(|entry| entry.record.slots.generation()).fold(self.overlay_revision(), u64::max)
     }

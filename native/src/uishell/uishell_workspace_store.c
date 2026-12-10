@@ -2473,6 +2473,24 @@ uishell_store_migrate_name(UIShell_SidebarState *state, CFG_Node *owner)
   scratch_end(scratch);
 }
 
+// Registers a workspace the core doesn't have yet, migrating the label and
+// theme its profile saved as for one registered at load: once registered,
+// the presentation file leaves them out. Returns whether it is registered.
+internal B32
+uishell_store_register(UIShell_SidebarState *state, CFG_Node *owner)
+{
+  WheelhouseWorkspaceId id = uishell_sidebar_workspace(uishell_workspace_id_from_cfg(owner));
+  if(wheelhouse_workspace_registered(state->core, id, 0)) { return 1; }
+  char *error = 0;
+  B32 registered = uishell_sidebar_result(state, wheelhouse_workspace_register(state->core, id, &error), error);
+  if(registered)
+  {
+    uishell_store_migrate_name(state, owner);
+    uishell_store_follow_name(state, owner);
+  }
+  return registered;
+}
+
 // Workspace Settings' edit of a workspace's label or theme
 // (UISHELL_APP_SETTING_WRITE), `has_value` 0 clearing it: sent to the core,
 // never written here. Returns whether it was one.
@@ -2486,8 +2504,7 @@ uishell_store_setting_write(CFG_Node *owner, String8 key, String8 value, B32 has
   if(!state || !state->core) { return 0; }
   // One the core never registered (a subject's opened while its records
   // weren't kept) is named as one without a subject.
-  WheelhouseWorkspaceId id = uishell_sidebar_workspace(uishell_workspace_id_from_cfg(owner));
-  if(!wheelhouse_workspace_registered(state->core, id, 0)) { wheelhouse_workspace_register(state->core, id, 0); }
+  uishell_store_register(state, owner);
   uishell_store_send_name(state, owner, key, has_value ? value : str8_zero());
   return 1;
 }
