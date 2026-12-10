@@ -291,7 +291,17 @@ internal void
 uishell_idle_frame_prepare(RD_WindowState *ws)
 {
   // The frame the run's own timed request builds at its end isn't counted.
-  if(now_time_us() < uishell_idle_frame_until_us) { uishell_idle_frame_builds += 1; }
+  if(now_time_us() < uishell_idle_frame_until_us)
+  {
+    uishell_idle_frame_builds += 1;
+    if(getenv("CI") || getenv("IDLE_TRACE"))
+    {
+      fprintf(stderr, "IDLE_TRACE t=%llu events=%llu kind=%llu frame_ready=%llu new_wakes=%llu requested=%llu render_pending=%llu deadline=%lld ui_events=%llu\n",
+              (unsigned long long)now_time_us()/1000, rd_state->trace_events, rd_state->trace_first_kind, rd_state->trace_frame_ready,
+              rd_state->trace_new_wakes, rd_state->trace_requested, rd_state->trace_render_pending,
+              rd_state->trace_deadline ? (long long)(rd_state->trace_deadline-now_time_us())/1000 : 0LL, (unsigned long long)ws->ui_events.count);
+    }
+  }
 }
 
 // Frames built in the real loop over the next `duration_us`. A timed request
@@ -300,6 +310,7 @@ internal U64
 uishell_idle_frame_run(U64 duration_us)
 {
   U64 before = uishell_idle_frame_builds;
+  rd_state->trace_cmds = getenv("CI") || getenv("IDLE_TRACE");
   uishell_idle_frame_until_us = now_time_us()+duration_us;
   while(now_time_us() < uishell_idle_frame_until_us)
   {

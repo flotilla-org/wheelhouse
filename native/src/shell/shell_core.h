@@ -1119,6 +1119,13 @@ struct RD_State
   // unless it asks for one (rd_request_idle_poll_at).
   void (*idle_poll)(void);
   U64 idle_poll_due_us;
+  // wm_wakeups_sent when the pump last ended to build: a wake counted later
+  // hasn't been answered by a build. Its byte or message may already have
+  // been drained by a wait that saw no change in the count.
+  U64 wakeups_built;
+  // TEMP(#888): why each build after the pump happened.
+  B32 trace_cmds;
+  U64 trace_events, trace_frame_ready, trace_new_wakes, trace_first_kind, trace_requested, trace_render_pending, trace_deadline;
   F64 time_in_seconds;
   U64 time_in_us;
 
