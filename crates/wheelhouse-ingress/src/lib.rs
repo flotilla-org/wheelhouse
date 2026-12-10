@@ -85,6 +85,78 @@ pub struct Terminal {
     pub cursor_col: u32,
     pub cursor_visible: u32,
 }
+/// What a placed node has beyond its ID, kind and name: whether its ID is
+/// durable, a row's role (as the Core names it), depth and subject, the
+/// workspace of a row or tile, an overlay's query and visible items (their
+/// Automation IDs), and a window's place on its screen and scale. A `has_`
+/// field of 0 leaves its value out, as does empty text.
+#[repr(C)]
+pub struct PlacementProps {
+    pub durable: u32,
+    pub role: Text,
+    pub has_depth: u32,
+    pub depth: u32,
+    pub entity_provider: Text,
+    pub entity_kind: Text,
+    pub entity_id: Text,
+    pub has_workspace: u32,
+    pub workspace: [u8; 16],
+    pub has_query: u32,
+    pub query: Text,
+    pub items: *const Text,
+    pub item_count: usize,
+    pub has_screen: u32,
+    pub screen_x: f32,
+    pub screen_y: f32,
+    pub scale: f32,
+}
+/// One annotated box of a window's walk, parents first: its Automation ID,
+/// kind and name, its nearest annotated ancestor's index
+/// ([`PLACEMENT_ROOT`] for none), its rect in logical pixels in window
+/// coordinates, its `PLACEMENT_*` state flags, and its props (NULL: none, and
+/// its ID durable).
+#[repr(C)]
+pub struct PlacementNode {
+    pub id: Text,
+    pub kind: Text,
+    pub name: Text,
+    pub parent: usize,
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+    pub state: u32,
+    pub props: *const PlacementProps,
+}
+pub const PLACEMENT_ROOT: usize = usize::MAX;
+pub const PLACEMENT_VISIBLE: u32 = 1;
+pub const PLACEMENT_ACTIVE: u32 = 2;
+pub const PLACEMENT_FOCUSED: u32 = 4;
+pub const PLACEMENT_SELECTED: u32 = 8;
+/// An Automation ID's parts, for [`wheelhouse_ingress_automation_id`] to
+/// format: by `kind` (`AUTOMATION_ID_*`), a window's or workspace's ID in
+/// `view.id`; a panel's owner in `view`, its key (or, when that is empty,
+/// `number`); a View as `view`; a section's region key in `view.key`, and a
+/// row's node key in `row`; a card's key or an overlay's name in `view.key`
+/// beside its window's ID; a tile's workspace in `other`.
+#[repr(C)]
+pub struct AutomationIdParts {
+    pub kind: u32,
+    pub view: View,
+    pub number: u64,
+    pub row: Text,
+    pub other: [u8; 16],
+}
+pub const AUTOMATION_ID_WINDOW: u32 = 1;
+pub const AUTOMATION_ID_WORKSPACE: u32 = 2;
+pub const AUTOMATION_ID_PANEL: u32 = 3;
+pub const AUTOMATION_ID_TAB_STRIP: u32 = 4;
+pub const AUTOMATION_ID_VIEW: u32 = 5;
+pub const AUTOMATION_ID_SECTION: u32 = 6;
+pub const AUTOMATION_ID_ROW: u32 = 7;
+pub const AUTOMATION_ID_CARD: u32 = 8;
+pub const AUTOMATION_ID_OVERLAY: u32 = 9;
+pub const AUTOMATION_ID_TILE: u32 = 10;
 pub type Emit = unsafe extern "C" fn(*mut c_void, *const Workdir);
 pub type Observe = unsafe extern "C" fn(*mut c_void, Emit, *mut c_void) -> u32;
 pub type Apply = unsafe extern "C" fn(*mut c_void, *const u8, usize) -> u32;
@@ -1631,6 +1703,137 @@ pub unsafe extern "C" fn wheelhouse_ingress_automation_terminal(out: *mut Automa
     let _ = (out, terminal);
 }
 
+/// Writes the Automation ID `parts` names into `buffer`, as much of it as
+/// `capacity` holds, and returns its whole length: call again with more room
+/// when that is larger. 0 for parts that name nothing.
+///
+/// # Safety
+/// `parts` valid, its texts for their lengths; `buffer` writable for
+/// `capacity` bytes, or NULL with `capacity` 0.
+#[no_mangle]
+pub unsafe extern "C" fn wheelhouse_ingress_automation_id(parts: *const AutomationIdParts, buffer: *mut u8, capacity: usize) -> usize {
+    #[cfg(any(unix, windows))]
+    if let Some(id) = parts.as_ref().and_then(|parts| automation_id(parts)) {
+        if !buffer.is_null() {
+            std::ptr::copy_nonoverlapping(id.as_ptr(), buffer, id.len().min(capacity));
+        }
+        return id.len();
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = (parts, buffer, capacity);
+    0
+}
+
+#[cfg(any(unix, windows))]
+unsafe fn automation_id(parts: &AutomationIdParts) -> Option<String> {
+    use wheelhouse_core::automation::{placement::tab_strip_id, PanelAddress};
+    let id = WorkspaceId::from_bytes(parts.view.id);
+    let key = text(&parts.view.key).ok()?.unwrap_or_default();
+    let panel = || {
+        let owner = match parts.view.owner {
+            AUTOMATION_OWNER_WORKSPACE => ViewOwner::Workspace(id),
+            AUTOMATION_OWNER_WINDOW => ViewOwner::Window(id),
+            _ => return None,
+        };
+        let key = if key.is_empty() { parts.number.to_string() } else { key.to_owned() };
+        Some(PanelAddress { owner, id: key }.automation_id())
+    };
+    let named = |what: &str| (!key.is_empty()).then(|| format!("window/{id}/{what}/{key}"));
+    match parts.kind {
+        AUTOMATION_ID_WINDOW => Some(ViewOwner::Window(id).automation_id()),
+        AUTOMATION_ID_WORKSPACE => Some(ViewOwner::Workspace(id).automation_id()),
+        AUTOMATION_ID_PANEL => panel(),
+        AUTOMATION_ID_TAB_STRIP => panel().map(|panel| tab_strip_id(&panel)),
+        AUTOMATION_ID_VIEW => parts.view.automation_id(),
+        AUTOMATION_ID_SECTION => (!key.is_empty()).then(|| format!("section/{key}")),
+        AUTOMATION_ID_ROW => {
+            let row = text(&parts.row).ok()??;
+            (!key.is_empty()).then(|| intents::Row { region: key.to_owned(), key: row.to_owned() }.automation_id())
+        }
+        AUTOMATION_ID_CARD => named("card"),
+        AUTOMATION_ID_OVERLAY => named("overlay"),
+        AUTOMATION_ID_TILE => Some(format!("window/{id}/overview/tile/{}", WorkspaceId::from_bytes(parts.other))),
+        _ => None,
+    }
+}
+
+/// Gives `out` one window's Placement Tree: the nodes its walk found,
+/// parents first, and whether its camera is still (`settled` 1) or in a
+/// flight.
+///
+/// # Safety
+/// `out` is the observer's; `nodes` valid for `count` records, their texts,
+/// props and items for their lengths.
+#[no_mangle]
+pub unsafe extern "C" fn wheelhouse_ingress_automation_placement(
+    out: *mut AutomationBuild,
+    nodes: *const PlacementNode,
+    count: usize,
+    settled: u32,
+) {
+    #[cfg(any(unix, windows))]
+    if let Some(out) = out.as_mut() {
+        let records = if count == 0 { &[][..] } else { std::slice::from_raw_parts(nodes, count) };
+        let placed: Option<Vec<_>> = records.iter().map(|record| placed(record)).collect();
+        let nested = placed.and_then(|placed| wheelhouse_core::automation::placement::nest(placed).ok());
+        match nested {
+            Some(windows) => {
+                out.placement.extend(windows.into_iter().map(|window| automation::WindowPlacement { window, settled: settled != 0 }))
+            }
+            None => out.valid = false,
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = (out, nodes, count, settled);
+}
+
+/// `record` as a node without children; `None` for one that isn't valid.
+#[cfg(any(unix, windows))]
+unsafe fn placed(record: &PlacementNode) -> Option<wheelhouse_core::automation::placement::Placed> {
+    use wheelhouse_core::automation::{placement::Placed, Bounds, Kind, Node, Point, State};
+    let owned = |t: &Text| text(t).map(|t| t.map(str::to_owned));
+    let id = owned(&record.id).ok()??;
+    let kind: Kind = serde_json::from_value(serde_json::Value::String(owned(&record.kind).ok()??)).ok()?;
+    let mut node = Node::new(id, kind);
+    node.name = owned(&record.name).ok()?;
+    node.bounds = Some(Bounds::from_edges(record.x0, record.y0, record.x1, record.y1));
+    for (flag, state) in [
+        (PLACEMENT_VISIBLE, State::Visible),
+        (PLACEMENT_ACTIVE, State::Active),
+        (PLACEMENT_FOCUSED, State::Focused),
+        (PLACEMENT_SELECTED, State::Selected),
+    ] {
+        if record.state & flag != 0 {
+            node.state.push(state);
+        }
+    }
+    if let Some(p) = record.props.as_ref() {
+        node.durable = p.durable != 0;
+        if let Some(role) = owned(&p.role).ok()? {
+            // Checked against the Core's roles, as their names.
+            serde_json::from_value::<wheelhouse_core::presentation::Role>(serde_json::Value::String(role.clone())).ok()?;
+            node.props.role = Some(role);
+        }
+        node.props.depth = (p.has_depth != 0).then_some(p.depth);
+        let entity = (owned(&p.entity_provider).ok()?, owned(&p.entity_kind).ok()?, owned(&p.entity_id).ok()?);
+        if let (Some(provider), Some(kind), Some(id)) = entity {
+            node.props.entity = Some(EntityRef::new(provider, kind, id));
+        }
+        node.props.workspace = (p.has_workspace != 0).then(|| ViewOwner::Workspace(WorkspaceId::from_bytes(p.workspace)).automation_id());
+        if p.has_query != 0 {
+            node.props.query = Some(owned(&p.query).ok()?.unwrap_or_default());
+        }
+        let items = if p.item_count == 0 { &[][..] } else { std::slice::from_raw_parts(p.items, p.item_count) };
+        node.props.items = items.iter().map(|item| owned(item).ok().flatten()).collect::<Option<_>>()?;
+        if p.has_screen != 0 {
+            node.props.screen_origin = Some(Point { x: f64::from(p.screen_x), y: f64::from(p.screen_y) });
+            node.props.scale = Some(f64::from(p.scale));
+        }
+    }
+    let parent = (record.parent != PLACEMENT_ROOT).then_some(record.parent);
+    Some(Placed { node, parent })
+}
+
 /// `t`'s text: `None` when empty, an error when it isn't UTF-8.
 unsafe fn text(t: &Text) -> Result<Option<&str>, std::str::Utf8Error> {
     if t.len == 0 || t.data.is_null() {
@@ -1686,6 +1889,9 @@ unsafe fn apply_request(context: *mut c_void, apply: Apply, retract: Option<Retr
     }
     outcome
 }
+
+#[cfg(all(test, any(unix, windows)))]
+mod placement_tests;
 
 /// Stop the worker and release the listener.
 ///

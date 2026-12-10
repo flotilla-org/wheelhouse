@@ -2705,6 +2705,7 @@ ui_build_box_from_key(UI_BoxFlags flags, UI_Key key)
     MemoryZeroStruct(&box->draw_bucket);
     MemoryZeroStruct(&box->surface_effect); // set conditionally; a stale string would dangle into a dead arena
     MemoryZeroArray(box->surface_effect_params);
+    box->annotation = 0;
   }
   
   //- rjf: hook into persistent state table
@@ -2997,6 +2998,70 @@ ui_box_equip_custom_draw(UI_Box *box, UI_BoxCustomDrawFunctionType *custom_draw,
 {
   box->custom_draw = custom_draw;
   box->custom_draw_user_data = user_data;
+}
+
+internal void
+ui_box_equip_annotation(UI_Box *box, UI_Annotation *annotation)
+{
+  UI_Annotation *copy = push_array(ui_build_arena(), UI_Annotation, 1);
+  *copy = *annotation;
+  copy->id = push_str8_copy(ui_build_arena(), annotation->id);
+  copy->kind = push_str8_copy(ui_build_arena(), annotation->kind);
+  copy->name = push_str8_copy(ui_build_arena(), annotation->name);
+  box->annotation = copy;
+}
+
+//- Automation annotations, walked after layout
+
+typedef struct UI_AnnotatedNodeChunk UI_AnnotatedNodeChunk;
+struct UI_AnnotatedNodeChunk
+{
+  UI_AnnotatedNodeChunk *next;
+  UI_AnnotatedNode v;
+};
+
+internal void
+ui_annotated_nodes_gather(Arena *arena, UI_Box *box, U64 parent, Rng2F32 clip, UI_AnnotatedNodeChunk **last, U64 *count)
+{
+  UI_Annotation *annotation = box->annotation;
+  if(annotation != 0 && annotation->flags & UI_AnnotationFlag_Hidden) { return; }
+  Rng2F32 shown = intersect_2f32(clip, box->rect);
+  if(annotation != 0)
+  {
+    UI_AnnotatedNodeChunk *node = push_array(arena, UI_AnnotatedNodeChunk, 1);
+    node->v.annotation = annotation;
+    node->v.rect = box->rect;
+    node->v.parent = parent;
+    node->v.visible = (shown.x1 > shown.x0 && shown.y1 > shown.y0);
+    (*last)->next = node;
+    *last = node;
+    parent = (*count)++;
+  }
+  if(box->flags & UI_BoxFlag_Clip) { clip = shown; }
+  for(UI_Box *child = box->first; !ui_box_is_nil(child); child = child->next)
+  {
+    ui_annotated_nodes_gather(arena, child, parent, clip, last, count);
+  }
+}
+
+// Every annotated box under `root`, root included, parents first. A hidden
+// annotation drops its whole subtree; boxes without one are passed through,
+// their annotated descendants going to the nearest annotated ancestor.
+internal UI_AnnotatedNodeArray
+ui_annotated_nodes_from_root(Arena *arena, UI_Box *root)
+{
+  Temp scratch = scratch_begin(&arena, 1);
+  UI_AnnotatedNodeChunk first = {0}, *last = &first;
+  U64 count = 0;
+  if(!ui_box_is_nil(root))
+  {
+    ui_annotated_nodes_gather(scratch.arena, root, max_U64, r2f32p(-inf32(), -inf32(), inf32(), inf32()), &last, &count);
+  }
+  UI_AnnotatedNodeArray result = {push_array(arena, UI_AnnotatedNode, count), count};
+  U64 i = 0;
+  for(UI_AnnotatedNodeChunk *node = first.next; node != 0; node = node->next) { result.v[i++] = node->v; }
+  scratch_end(scratch);
+  return result;
 }
 
 //- rjf: box accessors / queries

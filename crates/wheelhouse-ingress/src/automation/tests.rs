@@ -2,6 +2,7 @@ use super::*;
 use hegel::generators as gs;
 use hegel::TestCase;
 use serde_json::{json, Value};
+use wheelhouse_core::automation::Bounds;
 
 const A: &str = "workspace/00000000-0000-0000-0000-00000000000a";
 const B: &str = "workspace/00000000-0000-0000-0000-00000000000b";
@@ -58,7 +59,7 @@ pub(super) fn build(mut nodes: Vec<Node>, screens: bool) -> Build {
 }
 
 fn published(nodes: Vec<Node>) -> Published {
-    Published { served: 1, generation: 3, tree: Some(Arc::new(nodes)) }
+    Published { served: 1, generation: 3, tree: Some(Arc::new(nodes)), placement: None }
 }
 
 /// `query` as axum's `Query` reads it.
@@ -71,22 +72,22 @@ fn params(query: &str) -> Params {
 fn root_returns_exactly_that_subtree() {
     let published = published(nodes());
     for wanted in nodes().iter().flat_map(Node::preorder) {
-        let tree = tree(&published, &params(&format!("root={}&include=terminal_text", wanted.id))).unwrap();
+        let tree = tree(&published, &params(&format!("root={}&include=terminal_text", wanted.id)), Which::Semantic).unwrap();
         assert_eq!((tree.schema, tree.generation), (1, 3));
         assert_eq!(tree.nodes, std::slice::from_ref(wanted));
     }
     // Percent-encoded, as a client would send it.
-    assert_eq!(tree(&published, &params("root=workspace%2F00000000-0000-0000-0000-00000000000b")).unwrap().nodes[0].id, B);
-    assert_eq!(tree(&published, &params("root=workspace/none")), None);
+    assert_eq!(tree(&published, &params("root=workspace%2F00000000-0000-0000-0000-00000000000b"), Which::Semantic).unwrap().nodes[0].id, B);
+    assert_eq!(tree(&published, &params("root=workspace/none"), Which::Semantic), None);
     // Without a root, every workspace; while off, nothing.
-    assert_eq!(tree(&published, &params("")).unwrap().nodes.len(), 2);
-    assert_eq!(tree(&Published::default(), &params("")), None);
+    assert_eq!(tree(&published, &params(""), Which::Semantic).unwrap().nodes.len(), 2);
+    assert_eq!(tree(&Published::default(), &params(""), Which::Semantic), None);
 }
 
 #[test]
 fn terminal_text_only_when_asked() {
     let published = published(nodes());
-    let text = |query| serde_json::to_string(&tree(&published, &params(query)).unwrap()).unwrap();
+    let text = |query| serde_json::to_string(&tree(&published, &params(query), Which::Semantic).unwrap()).unwrap();
     assert!(!text("").contains("$ ls") && !text("").contains("cursor"));
     assert!(text("include=terminal_text").contains("$ ls") && text("include=other,terminal_text").contains("cursor"));
 }
@@ -114,7 +115,7 @@ fn the_size_cap_drops_terminal_text_first() {
             terminal.text = Some(vec!["x".repeat(4000)]);
         }
     });
-    let tree = tree(&published(nodes), &params("include=terminal_text")).unwrap();
+    let tree = tree(&published(nodes), &params("include=terminal_text"), Which::Semantic).unwrap();
     let within = |limit: usize| move |tree: &Tree| encode(tree, false).filter(|body| body.len() <= limit);
     let whole: Value = serde_json::from_slice(&fit(Cow::Borrowed(&tree), within(MAX_RESPONSE)).unwrap()).unwrap();
     assert!(whole.to_string().contains("xxxx") && whole.get("truncated").is_none());
@@ -128,21 +129,64 @@ fn the_size_cap_drops_terminal_text_first() {
     assert_eq!(fit(Cow::Owned(tree), within(100)), None);
 }
 
+/// A window's placement: the window, and a panel at `x`.
+fn window(id: &str, x: i64) -> Node {
+    let mut panel = Node::new(format!("{A}/panel/2"), Kind::Panel);
+    panel.bounds = Some(Bounds { x, y: 0, width: 10, height: 10 });
+    let mut window = Node::new(format!("window/{id}"), Kind::Window);
+    window.bounds = Some(Bounds { x: 0, y: 0, width: 100, height: 100 });
+    window.children.push(panel);
+    window
+}
+
+// The generation never goes down, and moves exactly when either tree
+// differs from the last frame's: semantic shapes and placement shapes are
+// drawn apart, so a frame may change either, both or neither. Screens
+// alone don't count.
 #[hegel::test(test_cases = 200)]
 fn the_generation_only_increases_and_moves_only_on_change(tc: TestCase) {
     let shapes = [nodes(), nodes()[..1].to_vec(), Vec::new()];
+    let placements = [vec![window("a", 0)], vec![window("a", 5)], vec![window("a", 0), window("b", 0)], Vec::new()];
     let mut generation = Generation::default();
     let mut last = None;
     for _ in 0..tc.draw(gs::integers::<usize>().max_value(12)) {
         let shape = tc.draw(gs::integers::<usize>().max_value(2));
-        // Screens alone don't count.
-        let (nodes, _) = build(shapes[shape].clone(), tc.draw(gs::booleans())).assemble();
+        let placement = tc.draw(gs::integers::<usize>().max_value(3));
+        let nodes = build(shapes[shape].clone(), tc.draw(gs::booleans())).assemble().semantic;
         let before = generation.generation;
-        let moved = generation.observe(&nodes);
-        let changed = last != Some(shape);
+        let moved = generation.observe(&nodes, &placements[placement]);
+        let changed = last != Some((shape, placement));
         assert_eq!(moved, changed);
         assert_eq!(generation.generation, before + u64::from(changed));
-        last = Some(shape);
+        last = Some((shape, placement));
+    }
+}
+
+// During a camera flight a window's placement stays as it was when the
+// camera was last still, so its bounds don't move; one never seen still
+// has no bounds. Once the camera settles, the window is as walked. Each
+// frame draws whether the camera is still and where the panel is.
+#[hegel::test(test_cases = 200)]
+fn a_window_in_flight_keeps_its_settled_placement(tc: TestCase) {
+    let mut generation = Generation::default();
+    let mut still: Option<Node> = None;
+    for _ in 0..tc.draw(gs::integers::<usize>().max_value(10)) {
+        let walked = window("a", tc.draw(gs::integers::<i64>().min_value(0).max_value(3)));
+        let settled = tc.draw(gs::booleans());
+        let placed = generation.settle(vec![WindowPlacement { window: walked.clone(), settled }]);
+        let expected = match (settled, &still) {
+            (true, _) => walked.clone(),
+            (false, Some(kept)) => kept.clone(),
+            (false, None) => {
+                let mut bare = walked.clone();
+                strip_bounds(&mut bare);
+                bare
+            }
+        };
+        assert_eq!(placed, vec![expected]);
+        if settled {
+            still = Some(walked);
+        }
     }
 }
 
@@ -157,6 +201,7 @@ struct Endpoint {
     stop: Arc<std::sync::atomic::AtomicBool>,
     automation: Arc<Automation>,
     tree: Arc<std::sync::Mutex<Vec<Node>>>,
+    placement: Arc<std::sync::Mutex<Vec<WindowPlacement>>>,
     mode: Arc<AtomicU32>,
     screens: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -181,6 +226,7 @@ impl Endpoint {
             runtime.block_on(async move { axum::serve(tokio::net::UnixListener::from_std(listener).unwrap(), routes).await.unwrap() });
         });
         let tree = Arc::new(std::sync::Mutex::new(nodes()));
+        let placement = Arc::new(std::sync::Mutex::new(vec![WindowPlacement { window: window("a", 0), settled: true }]));
         let mode = Arc::new(AtomicU32::new(AUTOMATION_FULL));
         let screens = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -190,6 +236,7 @@ impl Endpoint {
             stop: stop.clone(),
             automation: automation.clone(),
             tree: tree.clone(),
+            placement: placement.clone(),
             mode: mode.clone(),
             screens: screens.clone(),
         };
@@ -198,7 +245,9 @@ impl Endpoint {
             while !stop.load(SeqCst) {
                 frame_end(&automation, &mut generation, mode.load(SeqCst), false, |asked| {
                     screens.store(asked, SeqCst);
-                    Some(build(tree.lock().unwrap().clone(), asked))
+                    let mut built = build(tree.lock().unwrap().clone(), asked);
+                    built.placement = placement.lock().unwrap().clone();
+                    Some(built)
                 });
                 std::thread::sleep(Duration::from_millis(10));
             }
@@ -284,8 +333,10 @@ fn next(reader: &mut Body, wait: Duration) -> Option<Record<'static>> {
 
 #[cfg(unix)]
 fn snapshot(record: Record) -> Tree {
-    let Event::Snapshot { tree } = record.event;
-    tree.into_owned()
+    match record.event {
+        Event::Snapshot { tree } => tree.into_owned(),
+        Event::Placement { .. } => panic!("a placement event, not a snapshot"),
+    }
 }
 
 // A snapshot first; another after a change, and none without one; a
@@ -347,6 +398,57 @@ fn the_event_stream_sends_a_snapshot_first_and_after_each_change() {
     }
     for route in ["/v1/observed/events", "/v1/observed/semantic", "/v1/observed/self?session=s1"] {
         assert_eq!(endpoint.read(route, "").0, 404, "{route}");
+    }
+}
+
+// The Placement Tree reads as the Semantic Tree does, its own route. On
+// the event stream it comes only when asked, as placement events: one
+// after the first snapshot, then one for each change to it, with no
+// snapshot when only it changed; a stream that didn't ask sees nothing of
+// a placement change. A root finds a node in either tree.
+#[cfg(unix)]
+#[test]
+fn the_placement_tree_reads_and_streams_when_asked() {
+    let endpoint = Endpoint::start();
+    let wait = Duration::from_secs(5);
+    let (status, _, body) = endpoint.read("/v1/observed/placement", "");
+    assert_eq!(status, 200);
+    let tree: Tree = serde_json::from_slice(&body).unwrap();
+    assert_eq!(tree.nodes, vec![window("a", 0)]);
+    let (status, _, body) = endpoint.read("/v1/observed/placement?root=window/a", "");
+    assert_eq!((status, serde_json::from_slice::<Tree>(&body).unwrap().nodes[0].id.as_str()), (200, "window/a"));
+    assert_eq!(endpoint.read("/v1/observed/placement?root=window/none", "").0, 404);
+
+    let (_, _, mut both) = endpoint.get("/v1/observed/events?include=placement", "");
+    let (_, _, mut semantic) = endpoint.get("/v1/observed/events", "");
+    let first = next(&mut both, wait).unwrap();
+    assert!(matches!(first.event, Event::Snapshot { .. }));
+    let Event::Placement { tree } = next(&mut both, wait).unwrap().event else { panic!("no placement event") };
+    assert_eq!(tree.nodes, vec![window("a", 0)]);
+    snapshot(next(&mut semantic, wait).unwrap());
+
+    endpoint.placement.lock().unwrap()[0].window = window("a", 7);
+    let Event::Placement { tree } = next(&mut both, wait).unwrap().event else { panic!("a snapshot for a placement change") };
+    assert_eq!(tree.nodes, vec![window("a", 7)]);
+    assert!(tree.generation > first_generation(&first));
+    assert_eq!(next(&mut semantic, Duration::from_millis(300)), None, "a placement change reached a semantic stream");
+
+    endpoint.rename("renamed");
+    assert_eq!(snapshot(next(&mut both, wait).unwrap()).nodes[1].name.as_deref(), Some("renamed"));
+    assert_eq!(next(&mut both, Duration::from_millis(300)), None, "a placement event without a placement change");
+    assert_eq!(snapshot(next(&mut semantic, wait).unwrap()).nodes[1].name.as_deref(), Some("renamed"));
+
+    // A root in the Placement Tree only: its placement events, no snapshots.
+    let (status, _, mut rooted) = endpoint.get("/v1/observed/events?include=placement&root=window/a", "");
+    assert_eq!(status, 200);
+    let Event::Placement { tree } = next(&mut rooted, wait).unwrap().event else { panic!("a snapshot without its root") };
+    assert_eq!(tree.nodes[0].id, "window/a");
+}
+
+#[cfg(unix)]
+fn first_generation(record: &Record) -> u64 {
+    match &record.event {
+        Event::Snapshot { tree } | Event::Placement { tree } => tree.generation,
     }
 }
 

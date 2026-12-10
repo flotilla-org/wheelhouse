@@ -55,8 +55,8 @@ typedef void (*WheelhouseIngressWorkdirEmit)(void *, const WheelhouseIngressWork
 extern void wheelhouse_ingress_poll_observed(WheelhouseIngress *,
   uint32_t (*)(void *, const uint8_t *, size_t), uint32_t (*)(void *),
   uint32_t (*)(void *, WheelhouseIngressWorkdirEmit, void *), void *);
-// The Automation Endpoint's reads (GET /v1/observed/semantic, /self and
-// /events; docs/protocol/automation-endpoint.md). At each frame's end,
+// The Automation Endpoint's reads (GET /v1/observed/semantic, /placement,
+// /self and /events; docs/protocol/automation-endpoint.md). At each frame's end,
 // wheelhouse_ingress_automation takes the host's automation setting (mode:
 // off, or any other value, serves none of them, 404), and while a client
 // wants the Semantic Tree calls observe on the UI thread, which gives out,
@@ -86,6 +86,66 @@ extern void wheelhouse_ingress_automation_terminal(WheelhouseIngressAutomationBu
 // A View keys go to in its window: the Selected View of the focused panel of
 // the workspace the window shows.
 extern void wheelhouse_ingress_automation_focused(WheelhouseIngressAutomationBuild *, const WheelhouseIngressView *);
+// The Placement Tree (GET /v1/observed/placement, #564): observe also gives
+// each window's walk of its annotated boxes after layout, parents first, each
+// with its nearest annotated ancestor's index (WHEELHOUSE_PLACEMENT_ROOT for
+// none), its rect in logical pixels in window coordinates, its
+// WHEELHOUSE_PLACEMENT_* state, and its props (NULL: none, its ID durable).
+// settled is 0 while the window's camera is in a flight. Empty text and a
+// zero has_ field leave a value out; role is the Core's name for it.
+#define WHEELHOUSE_PLACEMENT_ROOT SIZE_MAX
+#define WHEELHOUSE_PLACEMENT_VISIBLE 1u
+#define WHEELHOUSE_PLACEMENT_ACTIVE 2u
+#define WHEELHOUSE_PLACEMENT_FOCUSED 4u
+#define WHEELHOUSE_PLACEMENT_SELECTED 8u
+typedef struct {
+  uint32_t durable;
+  WheelhouseIngressText role;
+  uint32_t has_depth, depth;
+  WheelhouseIngressText entity_provider, entity_kind, entity_id;
+  uint32_t has_workspace;
+  uint8_t workspace[16];
+  uint32_t has_query;
+  WheelhouseIngressText query;
+  const WheelhouseIngressText *items;
+  size_t item_count;
+  uint32_t has_screen;
+  float screen_x, screen_y, scale;
+} WheelhouseIngressPlacementProps;
+typedef struct {
+  WheelhouseIngressText id, kind, name;
+  size_t parent;
+  float x0, y0, x1, y1;
+  uint32_t state;
+  const WheelhouseIngressPlacementProps *props;
+} WheelhouseIngressPlacementNode;
+extern void wheelhouse_ingress_automation_placement(WheelhouseIngressAutomationBuild *, const WheelhouseIngressPlacementNode *,
+  size_t count, uint32_t settled);
+// Rust formats Automation IDs: this writes the one parts names into buffer,
+// as much as capacity holds, and returns its whole length (0: parts name
+// nothing). By kind: a window's or workspace's ID in view.id; a panel's (or
+// its tab strip's) owner in view, its key, or number when that is empty; a
+// View as view; a section's region key in view.key, and a row's node key in
+// row; a card's key or an overlay's name in view.key beside its window's ID
+// in view.id; a tile's window in view.id and its workspace in other.
+#define WHEELHOUSE_AUTOMATION_ID_WINDOW 1u
+#define WHEELHOUSE_AUTOMATION_ID_WORKSPACE 2u
+#define WHEELHOUSE_AUTOMATION_ID_PANEL 3u
+#define WHEELHOUSE_AUTOMATION_ID_TAB_STRIP 4u
+#define WHEELHOUSE_AUTOMATION_ID_VIEW 5u
+#define WHEELHOUSE_AUTOMATION_ID_SECTION 6u
+#define WHEELHOUSE_AUTOMATION_ID_ROW 7u
+#define WHEELHOUSE_AUTOMATION_ID_CARD 8u
+#define WHEELHOUSE_AUTOMATION_ID_OVERLAY 9u
+#define WHEELHOUSE_AUTOMATION_ID_TILE 10u
+typedef struct {
+  uint32_t kind;
+  WheelhouseIngressView view;
+  uint64_t number;
+  WheelhouseIngressText row;
+  uint8_t other[16];
+} WheelhouseIngressAutomationId;
+extern size_t wheelhouse_ingress_automation_id(const WheelhouseIngressAutomationId *, uint8_t *buffer, size_t capacity);
 // The Automation Endpoint's commands (GET /v1/commands, POST
 // /v1/commands/invoke; ADR 0014). commands gives out every command table
 // entry, once, through wheelhouse_ingress_automation_command; Rust decides
