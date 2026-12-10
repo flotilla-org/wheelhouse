@@ -2988,11 +2988,9 @@ struct UIShell_TextLayout
   U128 hash;
   U64 data_size;
   U64 lines_count;
-  // The last line's first visual line and first byte: an append may have
-  // grown that line, so it is laid out again, and only if it starts where
-  // it did.
+  // The last line's first visual line: an append may have grown that line,
+  // so it is laid out again.
   U64 tail_first_visual;
-  U64 tail_start;
   U64 wrap_bytes;
   FNT_Tag font;
   F32 font_size;
@@ -3147,11 +3145,11 @@ uishell_text_layout_update(UIShell_TextLayout *layout, U128 hash, String8 data, 
                     layout->tab_size == tab_size);
   if(same_shape && u128_match(layout->hash, hash)) { return; }
   // An append keeps every byte where it was, which the content hash of the
-  // old size's prefix shows, and every old line but the last unchanged.
+  // old size's prefix shows. Only '\n' ends a line, so every old line but
+  // the last is then unchanged, and the last still starts where it did.
   B32 appended = (same_shape && layout->lines_count != 0 &&
                   layout->data_size <= data.size &&
                   layout->lines_count <= info->lines_count &&
-                  info->lines_ranges[layout->lines_count-1].min == layout->tail_start &&
                   u128_match(u128_hash_from_str8(str8_prefix(data, layout->data_size)), layout->hash));
   S64 first_line = 1;
   if(appended)
@@ -3172,7 +3170,6 @@ uishell_text_layout_update(UIShell_TextLayout *layout, U128 hash, String8 data, 
   layout->hash = hash;
   layout->data_size = data.size;
   layout->lines_count = info->lines_count;
-  layout->tail_start = info->lines_ranges[info->lines_count-1].min;
   layout->wrap_bytes = wrap_bytes;
   layout->font = font;
   layout->font_size = font_size;
