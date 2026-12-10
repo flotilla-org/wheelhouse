@@ -324,7 +324,7 @@ uishell_tab_list_order(Temp scratch, CFG_Node *window, CFG_Node *owner, RD_Panel
   {
     for(U64 k = 0; k < count; k++)
     {
-      if(rd_view_address_match(t->v, rd_view_address_from_cfg(views[k]))) { order[found++] = (U32)k; }
+      if(found < count && rd_view_address_match(t->v, rd_view_address_from_cfg(views[k]))) { order[found++] = (U32)k; }
     }
   }
   return found;
@@ -340,6 +340,7 @@ uishell_tab_list_drag(Temp scratch, RD_WindowState *ws, CFG_Node *window, CFG_No
 {
   UIShell_CmdList saved = rd_state->cmds[0];
   rd_state->cmds[0] = (UIShell_CmdList){0};
+  RD_DragDropState saved_drop = rd_state->drag_drop_state;
   Vec2F32 past = from;
   past.v[run] += 2.f*UIShell_DragThresholdPT;
   uishell_tab_list_clock_us += 1000000;
@@ -352,6 +353,7 @@ uishell_tab_list_drag(Temp scratch, RD_WindowState *ws, CFG_Node *window, CFG_No
   rd_state->drag_drop_state = RD_DragDropState_Dropping;
   uishell_tab_list_frames(scratch, ws, window, owner, 1, to, (UI_Event){.kind = UI_EventKind_Release, .key = WM_Key_LeftMouseButton, .pos = to, .timestamp_us = t + 60000});
   rd_drag_kill();
+  rd_state->drag_drop_state = saved_drop;
   U32 moves = 0;
   for(UIShell_CmdNode *c = rd_state->cmds[0].first; c != 0; c = c->next)
   {
