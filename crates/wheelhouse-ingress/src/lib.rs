@@ -11,6 +11,8 @@ mod connector;
 mod quit;
 #[cfg(any(unix, windows))]
 mod recording;
+#[cfg(unix)]
+mod sweep;
 
 #[cfg(any(unix, windows))]
 use std::sync::atomic::Ordering::SeqCst;
@@ -251,7 +253,10 @@ mod transport {
     };
     use tokio::sync::{oneshot, Notify};
 
-    use crate::automation::{self, commands::Running, Automation, Generation};
+    use crate::{
+        address::sweep_before_listening,
+        automation::{self, commands::Running, Automation, Generation},
+    };
 
     pub enum Pending {
         /// One request's patches, applied in one drain so no frame shows part
@@ -387,6 +392,7 @@ mod transport {
     impl Ingress {
         pub fn start(path: PathBuf, wake: Wake, recording: Option<(PathBuf, u64, usize)>) -> Result<Self, String> {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+            sweep_before_listening(&path);
             // Unix: a private parent, mode 0600, `<path>.lock` held while it
             // serves, live endpoints refused, stale ones reclaimed.
             #[cfg(unix)]

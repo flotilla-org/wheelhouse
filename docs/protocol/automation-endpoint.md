@@ -31,6 +31,16 @@ On Unix the directory is made private to the user (mode 0700), and one that
 isn't is refused. If the default listener can't start, Wheelhouse runs without
 one and says why on stderr.
 
+**Lock files and the sweep.** On Unix an instance holds an `flock` on
+`<instance-uuid>.lock` beside its socket while it listens, and leaves the
+file there when it exits; a crash also leaves the socket. So before
+listening at its default address, Wheelhouse sweeps that directory: for each
+other instance's UUID whose lock nobody holds, it removes the socket if
+connecting to it is refused, and then the lock file. A held lock, a socket
+that answers, a link or other file in a socket's place, and any name that
+isn't an instance's UUID are left alone. It never sweeps a directory named
+on the command line. Windows pipes leave nothing to sweep.
+
 **Explicit address.** A launcher or test names the address and learns it from
 a file, never from the environment:
 
