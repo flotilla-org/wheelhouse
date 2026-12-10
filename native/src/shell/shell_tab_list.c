@@ -771,6 +771,8 @@ rd_tab_list_ease_span(UI_Key strip, String8 name, Rng1F32 target, B32 cut, F32 r
 // layout. Run once a frame, on the strip's final layout. The UI prunes an
 // animation untouched for two builds, so a closed tab's spans and a closed
 // drop slot's go with it; one that comes back grows in again.
+// A strip key built twice in one frame at two lengths (in one UI state)
+// recalls the other build's length each time, so it cuts every frame there.
 internal void
 rd_tab_list_animate(Arena *arena, RD_TabListParams *p, RD_TabListLayout *l)
 {
