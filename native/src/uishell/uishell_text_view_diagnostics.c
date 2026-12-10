@@ -98,6 +98,8 @@ typedef enum UIShell_TextDiagPhase
   UIShell_TextDiagPhase_Scrolling,
   UIShell_TextDiagPhase_Append,
   UIShell_TextDiagPhase_AfterAppend,
+  UIShell_TextDiagPhase_Partial,
+  UIShell_TextDiagPhase_Finished,
   UIShell_TextDiagPhase_Narrowed,
   UIShell_TextDiagPhase_AfterNarrowed,
   UIShell_TextDiagPhase_Edited,
@@ -294,7 +296,27 @@ uishell_text_view_layout_step(RD_WindowState *ws)
     }break;
     case UIShell_TextDiagPhase_AfterAppend:
     {
-      if(S->frames == 10) { uishell_text_diag_next(S, UIShell_TextDiagPhase_Narrowed); }
+      if(S->frames == 10)
+      {
+        // A line written in two parts: its first part keeps the line count,
+        // so the step ends with the frame that lays it out.
+        append_data_to_file_path(S->path, str8_lit("// partial"));
+        uishell_text_diag_next(S, UIShell_TextDiagPhase_Partial);
+      }
+    }break;
+    case UIShell_TextDiagPhase_Partial:
+    {
+      S->shown[S->phase] = laid_out != 0;
+      if(S->shown[S->phase] || timed_out)
+      {
+        append_data_to_file_path(S->path, str8_lit(" line\n"));
+        uishell_text_diag_next(S, UIShell_TextDiagPhase_Finished);
+      }
+    }break;
+    case UIShell_TextDiagPhase_Finished:
+    {
+      S->shown[S->phase] = uishell_text_diag_shows_lines(lines+appended+2);
+      if(S->shown[S->phase] || timed_out) { uishell_text_diag_next(S, UIShell_TextDiagPhase_Narrowed); }
     }break;
     case UIShell_TextDiagPhase_Narrowed:
     {
@@ -306,7 +328,7 @@ uishell_text_view_layout_step(RD_WindowState *ws)
       // old bytes changed.
       Temp scratch = scratch_begin(0, 0);
       String8 edited = push_str8_cat(scratch.arena, uishell_text_diag_rust(scratch.arena, lines), S->tail);
-      edited = push_str8_cat(scratch.arena, edited, str8_lit("// one more\n"));
+      edited = push_str8_cat(scratch.arena, edited, str8_lit("// partial line\n// one more\n"));
       edited.str[3] = 'B';
       write_data_to_file_path(S->path, edited);
       scratch_end(scratch);
@@ -314,7 +336,7 @@ uishell_text_view_layout_step(RD_WindowState *ws)
     }break;
     case UIShell_TextDiagPhase_Edited:
     {
-      S->shown[S->phase] = uishell_text_diag_shows_lines(lines+appended+2);
+      S->shown[S->phase] = uishell_text_diag_shows_lines(lines+appended+3);
       if(S->shown[S->phase] || timed_out)
       {
         Temp scratch = scratch_begin(0, 0);
@@ -334,9 +356,10 @@ uishell_text_view_layout_step(RD_WindowState *ws)
   if(done)
   {
     U64 *n = S->laid_out;
-    printf("TEXT_VIEW_LAYOUT lines=%llu loading=%llu scrolling=%llu append=%llu after_append=%llu narrowed=%llu after_narrowed=%llu edited=%llu shrunk=%llu\n",
+    printf("TEXT_VIEW_LAYOUT lines=%llu loading=%llu scrolling=%llu append=%llu after_append=%llu partial=%llu finished=%llu narrowed=%llu after_narrowed=%llu edited=%llu shrunk=%llu\n",
            (unsigned long long)lines, (unsigned long long)n[UIShell_TextDiagPhase_Loading], (unsigned long long)n[UIShell_TextDiagPhase_Scrolling],
            (unsigned long long)n[UIShell_TextDiagPhase_Append], (unsigned long long)n[UIShell_TextDiagPhase_AfterAppend],
+           (unsigned long long)n[UIShell_TextDiagPhase_Partial], (unsigned long long)n[UIShell_TextDiagPhase_Finished],
            (unsigned long long)n[UIShell_TextDiagPhase_Narrowed], (unsigned long long)n[UIShell_TextDiagPhase_AfterNarrowed],
            (unsigned long long)n[UIShell_TextDiagPhase_Edited], (unsigned long long)n[UIShell_TextDiagPhase_Shrunk]);
     TextCheck(n[UIShell_TextDiagPhase_Loading] == lines+1, "opening the file lays out each of its lines once");
@@ -347,9 +370,13 @@ uishell_text_view_layout_step(RD_WindowState *ws)
               n[UIShell_TextDiagPhase_Append] >= appended+1 && n[UIShell_TextDiagPhase_Append] <= appended+4,
               "an append lays out the old last line and the new ones");
     TextCheck(n[UIShell_TextDiagPhase_AfterAppend] == 0, "frames after the append lay out no lines");
-    TextCheck(n[UIShell_TextDiagPhase_Narrowed] >= lines+appended+1 && n[UIShell_TextDiagPhase_AfterNarrowed] == 0,
+    TextCheck(S->shown[UIShell_TextDiagPhase_Partial] && n[UIShell_TextDiagPhase_Partial] == 1,
+              "a line appended without its newline lays out only the last line");
+    TextCheck(S->shown[UIShell_TextDiagPhase_Finished] && n[UIShell_TextDiagPhase_Finished] == 2,
+              "finishing that line lays it out again, and the new last line");
+    TextCheck(n[UIShell_TextDiagPhase_Narrowed] >= lines+appended+2 && n[UIShell_TextDiagPhase_AfterNarrowed] == 0,
               "a narrower View lays out every line again, once");
-    TextCheck(S->shown[UIShell_TextDiagPhase_Edited] && n[UIShell_TextDiagPhase_Edited] >= lines+appended+2,
+    TextCheck(S->shown[UIShell_TextDiagPhase_Edited] && n[UIShell_TextDiagPhase_Edited] >= lines+appended+3,
               "an edit before the end lays out every line again");
     TextCheck(S->shown[UIShell_TextDiagPhase_Shrunk] && n[UIShell_TextDiagPhase_Shrunk] >= lines+1,
               "a file that shrinks lays out every line again");
