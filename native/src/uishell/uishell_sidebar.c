@@ -52,6 +52,11 @@ struct UIShell_SidebarNode
   uint32_t indent;
   uint32_t discloses;
   uint32_t reference;
+  // Shown past a filter only because something inside is open: drawn
+  // dimmed. On the line down to an open subject: shown even under a
+  // collapsed parent, where its siblings aren't (sidebar-rules.md, 6).
+  uint32_t revealed;
+  uint32_t open_line;
 };
 
 // What a click asks of the core: an intent on a node's key or entity
@@ -904,6 +909,7 @@ uishell_sidebar_node(UIShell_SidebarState *state, U64 i, UIShell_SidebarNode *ou
     .order = v.order, .field_count = v.field_count, .detail_count = v.detail_count, .control_count = v.control_count,
     .status = v.status, .attention = v.attention, .icon = v.icon, .short_label = v.short_label, .medium_label = v.medium_label,
     .role = v.role, .depth = v.depth, .indent = v.indent, .discloses = v.discloses, .reference = v.reference,
+    .revealed = v.revealed, .open_line = v.open_line,
   };
   return 1;
 }
@@ -2388,6 +2394,9 @@ uishell_sidebar_expand_reveal(UIShell_SidebarState *state)
     U64 target = uishell_sidebar_reveal_target(state, state->reveal_workspace_id);
     if(target == WHEELHOUSE_NONE) { state->reveal_workspace_id = 0; break; }
     UIShell_SidebarNode node = {0}; uishell_sidebar_node(state, target, &node);
+    // The core already shows an open workspace's line through collapsed
+    // parents without changing their saved state.
+    if(node.open_line) { break; }
     UIShell_SidebarIntent toggle = {0};
     for(U64 parent = node.parent; parent != WHEELHOUSE_NONE;)
     {
@@ -3675,7 +3684,9 @@ uishell_sidebar_row_begin(UIShell_SidebarState *state, UIShell_SidebarRow *r)
   F32 label_width = r->title_max > 0 ? Min(text_width, r->title_max) : text_width;
   UI_PrefWidth(r->disclosure ? ui_px(label_width, 1) : ui_pct(1, 0))
   {
-    if(!r->present || str8_match(r->status, str8_lit("ended"), StringMatchFlag_CaseInsensitive)) { ui_set_next_text_color(uishell_sidebar_ended_color()); }
+    // A row shown only because something inside is open is drawn as ended.
+    if(!r->present || r->node.revealed || str8_match(r->status, str8_lit("ended"), StringMatchFlag_CaseInsensitive))
+    { ui_set_next_text_color(uishell_sidebar_ended_color()); }
     UI_Box *label = &ui_nil_box;
     if(r->renaming) { r->entry_sig = uishell_sidebar_local_rename_field(state, push_str8f(arena, "###rename_%S", r->key)); }
     else if(r->entry) { r->entry_sig = uishell_sidebar_button(push_str8f(arena, "%S###entry_%S", r->text, r->key)); label = r->entry_sig.box; }
@@ -4242,14 +4253,16 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
       project_owner[i] = project_owner[parent];
       // A project's children remain available while its viewport closes.
       // Nested collapse state still determines their full, unanimated layout.
-      hidden[i] = hidden[parent] || (!nodes[parent].is_section &&
-        project_owner[parent] != parent && nodes[parent].collapsed);
+      // Under a collapsed parent, a row on the line to an open subject still
+      // shows; a collapsed card holding one opens on that line alone.
+      B32 collapsed = !nodes[parent].is_section && nodes[parent].collapsed && !nodes[i].open_line;
+      hidden[i] = hidden[parent] || (collapsed && (project_owner[parent] != parent || nodes[parent].open_line));
     }
     depth[i] = nodes[i].depth;
     if(nodes[i].role == WHEELHOUSE_ROLE_CARD)
     {
       project_owner[i] = i;
-      F32 target = nodes[i].collapsed ? 0.f : 1.f;
+      F32 target = nodes[i].collapsed && !nodes[i].open_line ? 0.f : 1.f;
       project_open[i] = ui_anim(ui_key_from_stringf(root->key, "project_open_%S", uishell_sidebar_string(nodes[i].key)),
         target, .initial = target, .rate = rd_state->menu_animation_rate, .epsilon = 0.0001f,
         .reset = state->reveal_workspace_id != 0);
