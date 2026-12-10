@@ -2867,6 +2867,30 @@ uishell_rich_text_queue_diagnostics(RD_WindowState *ws)
         RichCheck(uishell_rt_diag_turn(s, str8_lit("Then draft"), &queued_at) != 0, "Remove the core doesn't grant withdraws nothing");
       }
 
+      //- A prompt taken out (withdrawn, or not sent) goes back to the
+      // composer after a draft already there, so neither is lost.
+      {
+        UIShell_RtPending *p = &s->pending[s->pending_count++];
+        MemoryZeroStruct(p);
+        snprintf(p->id, sizeof(p->id), "wh-taken");
+        String8 taken = str8_lit("Plot the buoys too.");
+        MemoryCopy(p->text, taken.str, taken.size);
+        p->text_size = taken.size;
+        p->how = WHEELHOUSE_RICH_PENDING_QUEUED;
+        uishell_rt_diag_pend(s, p->id, "Plot the buoys too.", p->how);
+        String8 draft = str8_lit("Next:");
+        MemoryCopy(s->compose, draft.str, draft.size);
+        s->compose_size = draft.size;
+        U64 count = s->pending_count;
+        uishell_rt_take_out(s, count - 1);
+        s = uishell_rt_diag_frames(d, 2);
+        RichCheck(str8_match(str8(s->compose, s->compose_size), str8_lit("Next:\n\nPlot the buoys too."), 0) &&
+                  s->pending_count == count - 1 && uishell_rt_diag_turn(s, str8_lit("Plot the buoys"), &queued_at) == 0,
+                  "a prompt taken out joins the draft after a blank line, and its Turn goes");
+        s->compose_size = 0;
+        s->compose_cursor = s->compose_mark = txt_pt(1, 1);
+      }
+
       //- Each arrives as the producer's message, the queued one once the
       // turn ends, and nothing pending is left.
       append_data_to_file_path(path, str8_lit(

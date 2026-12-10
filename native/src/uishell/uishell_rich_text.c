@@ -5762,18 +5762,24 @@ uishell_rt_set_notice(UIShell_RichTextState *s, String8 notice)
   s->notice_until_us = now_time_us() + 6000000;
 }
 
-// A prompt taken out goes back to an empty composer, so nothing typed is
-// lost.
+// A prompt taken out goes back to the composer, after a blank line if a
+// draft is there, so nothing typed is lost; what the field can't hold is
+// said in a notice.
 internal void
 uishell_rt_take_out(UIShell_RichTextState *s, U64 index)
 {
   UIShell_RtPending *p = &s->pending[index];
-  if(s->compose_size == 0)
+  String8 gap = s->compose_size ? str8_lit("\n\n") : str8_zero();
+  U64 room = sizeof(s->compose) - s->compose_size;
+  U64 kept = room > gap.size ? Min(p->text_size, room - gap.size) : 0;
+  if(kept)
   {
-    MemoryCopy(s->compose, p->text, p->text_size);
-    s->compose_size = p->text_size;
+    MemoryCopy(s->compose + s->compose_size, gap.str, gap.size);
+    MemoryCopy(s->compose + s->compose_size + gap.size, p->text, kept);
+    s->compose_size += gap.size + kept;
     s->compose_cursor = s->compose_mark = txt_pt(1, 1 + s->compose_size);
   }
+  if(kept < p->text_size) { uishell_rt_set_notice(s, str8_lit("The draft is full: part of the prompt taken out is lost")); }
   char *error = 0;
   wheelhouse_rich_text_withdraw_user_message(s->doc, uishell_rt_wt(str8_cstring(p->id)), &error);
   uishell_rt_error(&error);
@@ -5792,7 +5798,7 @@ uishell_rt_unsend(UIShell_RichTextState *s, U64 index, String8 why)
 }
 
 // Remove (#864): asks the producer to withdraw the queued prompt whose Turn
-// is `key`, or if that is none the newest one it can withdraw. It goes only if
+// is `key`, or with no key the newest one it can withdraw. It goes only if
 // the reply says it was still queued; one that started meanwhile stays.
 internal void
 uishell_rt_remove(UIShell_RichTextState *s, U64 key)
@@ -5803,7 +5809,7 @@ uishell_rt_remove(UIShell_RichTextState *s, U64 key)
   if(key && wheelhouse_rich_text_removable(s->doc, key, &bytes, &error)) { id = str8(bytes.data, bytes.len); }
   B32 withdraws = (wheelhouse_rich_text_conversation_offers(s->doc, &error) & WHEELHOUSE_RICH_OFFERS_WITHDRAW) != 0;
   uishell_rt_error(&error);
-  for(U64 i = s->pending_count; i > 0 && (id.size || withdraws); i -= 1)
+  for(U64 i = s->pending_count; i > 0 && (id.size || (key == 0 && withdraws)); i -= 1)
   {
     UIShell_RtPending *p = &s->pending[i - 1];
     if(p->how != WHEELHOUSE_RICH_PENDING_QUEUED || p->withdraw_ticket || (id.size && !str8_match(id, str8_cstring(p->id), 0))) { continue; }
