@@ -1,9 +1,12 @@
 //! The Placement Tree's C boundary: Automation IDs formatted from their
 //! parts read back as what they name, and a walk's records become nodes,
-//! malformed ones refused.
+//! one that can't be read left out without the rest.
 use hegel::generators as gs;
 use hegel::TestCase;
-use wheelhouse_core::automation::{Bounds, Kind, Node, PanelAddress, State, ViewAddress, ViewOwner};
+use wheelhouse_core::{
+    automation::{Bounds, Kind, Node, PanelAddress, State, ViewAddress, ViewOwner},
+    presentation::Role,
+};
 
 use super::*;
 use crate::automation::placement::*;
@@ -25,10 +28,11 @@ fn draw_key(tc: &TestCase) -> String {
 // Every Automation ID the walk's parts make reads back, through the parsers
 // the endpoint's commands and intents use, as the thing its parts named: a
 // window and a workspace by ID, a panel by owner and key (its number when it
-// has no key), a View with its instance, a row by region and node key; a
-// tab strip is its panel's ID with `/tabs`; cards, overlays and tiles sit
-// under their window. Parts that name nothing (no key where one is needed,
-// no owner) make no ID, and the walk refuses them. The kinds (one past each
+// has no key), a View with its instance, a row by region and node key, as
+// a sidebar intent takes it; a tab strip is its panel's ID with `/tabs`;
+// sections, rows, cards, overlays and tiles sit under their window. Parts
+// that name nothing (no key where one is needed, no owner) make no ID, and
+// the walk leaves them out. The kinds (one past each
 // end too), owners, keys and numbers are all drawn.
 #[hegel::test(test_cases = 300)]
 fn automation_ids_read_back_as_what_their_parts_name(tc: TestCase) {
@@ -58,8 +62,8 @@ fn automation_ids_read_back_as_what_their_parts_name(tc: TestCase) {
         PLACEMENT_VIEW if keyless => None,
         PLACEMENT_VIEW => owner.map(|owner| ViewAddress { owner, key: key.clone(), previous }.automation_id()),
         PLACEMENT_SECTION | PLACEMENT_ROW | PLACEMENT_CARD | PLACEMENT_OVERLAY if keyless => None,
-        PLACEMENT_SECTION => Some(format!("section/{key}")),
-        PLACEMENT_ROW => Some(intents::Row { region: key.clone(), key: row.clone() }.automation_id()),
+        PLACEMENT_SECTION => Some(format!("window/{id}/section/{key}")),
+        PLACEMENT_ROW => Some(format!("window/{id}/section/{key}/row/{row}")),
         PLACEMENT_CARD => Some(format!("window/{id}/card/{key}")),
         PLACEMENT_OVERLAY => Some(format!("window/{id}/overlay/{key}")),
         PLACEMENT_TILE => Some(format!("window/{id}/overview/tile/{other}")),
@@ -85,7 +89,8 @@ fn automation_ids_read_back_as_what_their_parts_name(tc: TestCase) {
 fn props() -> PlacementProps {
     PlacementProps {
         durable: 1,
-        role: borrow(""),
+        has_role: 0,
+        role: 0,
         has_depth: 0,
         depth: 0,
         entity_provider: borrow(""),
@@ -123,27 +128,24 @@ fn record(kind: u32, id: AutomationIdParts, parent: usize, props: *const Placeme
     }
 }
 
-/// The tree `records` make for a still window, or `None` when refused.
-fn give(records: &[PlacementNode]) -> Option<Vec<Node>> {
+/// The tree `records` make for a still window.
+fn give(records: &[PlacementNode]) -> Vec<Node> {
     let mut out = AutomationBuild { valid: true, ..Default::default() };
     unsafe { wheelhouse_ingress_automation_placement(&mut out, records.as_ptr(), records.len(), 1) };
-    if !out.valid {
-        assert!(out.placement.is_empty(), "a refused walk left bytes");
-        return None;
-    }
+    assert!(out.valid, "a walk never costs the frame");
     let mut frames = Frames::default();
-    frames.settle(&out.placement);
-    frames.decode()
+    frames.settle(out.placement.bytes());
+    frames.decode().expect("bytes the walk wrote read back")
 }
 
 // A window's walk becomes its nodes, nested by parent index, with rounded
-// bounds, its state flags and the props its record carries; a row's role
-// is the Core's name for it.
+// bounds, its state flags and the props its record carries; a row's role,
+// given by the Core's index for it, is the Core's name for it.
 #[test]
 fn a_walk_becomes_the_windows_nodes() {
     let items = [borrow("command/open_url"), borrow("command/split_panel")];
     let mut row = props();
-    (row.role, row.has_depth, row.depth) = (borrow("card"), 1, 2);
+    (row.has_role, row.role, row.has_depth, row.depth) = (1, Role::Card.code(), 1, 2);
     (row.entity_provider, row.entity_kind, row.entity_id) = (borrow("github"), borrow("issue"), borrow("7"));
     (row.has_workspace, row.workspace) = (1, [1; 16]);
     let mut overlay = props();
@@ -157,7 +159,7 @@ fn a_walk_becomes_the_windows_nodes() {
         record(PLACEMENT_OVERLAY, parts("palette", ""), 0, &overlay),
         record(PLACEMENT_CARD, parts("k", ""), 1, std::ptr::null()),
     ];
-    let [w] = &give(&records).expect("a tree")[..] else { panic!("one window") };
+    let [w] = &give(&records)[..] else { panic!("one window") };
     let id = WorkspaceId::from_bytes([7; 16]);
     assert_eq!(
         (w.id.clone(), w.kind, w.bounds),
@@ -166,7 +168,7 @@ fn a_walk_becomes_the_windows_nodes() {
     assert_eq!(w.state, vec![State::Selected, State::Visible]);
     assert_eq!((w.props.screen_origin.map(|p| (p.x, p.y)), w.props.scale), (Some((10.0, 20.0)), Some(2.0)));
     let r = &w.children[0];
-    assert_eq!(r.id, "section/r/row/k");
+    assert_eq!(r.id, format!("window/{id}/section/r/row/k"));
     assert_eq!((r.props.role.as_deref(), r.props.depth), (Some("card"), Some(2)));
     assert_eq!(r.props.entity, Some(EntityRef::new("github", "issue", "7")));
     assert_eq!(r.props.workspace, Some(format!("workspace/{}", WorkspaceId::from_bytes([1; 16]))));
@@ -179,31 +181,36 @@ fn a_walk_becomes_the_windows_nodes() {
     );
 }
 
-// A walk the UI can't mean is refused, leaving the frame's bytes as they
-// were: a kind or role that isn't one, parts that name nothing, text that
-// isn't UTF-8, or a parent after its child.
+// One record the Rust side can't read costs only that record, never the
+// window or the frame: a role this Core doesn't have (a Core role the UI's
+// table is behind on, or the reverse) leaves the row with no role; a kind
+// that isn't one, parts that name nothing, or text that isn't UTF-8 leaves
+// the record out, its children going to its nearest kept ancestor; a
+// parent after its child leaves the record out with all it holds. Every
+// good record beside them is placed.
 #[test]
-fn malformed_records_are_refused() {
-    let mut bad_role = props();
-    bad_role.role = borrow("tile");
+fn a_record_that_cant_be_read_is_left_out_and_the_rest_placed() {
+    let mut unknown_role = props();
+    (unknown_role.has_role, unknown_role.role, unknown_role.has_depth, unknown_role.depth) = (1, 99, 1, 3);
     let bad = [0xff_u8];
     let not_text = Text { data: bad.as_ptr(), len: 1 };
-    let cases: [&[PlacementNode]; 5] = [
-        &[record(PLACEMENT_TILE + 1, parts("", ""), PLACEMENT_ROOT, std::ptr::null())],
-        &[record(PLACEMENT_ROW, parts("r", "k"), PLACEMENT_ROOT, &bad_role)],
-        &[record(PLACEMENT_SECTION, parts("", ""), PLACEMENT_ROOT, std::ptr::null())],
-        &[record(
-            PLACEMENT_SECTION,
-            AutomationIdParts { view: View { owner: 0, id: [0; 16], key: not_text, previous: 0 }, ..parts("", "") },
-            PLACEMENT_ROOT,
-            std::ptr::null(),
-        )],
-        &[
-            record(PLACEMENT_WINDOW, parts("", ""), 1, std::ptr::null()),
-            record(PLACEMENT_CARD, parts("x", ""), PLACEMENT_ROOT, std::ptr::null()),
-        ],
+    let not_utf8 = AutomationIdParts { view: View { owner: 0, id: [7; 16], key: not_text, previous: 0 }, ..parts("", "") };
+    let records = [
+        record(PLACEMENT_WINDOW, parts("", ""), PLACEMENT_ROOT, std::ptr::null()),
+        record(PLACEMENT_ROW, parts("r", "k"), 0, &unknown_role),
+        record(PLACEMENT_TILE + 1, parts("", ""), 0, std::ptr::null()),
+        record(PLACEMENT_CARD, parts("under-no-kind", ""), 2, std::ptr::null()),
+        record(PLACEMENT_SECTION, parts("", ""), 0, std::ptr::null()),
+        record(PLACEMENT_SECTION, not_utf8, 0, std::ptr::null()),
+        record(PLACEMENT_CARD, parts("under-not-text", ""), 5, std::ptr::null()),
+        record(PLACEMENT_CARD, parts("before-its-parent", ""), 8, std::ptr::null()),
+        record(PLACEMENT_CARD, parts("in-it", ""), 7, std::ptr::null()),
+        record(PLACEMENT_CARD, parts("ok", ""), 0, std::ptr::null()),
     ];
-    for records in cases {
-        assert_eq!(give(records), None);
-    }
+    let [w] = &give(&records)[..] else { panic!("one window") };
+    let id = WorkspaceId::from_bytes([7; 16]);
+    let card = |key: &str| format!("window/{id}/card/{key}");
+    let children: Vec<_> = w.children.iter().map(|c| c.id.clone()).collect();
+    assert_eq!(children, [format!("window/{id}/section/r/row/k"), card("under-no-kind"), card("under-not-text"), card("ok")]);
+    assert_eq!((w.children[0].props.role.as_deref(), w.children[0].props.depth), (None, Some(3)));
 }

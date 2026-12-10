@@ -86,14 +86,15 @@ pub struct Terminal {
     pub cursor_visible: u32,
 }
 /// What a placed node has beyond its ID, kind and name: whether its ID is
-/// durable, a row's role (as the Core names it), depth and subject, the
+/// durable, a row's role (the Core's index for it), depth and subject, the
 /// workspace of a row or tile, an overlay's query and visible items (their
 /// Automation IDs), and a window's place on its screen and scale. A `has_`
 /// field of 0 leaves its value out, as does empty text.
 #[repr(C)]
 pub struct PlacementProps {
     pub durable: u32,
-    pub role: Text,
+    pub has_role: u32,
+    pub role: u32,
     pub has_depth: u32,
     pub depth: u32,
     pub entity_provider: Text,
@@ -137,8 +138,9 @@ pub const PLACEMENT_SELECTED: u32 = 8;
 /// (automation::placement::IdParts): a window's or workspace's ID in
 /// `view.id`; a panel's owner in `view`, its key (or, when that is empty,
 /// `number`); a View as `view`; a section's region key in `view.key`, and a
-/// row's node key in `row`; a card's key or an overlay's name in `view.key`
-/// beside its window's ID; a tile's workspace in `other`.
+/// row's node key in `row`, beside their window's ID; a card's key or an
+/// overlay's name in `view.key` beside its window's ID; a tile's workspace
+/// in `other`.
 #[repr(C)]
 pub struct AutomationIdParts {
     pub view: View,
@@ -1710,7 +1712,8 @@ pub unsafe extern "C" fn wheelhouse_ingress_automation_placement_wanted(server: 
 
 /// Gives `out` one window's Placement Tree: the nodes its walk found,
 /// parents first, and whether its camera is still (`settled` 1) or in a
-/// flight. The records are copied; they need last only for the call.
+/// flight. The records are copied; they need last only for the call. A
+/// record that can't be read is left out, not the rest (Walks::push).
 ///
 /// # Safety
 /// `out` is the observer's; `nodes` valid for `count` records, their texts,
@@ -1725,9 +1728,7 @@ pub unsafe extern "C" fn wheelhouse_ingress_automation_placement(
     #[cfg(any(unix, windows))]
     if let Some(out) = out.as_mut() {
         let records = if count == 0 || nodes.is_null() { &[][..] } else { std::slice::from_raw_parts(nodes, count) };
-        if !automation::placement::encode_window(records, settled != 0, &mut out.placement) {
-            out.valid = false;
-        }
+        out.placement.push(records, settled != 0);
     }
     #[cfg(not(any(unix, windows)))]
     let _ = (out, nodes, count, settled);

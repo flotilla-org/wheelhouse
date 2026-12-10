@@ -865,13 +865,16 @@ class IngressTests(unittest.TestCase):
         self.assertTrue(inside(view['bounds'], panel['bounds']), dump)
         self.assertTrue(inside(panel['bounds'], window['bounds']), dump)
         self.assertEqual(nodes[w + '/panel/1/tabs'][1], w + '/panel/1', dump)
-        # The sidebar's row for the workspace, under its section, by the
-        # Core's row key, opening the workspace.
+        # The sidebar's row for the workspace, under its section in this
+        # window, by the Core's row key, opening the workspace; the section
+        # reads alone by its ID.
         [(row, section)] = [(node, parent) for node, parent in nodes.values() if node['kind'] == 'row'
                             and node['props'].get('workspace') == w]
         self.assertEqual((nodes[section][0]['kind'], row['props']['role']), ('section', 'row'), dump)
+        self.assertTrue(section.startswith(window['id'] + '/section/'), dump)
         self.assertTrue(row['id'].startswith(section + '/row/'), dump)
         self.assertIn('selected', row['state'])
+        self.assertEqual(self.get(path, '/v1/observed/placement?root=' + section)[1]['nodes'][0]['id'], section)
         # A subtree by ID, and its changes on the event stream when asked.
         self.assertEqual(self.get(path, '/v1/observed/placement?root=' + w + '/panel/1')[1]['nodes'][0]['id'], w + '/panel/1')
         connection = UnixHTTPConnection(path)
@@ -922,7 +925,8 @@ class IngressTests(unittest.TestCase):
         # A value it doesn't know is off too.
         for value in ('off', 'disabled'):
             path, _, _ = self.start_automation(value, user='automation: "%s"\n' % value)
-            for target in ['/v1/observed/semantic', '/v1/observed/self?session=agent-session', '/v1/observed/events', '/v1/commands']:
+            for target in ['/v1/observed/semantic', '/v1/observed/placement', '/v1/observed/self?session=agent-session',
+                           '/v1/observed/events', '/v1/observed/events?include=placement', '/v1/commands']:
                 self.assertEqual(self.get(path, target)[0], 404, (value, target))
             self.assertEqual(self.post(path, '/v1/commands/invoke', {'command': 'command/exit'})[0], 404, value)
             self.assertEqual(self.intend(path, {'intent': 'toggle-display-variable', 'owner': 'window/x', 'name': 'x'})[0], 404, value)

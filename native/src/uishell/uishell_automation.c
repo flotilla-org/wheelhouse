@@ -123,6 +123,20 @@ uishell_automation_placement(Arena *arena, RD_WindowState *ws, WheelhouseIngress
   wheelhouse_ingress_automation_placement(out, nodes, walked.count, !flying);
 }
 
+// Whether this frame's build can give a client wanting the Placement Tree
+// (`wanted`) its tree: not if no one wanted it when the frame began, so the
+// build didn't annotate. Then another frame is asked for, which does.
+internal B32
+uishell_automation_placement_ready(B32 wanted)
+{
+  if(wanted && !uishell_placement_annotating)
+  {
+    rd_request_frame();
+    return 0;
+  }
+  return 1;
+}
+
 // The ingress's observer: every window's workspaces, the one it shows, and
 // what the UI knows of its terminals; their screens only when a client asked
 // and the setting allows.
@@ -132,13 +146,9 @@ uishell_automation_observe(void *unused, WheelhouseIngressAutomationBuild *out, 
   Temp scratch = scratch_begin(0, 0);
   U32 result = 1;
   B32 screens = wanted && uishell_automation_terminal_text();
-  // A client wants the Placement Tree, but this frame's build didn't
-  // annotate for it (no one did when it began): nothing this frame; the
-  // next one annotates.
   B32 placement = wheelhouse_ingress_automation_placement_wanted(uishell_ingress);
-  if(placement && !uishell_placement_annotating)
+  if(!uishell_automation_placement_ready(placement))
   {
-    rd_request_frame();
     scratch_end(scratch);
     return 0;
   }

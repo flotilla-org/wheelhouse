@@ -75,7 +75,7 @@ uishell_placement_window_id(RD_WindowState *ws)
 }
 
 internal void
-uishell_placement_annotate_window(UI_Box *box, RD_WindowState *ws, B32 active)
+uishell_placement_annotate_window(UI_Box *box, RD_WindowState *ws)
 {
   if(!uishell_placement_annotating) { return; }
   WheelhouseIngressPlacementNode *node = uishell_placement_node(WHEELHOUSE_PLACEMENT_WINDOW, 0, uishell_placement_window_id(ws));
@@ -88,7 +88,7 @@ uishell_placement_annotate_window(UI_Box *box, RD_WindowState *ws, B32 active)
   props->screen_x = screen.x0/layout;
   props->screen_y = screen.y0/layout;
   props->scale = layout*wm_backing_scale_from_window(ws->os);
-  uishell_placement_annotate(box, node, active ? UI_AnnotationFlag_Active : 0);
+  uishell_placement_annotate(box, node, wm_window_is_focused(ws->os) ? UI_AnnotationFlag_Active : 0);
 }
 
 internal void
@@ -185,13 +185,13 @@ uishell_placement_annotate_tile(UI_Box *box, CFG_Node *window, CFG_Node *workspa
   uishell_placement_annotate(box, node, flags);
 }
 
-// A sidebar region: its header and its body, each a piece of the one node
-// (Rust joins the pieces).
+// A sidebar region in a window: its header and its body, each a piece of
+// the one node (Rust joins the pieces).
 internal void
-uishell_placement_annotate_section(UI_Box *box, String8 region, String8 title)
+uishell_placement_annotate_section(UI_Box *box, RD_WindowState *ws, String8 region, String8 title)
 {
   if(!uishell_placement_annotating || region.size == 0) { return; }
-  WheelhouseIngressPlacementNode *node = uishell_placement_node(WHEELHOUSE_PLACEMENT_SECTION, 0, (UIShell_WorkspaceId){0});
+  WheelhouseIngressPlacementNode *node = uishell_placement_node(WHEELHOUSE_PLACEMENT_SECTION, 0, uishell_placement_window_id(ws));
   node->id.view.key = uishell_placement_copy(region);
   node->name = uishell_placement_copy(title);
   uishell_placement_annotate(box, node, 0);

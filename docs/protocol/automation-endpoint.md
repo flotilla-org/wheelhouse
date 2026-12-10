@@ -104,8 +104,8 @@ app runs.
 | Window | `window/<uuid>`, its Window ID | yes |
 | A window's sidebar panel | `window/<uuid>/panel/<panel-id>` | yes |
 | Tab strip | `<panel>/tabs`, under its panel's ID | yes |
-| Sidebar region | `section/<region-key>` | yes |
-| Sidebar row | `section/<region-key>/row/<node-key>`, the Core's row key | yes, while the Core keys the row so |
+| Sidebar region | `window/<uuid>/section/<region-key>`, under the window that draws it | yes |
+| Sidebar row | `window/<uuid>/section/<region-key>/row/<node-key>`, the Core's row key | yes, while the Core keys the row so |
 | Detached Card | `window/<uuid>/card/<card-key>`, the key of the row it came from | only when pinned |
 | Overlay | `window/<uuid>/overlay/<name>`; the query is named by its command | no |
 | Overview tile | `window/<uuid>/overview/tile/<workspace-uuid>` | no |
@@ -163,14 +163,16 @@ tags. No field in schema 1 can exceed 2^53; one that ever can follows ADR
 waits for a tree or an event stream is open, the UI builds the trees at
 each frame's end and compares them with the last ones, and the generation
 goes up when either differs. Otherwise nothing is built. The Placement Tree
-is built only while a read waits for it or a stream asked for it. A terminal's screen text doesn't count as a change, but its size
+is built only while a read waits for it or a stream asked for it; its
+clients going, or the first coming back, doesn't move the generation. A
+terminal's screen text doesn't count as a change, but its size
 does. Screens are read only for a waiting read that asks for
 `include=terminal_text`, or, for a stream that asks, on a frame where the
 tree changed.
 
 **Cost.** With no client, a frame does nothing here and allocates nothing.
 While any stream is open, every frame builds and serialises the Semantic
-Tree to compare it, until Core deltas (#441) give a cheaper signal. The
+Tree to compare it, until a cheap change signal (#922) lets it skip that. The
 Placement Tree costs a walk of the window's annotated boxes, copied into a
 reused buffer and compared as bytes; nodes and Automation IDs are made only
 when it changed. Close streams you no longer read.
@@ -337,7 +339,8 @@ reads about to where it is on screen, and interpret a screenshot.
 - **The sidebar** is its window's panels, each holding its regions
   (`section`), each holding its rows (`row`): `props.role` is how the Core
   draws the row (`row`, `card`, `chip`, `section`, `container`,
-  `pass-through`), so groups, summaries and references are rows too;
+  `pass-through`; none for a role this build doesn't know), so groups,
+  summaries and references are rows too;
   `props.depth` is its steps in from its section, `props.entity` its
   subject, and `props.workspace` the workspace it opens. Rows scrolled out
   of a region aren't built, so aren't placed.
@@ -372,7 +375,7 @@ reads about to where it is on screen, and interpret a screenshot.
           "bounds": {"x": 3, "y": 105, "width": 285, "height": 468},
           "children": [
             {
-              "id": "section/.section:workspaces",
+              "id": "window/0193a0c4-6f1e-7b2a-9c3d-4e5f60718293/section/.section:workspaces",
               "kind": "section",
               "name": "Workspaces",
               "state": ["visible"],
@@ -380,7 +383,7 @@ reads about to where it is on screen, and interpret a screenshot.
               "bounds": {"x": 3, "y": 105, "width": 285, "height": 468},
               "children": [
                 {
-                  "id": "section/.section:workspaces/row/1:p7:section5:local8:.section10:workspaces4:item10:wheelhouse10:.workspace36:0192f1a2-3b4c-7d5e-8f60-718293a4b5c6",
+                  "id": "window/0193a0c4-6f1e-7b2a-9c3d-4e5f60718293/section/.section:workspaces/row/1:p7:section5:local8:.section10:workspaces4:item10:wheelhouse10:.workspace36:0192f1a2-3b4c-7d5e-8f60-718293a4b5c6",
                   "kind": "row",
                   "name": "work",
                   "state": ["selected", "visible"],
@@ -583,7 +586,7 @@ Automation ID; a field the intent doesn't take is refused.
 | `resize-panel` | `panel`, `delta` (of its parent, for the boundary after it; the Core keeps both sides at `floor`), `floor` (0 to 0.5, default 0) |
 | `equalize-panel` | `panel` |
 | `copy-subject-url`, `activate` | `entity`: `{provider, kind, id}` |
-| `activate-placement`, `toggle-placement` | `key`: a row, `section/<region-key>/row/<node-key>` |
+| `activate-placement`, `toggle-placement` | `key`: a row, `window/<uuid>/section/<region-key>/row/<node-key>` as the Placement Tree has it, or `section/<region-key>/row/<node-key>`; the Core's row is the same in every window |
 | `set-variable` | `key`, `name`, `value` (none resets it) |
 | `toggle-display-variable` | `name` |
 | `new-workspace` | `name` (none: the lowest free "Workspace N"), `home` (none: the default group) |

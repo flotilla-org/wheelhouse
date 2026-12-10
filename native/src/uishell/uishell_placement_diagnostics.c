@@ -156,7 +156,7 @@ uishell_placement_layout_diagnostics(RD_WindowState *ws, Arena *arena)
   {
     UIShell_WorkspaceMount mount = uishell_workspace_mount_from_owner_cfg(scratch.arena, window, owner);
     ui_begin_build(ws->os, &events, &icons, ws->theme, &animation, 1.f/60, 1.f/60);
-    uishell_placement_annotate_window(ui_state->root, ws, 1);
+    uishell_placement_annotate_window(ui_state->root, ws);
     UI_Box *holder;
     UI_Rect(area) holder = ui_build_box_from_string(0, str8_lit("###workspace"));
     uishell_placement_annotate_workspace(holder, owner, UI_AnnotationFlag_Selected);
@@ -274,6 +274,26 @@ uishell_placement_overview_diagnostics(RD_WindowState *ws, Arena *arena)
   return ok;
 }
 
+// A client that comes to want the Placement Tree during a frame begun
+// without one gets nothing from that frame, which didn't annotate; another
+// frame is asked for, and a frame begun wanting it serves it. A frame no one
+// wants it from goes ahead without annotating.
+internal B32
+uishell_placement_handshake_diagnostics(void)
+{
+  B32 ok = 1;
+  uishell_placement_annotating = 0;
+  rd_state->num_frames_requested = 0;
+  PlacementCheck(!uishell_automation_placement_ready(1) && rd_state->num_frames_requested > 0,
+                 "a frame that didn't annotate serves no placement, and asks for one that does");
+  rd_state->num_frames_requested = 0;
+  PlacementCheck(uishell_automation_placement_ready(0) && rd_state->num_frames_requested == 0,
+                 "a frame no one wants placement from goes ahead");
+  uishell_placement_annotating = 1;
+  PlacementCheck(uishell_automation_placement_ready(1), "a frame begun wanting placement serves it");
+  return ok;
+}
+
 internal B32
 uishell_placement_diagnostics(RD_WindowState *ws)
 {
@@ -283,6 +303,7 @@ uishell_placement_diagnostics(RD_WindowState *ws)
   B32 ok = uishell_placement_walk_diagnostics(ws, scratch.arena);
   ok = uishell_placement_layout_diagnostics(ws, scratch.arena) && ok;
   ok = uishell_placement_overview_diagnostics(ws, scratch.arena) && ok;
+  ok = uishell_placement_handshake_diagnostics() && ok;
   uishell_placement_annotating = saved;
   scratch_end(scratch);
   return ok;

@@ -7224,8 +7224,11 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
             RD_TabListParams *tl = &chrome_plan->tab_list;
             RD_TabListLayout *lay = &chrome_plan->tab_layout;
             RD_TabListSignal sig = rd_tab_list_ui(scratch.arena, tl, lay);
-            UI_Box *strip_box = ui_box_from_key(tl->key);
-            if(strip_box->last_touched_build_index == ui_state->build_index) { uishell_placement_annotate_tab_strip(strip_box, panel->address); }
+            if(uishell_placement_annotating)
+            {
+              UI_Box *strip_box = ui_box_from_key(tl->key);
+              if(strip_box->last_touched_build_index == ui_state->build_index) { uishell_placement_annotate_tab_strip(strip_box, panel->address); }
+            }
 
             //- The "+N" chip lists the tabs that can't be seen; choosing one
             // selects it, which brings it into view.
@@ -8260,7 +8263,7 @@ rd_window_frame(void)
       if(rd_state->frame_replay.suppress_input) { MemoryZeroStruct(&ws->ui_events); }
       if(rd_state->frame_replay.inject_input) { ws->ui_events = rd_state->frame_replay.events; }
       ui_begin_build(ws->os, &ws->ui_events, &icon_info, ws->theme, &animation_info, rd_state->frame_dt, rd_state->frame_dt);
-      uishell_placement_annotate_window(ui_state->root, ws, wm_window_is_focused(ws->os));
+      uishell_placement_annotate_window(ui_state->root, ws);
       ui_state->scroll_bars_reserved = wm_get_system_info()->scroll_bars_always_shown;
       // With popup windows, menus, tooltips and cards may
       // reach past the window to the screen's edges.
@@ -9228,9 +9231,8 @@ rd_window_frame(void)
                                                   (UI_BoxFlag_SquishAnchored*!!is_anchored),
                                                   "floating_view_container_%I64x", rd_view_ui_key(rd_view_address_from_cfg(view)).u64[0]);
           }
-          if(t == query_floating_view_task)
+          if(t == query_floating_view_task && uishell_placement_annotating)
           {
-            // The query: named by the command it asks for.
             RD_ViewState *query_vs = rd_view_state_from_view(rd_view_address_from_cfg(view), 0);
             String8 name = t->regs && t->regs->cmd_name.size ? t->regs->cmd_name : str8_lit("query");
             uishell_placement_annotate_overlay(container, ws, name, str8(query_vs->query_buffer, query_vs->query_string_size));
@@ -10462,15 +10464,22 @@ rd_window_frame(void)
     {
       // direct build (no preview surfaces demanded — e.g. sidebar collapsed):
       // gets the same tabs-in-title-bar raise/insets as the surface path above.
-      // A plain box spanning the window, as the surface path's wrapper does,
-      // holds the workspace's annotation.
-      ui_set_next_rect(window_rect);
-      UI_Box *direct = ui_build_box_from_key(0, ui_key_zero());
-      uishell_placement_annotate_workspace(direct, workspace_mount->owner_cfg, UI_AnnotationFlag_Selected);
-      UI_ThemeScope(selected_workspace_theme) UI_Parent(direct)
+      // Only while annotating, a plain box spanning the window holds the
+      // workspace's annotation, as the surface path's wrapper does. Its key
+      // is zero and it sits at the window's origin, so the boxes inside keep
+      // their keys and rects either way.
+      if(uishell_placement_annotating)
+      {
+        ui_set_next_rect(window_rect);
+        UI_Box *direct = ui_build_box_from_key(0, ui_key_zero());
+        uishell_placement_annotate_workspace(direct, workspace_mount->owner_cfg, UI_AnnotationFlag_Selected);
+        ui_push_parent(direct);
+      }
+      UI_ThemeScope(selected_workspace_theme)
       {
         rd_panel_area_ui(scratch, main_workspace_rect, window_rect, ws, workspace_mount, window_is_focused, query_is_open, main_tab_inset_left, main_tab_inset_right, tabs_in_title_bar);
       }
+      if(uishell_placement_annotating) { ui_pop_parent(); }
     }
     
     uishell_overview_end(&overview);

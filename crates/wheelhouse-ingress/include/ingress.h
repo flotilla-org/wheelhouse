@@ -95,7 +95,7 @@ extern void wheelhouse_ingress_automation_focused(WheelhouseIngressAutomationBui
 // coordinates, its WHEELHOUSE_PLACEMENT_* state, and its props (NULL: none,
 // its ID durable). settled is 0 while the window's camera is in a flight.
 // Empty text and a zero has_ field leave a value out; role is the Core's
-// name for it. Rust copies what it keeps: the records need last only for
+// WHEELHOUSE_ROLE_*. A record Rust can't read is left out, not the rest. Rust copies what it keeps: the records need last only for
 // the call.
 extern uint32_t wheelhouse_ingress_automation_placement_wanted(const WheelhouseIngress *);
 #define WHEELHOUSE_PLACEMENT_WINDOW 1u
@@ -116,9 +116,9 @@ extern uint32_t wheelhouse_ingress_automation_placement_wanted(const WheelhouseI
 // An Automation ID's parts, by the node's kind: a window's or workspace's ID
 // in view.id; a panel's (or its tab strip's) owner in view, its key, or
 // number when that is empty; a View as view; a section's region key in
-// view.key, and a row's node key in row; a card's key or an overlay's name
-// in view.key beside its window's ID in view.id; a tile's window in view.id
-// and its workspace in other.
+// view.key, and a row's node key in row, beside their window's ID in
+// view.id; a card's key or an overlay's name in view.key beside its window's
+// ID in view.id; a tile's window in view.id and its workspace in other.
 typedef struct {
   WheelhouseIngressView view;
   uint64_t number;
@@ -127,7 +127,7 @@ typedef struct {
 } WheelhouseIngressAutomationId;
 typedef struct {
   uint32_t durable;
-  WheelhouseIngressText role;
+  uint32_t has_role, role;
   uint32_t has_depth, depth;
   WheelhouseIngressText entity_provider, entity_kind, entity_id;
   uint32_t has_workspace;

@@ -508,7 +508,7 @@ fn caller_views(workspaces: &[Node], session: &str, root: Option<&str>) -> Optio
 /// The trees as the UI gives them at a frame's end: each core's workspaces,
 /// which workspaces windows show, which View has focus, what it knows of
 /// terminals, and what each window drew where, as bytes
-/// (placement::encode_window). Kept across frames and cleared, so its
+/// ([`placement::Walks`]). Kept across frames and cleared, so its
 /// buffers are reused.
 #[derive(Default)]
 pub struct Build {
@@ -518,7 +518,7 @@ pub struct Build {
     pub terminals: Vec<(String, Terminal)>,
     /// The Automation IDs of the Views keys go to, one per window at most.
     pub focused: Vec<String>,
-    pub placement: Vec<u8>,
+    pub placement: placement::Walks,
     pub valid: bool,
 }
 
@@ -680,7 +680,12 @@ pub fn frame_end(
     }
     let (semantic, mut screened) = built.assemble();
     let wanted = automation.placement.load(SeqCst) > 0;
-    let placement_changed = if wanted { generation.placement.settle(&built.placement) } else { generation.placement.clear() };
+    let placement_changed = if wanted {
+        generation.placement.settle(built.placement.bytes())
+    } else {
+        generation.placement.clear();
+        false
+    };
     generation.build = built;
     let changed = generation.observe(&semantic) | placement_changed;
     if changed {

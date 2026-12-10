@@ -4,8 +4,10 @@ use hegel::TestCase;
 use serde_json::{json, Value};
 use wheelhouse_core::automation::placement::strip_bounds;
 
-use super::placement::{encode_window, Frames, PLACEMENT_PANEL, PLACEMENT_WINDOW};
+use super::placement::{Frames, Walks, PLACEMENT_PANEL, PLACEMENT_WINDOW};
 use crate::{AutomationIdParts, PlacementNode, Text, View, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ROOT};
+#[cfg(unix)]
+use std::sync::Mutex;
 
 const A: &str = "workspace/00000000-0000-0000-0000-00000000000a";
 const B: &str = "workspace/00000000-0000-0000-0000-00000000000b";
@@ -138,7 +140,7 @@ fn no_text() -> Text {
 
 /// Window `n`'s walk, as the UI gives it: the window, 100 square, and
 /// A's panel 2 at `x`; its camera `settled` or in a flight.
-fn walk(n: u8, x: f32, settled: bool, out: &mut Vec<u8>) {
+fn walk(n: u8, x: f32, settled: bool, out: &mut Walks) {
     let a = A.strip_prefix("workspace/").unwrap().parse::<WorkspaceId>().unwrap().to_bytes();
     let parts = |owner, id, number| AutomationIdParts {
         view: View { owner, id, key: no_text(), previous: 0 },
@@ -163,17 +165,17 @@ fn walk(n: u8, x: f32, settled: bool, out: &mut Vec<u8>) {
         record(PLACEMENT_PANEL, parts(AUTOMATION_OWNER_WORKSPACE, a, 2), 0, x, x + 10.0),
     ];
     // The records borrow nothing past the call.
-    assert!(unsafe { encode_window(&records, settled, out) });
+    unsafe { out.push(&records, settled) };
 }
 
 /// The Placement Tree of still windows, each `(n, x)` as [`walk`] has it.
 fn placed(windows: &[(u8, f32)]) -> Vec<Node> {
-    let mut raw = Vec::new();
+    let mut raw = Walks::default();
     for &(n, x) in windows {
         walk(n, x, true, &mut raw);
     }
     let mut frames = Frames::default();
-    frames.settle(&raw);
+    frames.settle(raw.bytes());
     frames.decode().unwrap()
 }
 
@@ -184,21 +186,24 @@ fn window_id(n: u8) -> String {
 // The generation never goes down, and moves exactly when either tree
 // differs from the last frame's: semantic shapes and placement shapes are
 // drawn apart, so a frame may change either, both or neither. Screens
-// alone don't count. A stream is open and wants the Placement Tree.
+// alone don't count. A stream is open; whether a client wants the
+// Placement Tree is drawn each frame too, and its clients going or coming
+// back is no change to the trees anyone still there is shown.
 #[hegel::test(test_cases = 200)]
 fn the_generation_only_increases_and_moves_only_on_change(tc: TestCase) {
     extern "C" fn wake() {}
     let automation = Automation::new(wake);
     automation.streams.store(1, SeqCst);
-    automation.placement.store(1, SeqCst);
     let shapes = [nodes(), nodes()[..1].to_vec(), Vec::new()];
     let placements: [&[(u8, f32)]; 4] = [&[(1, 0.0)], &[(1, 5.0)], &[(1, 0.0), (2, 0.0)], &[]];
     let mut generation = Generation::default();
-    let mut last = None;
+    let (mut last_shape, mut last_placement) = (None, None);
     for _ in 0..tc.draw(gs::integers::<usize>().max_value(12)) {
         let shape = tc.draw(gs::integers::<usize>().max_value(2));
         let placement = tc.draw(gs::integers::<usize>().max_value(3));
         let screens = tc.draw(gs::booleans());
+        let wanted = tc.draw(gs::booleans());
+        automation.placement.store(usize::from(wanted), SeqCst);
         let before = generation.generation;
         frame_end(&automation, &mut generation, AUTOMATION_FULL, false, |_, out| {
             *out = build(shapes[shape].clone(), screens);
@@ -207,9 +212,11 @@ fn the_generation_only_increases_and_moves_only_on_change(tc: TestCase) {
             }
             true
         });
-        let changed = last != Some((shape, placement));
+        let placement_changed = wanted && last_placement.is_some_and(|last| last != placement);
+        let changed = last_shape != Some(shape) || placement_changed;
         assert_eq!(generation.generation, before + u64::from(changed));
-        last = Some((shape, placement));
+        last_shape = Some(shape);
+        last_placement = wanted.then_some(placement);
     }
 }
 
@@ -221,13 +228,13 @@ fn the_generation_only_increases_and_moves_only_on_change(tc: TestCase) {
 fn a_window_in_flight_keeps_its_settled_placement(tc: TestCase) {
     let mut frames = Frames::default();
     let mut still: Option<f32> = None;
-    let mut raw = Vec::new();
+    let mut raw = Walks::default();
     for _ in 0..tc.draw(gs::integers::<usize>().max_value(10)) {
         let x = f32::from(tc.draw(gs::integers::<u8>().max_value(3)));
         let settled = tc.draw(gs::booleans());
         raw.clear();
         walk(1, x, settled, &mut raw);
-        frames.settle(&raw);
+        frames.settle(raw.bytes());
         let expected = match (settled, still) {
             (true, _) => placed(&[(1, x)]),
             (false, Some(kept)) => placed(&[(1, kept)]),
@@ -254,9 +261,9 @@ struct Endpoint {
     frames: Option<std::thread::JoinHandle<()>>,
     stop: Arc<std::sync::atomic::AtomicBool>,
     automation: Arc<Automation>,
-    tree: Arc<std::sync::Mutex<Vec<Node>>>,
+    tree: Arc<Mutex<Vec<Node>>>,
     /// Each window's `(n, x)`, as [`walk`] has it.
-    placement: Arc<std::sync::Mutex<Vec<(u8, f32)>>>,
+    placement: Arc<Mutex<Vec<(u8, f32)>>>,
     mode: Arc<AtomicU32>,
     screens: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -280,8 +287,8 @@ impl Endpoint {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             runtime.block_on(async move { axum::serve(tokio::net::UnixListener::from_std(listener).unwrap(), routes).await.unwrap() });
         });
-        let tree = Arc::new(std::sync::Mutex::new(nodes()));
-        let placement = Arc::new(std::sync::Mutex::new(vec![(1, 0.0)]));
+        let tree = Arc::new(Mutex::new(nodes()));
+        let placement = Arc::new(Mutex::new(vec![(1, 0.0)]));
         let mode = Arc::new(AtomicU32::new(AUTOMATION_FULL));
         let screens = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -453,7 +460,13 @@ fn the_event_stream_sends_a_snapshot_first_and_after_each_change() {
         assert!(std::time::Instant::now() < deadline, "streams still counted");
         std::thread::sleep(Duration::from_millis(10));
     }
-    for route in ["/v1/observed/events", "/v1/observed/semantic", "/v1/observed/self?session=s1"] {
+    for route in [
+        "/v1/observed/events",
+        "/v1/observed/events?include=placement",
+        "/v1/observed/semantic",
+        "/v1/observed/placement",
+        "/v1/observed/self?session=s1",
+    ] {
         assert_eq!(endpoint.read(route, "").0, 404, "{route}");
     }
 }

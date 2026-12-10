@@ -1360,10 +1360,6 @@ ui_end_build(void)
     {
       ui_layout_root(ui_state->root, axis);
     }
-    // Layout places children in their parents; the root, at the window's
-    // origin, has the window's size, so a walk reads it as the window. The
-    // root is never scrolled or offset: it is the window.
-    ui_state->root->rect = r2f32p(0, 0, ui_state->root->fixed_size.x, ui_state->root->fixed_size.y);
   }
   
   //- rjf: close ctx menu if untouched
@@ -3051,12 +3047,15 @@ ui_annotated_nodes_from_root(Arena *arena, UI_Box *root)
     UI_AnnotatedLevel inner = level;
     if(!hidden)
     {
-      Rng2F32 shown = intersect_2f32(level.clip, box->rect);
+      // Layout never sets a build's root's rect: it is the window, at its
+      // origin, at its fixed size.
+      Rng2F32 rect = ui_box_is_nil(box->parent) ? r2f32p(0, 0, box->fixed_size.x, box->fixed_size.y) : box->rect;
+      Rng2F32 shown = intersect_2f32(level.clip, rect);
       if(annotation != 0)
       {
         UI_AnnotatedNodeChunk *node = push_array(scratch.arena, UI_AnnotatedNodeChunk, 1);
         node->v.annotation = annotation;
-        node->v.rect = box->rect;
+        node->v.rect = rect;
         node->v.parent = level.parent;
         node->v.visible = (shown.x1 > shown.x0 && shown.y1 > shown.y0);
         last->next = node;
@@ -3065,7 +3064,6 @@ ui_annotated_nodes_from_root(Arena *arena, UI_Box *root)
       }
       if(box->flags & UI_BoxFlag_Clip) { inner.clip = shown; }
     }
-    // Into its children, unless it is hidden or has none.
     if(!hidden && !ui_box_is_nil(box->first))
     {
       if(depth == capacity)
@@ -3080,7 +3078,6 @@ ui_annotated_nodes_from_root(Arena *arena, UI_Box *root)
       box = box->first;
       continue;
     }
-    // Else on to the next sibling, of it or of the nearest ancestor with one.
     while(box != root && ui_box_is_nil(box->next) && depth > 0)
     {
       box = box->parent;

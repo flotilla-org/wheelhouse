@@ -1,14 +1,13 @@
 //! The Placement Tree's frame path (#564; docs/protocol/automation-endpoint.md).
 //! The UI walks a window's annotated boxes only while a client wants the
 //! tree, and gives them as records borrowing its frame arena.
-//! [`encode_window`] checks them and copies them into the frame's byte
+//! [`Walks::push`] checks them and copies them into the frame's byte
 //! buffer, the one copy kept past the call. At the frame's end
 //! [`Frames::settle`] puts back the last still placement of a window whose
 //! camera is in a flight, and compares the bytes with the last frame's.
 //! Only when they, or the Semantic Tree, changed does [`Frames::decode`]
 //! build nodes and their Automation IDs. Every buffer here is cleared and
 //! refilled, so a frame with nothing new allocates nothing.
-use serde::{de::value::StrDeserializer, Deserialize};
 use wheelhouse_core::{
     automation::{
         placement::{nest, strip_bounds, tab_strip_id, Placed},
@@ -18,8 +17,10 @@ use wheelhouse_core::{
     EntityRef, WorkspaceId,
 };
 
-use super::intents;
-use crate::{text, PlacementNode, Text, AUTOMATION_OWNER_WINDOW, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ROOT};
+use crate::{
+    text, PlacementNode, PlacementProps, Text, AUTOMATION_OWNER_WINDOW, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ACTIVE, PLACEMENT_FOCUSED,
+    PLACEMENT_ROOT, PLACEMENT_SELECTED, PLACEMENT_VISIBLE,
+};
 
 pub const PLACEMENT_WINDOW: u32 = 1;
 pub const PLACEMENT_WORKSPACE: u32 = 2;
@@ -33,10 +34,10 @@ pub const PLACEMENT_OVERLAY: u32 = 9;
 pub const PLACEMENT_TILE: u32 = 10;
 
 const STATES: [(u32, State); 4] = [
-    (crate::PLACEMENT_VISIBLE, State::Visible),
-    (crate::PLACEMENT_ACTIVE, State::Active),
-    (crate::PLACEMENT_FOCUSED, State::Focused),
-    (crate::PLACEMENT_SELECTED, State::Selected),
+    (PLACEMENT_VISIBLE, State::Visible),
+    (PLACEMENT_ACTIVE, State::Active),
+    (PLACEMENT_FOCUSED, State::Focused),
+    (PLACEMENT_SELECTED, State::Selected),
 ];
 
 /// The node kind a `PLACEMENT_*` code names.
@@ -59,9 +60,9 @@ pub fn kind(code: u32) -> Option<Kind> {
 /// An Automation ID's parts, by the kind of node it names: a window's or
 /// workspace's ID in `id`; a panel's owner in `owner` and `id`, and its key
 /// (or, when that is empty, `number`); a View's owner, key and instance; a
-/// section's region key in `key`, and a row's node key in `row`; a card's
-/// key or an overlay's name in `key`, beside its window's ID; a tile's
-/// workspace in `other`.
+/// section's region key in `key`, and a row's node key in `row`, beside
+/// their window's ID; a card's key or an overlay's name in `key`, beside its
+/// window's ID; a tile's workspace in `other`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct IdParts<'a> {
     pub owner: u32,
@@ -112,8 +113,8 @@ impl IdParts<'_> {
             PLACEMENT_PANEL => panel(),
             PLACEMENT_TAB_STRIP => tab_strip_id(&panel()),
             PLACEMENT_VIEW => ViewAddress { owner: self.owner()?, key: key.to_owned(), previous: self.previous }.automation_id(),
-            PLACEMENT_SECTION => format!("section/{key}"),
-            PLACEMENT_ROW => intents::Row { region: key.to_owned(), key: self.row.to_owned() }.automation_id(),
+            PLACEMENT_SECTION => format!("window/{id}/section/{key}"),
+            PLACEMENT_ROW => format!("window/{id}/section/{key}/row/{}", self.row),
             PLACEMENT_CARD => format!("window/{id}/card/{key}"),
             PLACEMENT_OVERLAY => format!("window/{id}/overlay/{key}"),
             PLACEMENT_TILE => format!("window/{id}/overview/tile/{}", WorkspaceId::from_bytes(self.other)),
@@ -122,99 +123,144 @@ impl IdParts<'_> {
     }
 }
 
-/// Appends one window's walk, `records` parents first, to `out` as bytes;
-/// `settled` when its camera is still. False, appending nothing, for a walk
-/// that isn't a tree or a record that names nothing or isn't text.
-///
-/// # Safety
-/// The records' texts, props and items valid for their lengths.
-pub unsafe fn encode_window(records: &[PlacementNode], settled: bool, out: &mut Vec<u8>) -> bool {
-    let start = out.len();
-    let window = records.first().filter(|r| r.kind == PLACEMENT_WINDOW).map_or([0; 16], |r| r.id.view.id);
-    out.extend_from_slice(&window);
-    out.push(u8::from(settled));
-    let length = out.len();
-    put_u32(out, 0);
-    let body = out.len();
-    let ok = put_records(records, out).is_some();
-    if !ok {
-        out.truncate(start);
-        return false;
-    }
-    let Ok(size) = u32::try_from(out.len() - body) else {
-        out.truncate(start);
-        return false;
-    };
-    out[length..length + 4].copy_from_slice(&size.to_ne_bytes());
-    true
+/// No role, in a record's bytes.
+const NO_ROLE: u32 = u32::MAX;
+/// A record dropped with all it holds, in [`Walks`]' `under`.
+const GONE: u32 = u32::MAX - 1;
+
+/// This frame's walks as bytes, one segment a window; kept across frames
+/// and cleared.
+#[derive(Default)]
+pub struct Walks {
+    bytes: Vec<u8>,
+    /// By the walk's record: where its children go in the bytes, its own
+    /// index there when kept, else its nearest kept ancestor's
+    /// ([`u32::MAX`] for none), or [`GONE`].
+    under: Vec<u32>,
 }
 
-unsafe fn put_records(records: &[PlacementNode], out: &mut Vec<u8>) -> Option<()> {
-    put_u32(out, u32::try_from(records.len()).ok()?);
-    for (index, r) in records.iter().enumerate() {
-        kind(r.kind)?;
-        let parent = match r.parent {
-            PLACEMENT_ROOT => u32::MAX,
-            parent if parent < index => u32::try_from(parent).ok()?,
-            _ => return None,
+impl Walks {
+    pub fn clear(&mut self) {
+        self.bytes.clear();
+        self.under.clear();
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Appends one window's walk, `records` parents first; `settled` when
+    /// its camera is still. One bad record doesn't cost the rest: a record
+    /// whose kind isn't one, whose parts name nothing or whose text isn't
+    /// UTF-8 is left out, its children going to its nearest kept ancestor;
+    /// one whose parent isn't before it is left out with all it holds; a
+    /// role this Core doesn't have is left off its node. A window too big
+    /// for its length is left out.
+    ///
+    /// # Safety
+    /// The records' texts, props and items valid for their lengths.
+    pub unsafe fn push(&mut self, records: &[PlacementNode], settled: bool) {
+        let Walks { bytes, under } = self;
+        let start = bytes.len();
+        let window = records.first().filter(|r| r.kind == PLACEMENT_WINDOW).map_or([0; 16], |r| r.id.view.id);
+        bytes.extend_from_slice(&window);
+        bytes.push(u8::from(settled));
+        let length = bytes.len();
+        put_u32(bytes, 0);
+        let body = bytes.len();
+        put_u32(bytes, 0);
+        under.clear();
+        let mut count = 0_u32;
+        for (index, r) in records.iter().enumerate() {
+            let parent = match r.parent {
+                PLACEMENT_ROOT => u32::MAX,
+                parent if parent < index => under[parent],
+                _ => GONE,
+            };
+            if parent == GONE {
+                under.push(GONE);
+                continue;
+            }
+            let mark = bytes.len();
+            if put_record(r, parent, bytes).is_some() {
+                under.push(count);
+                count += 1;
+            } else {
+                bytes.truncate(mark);
+                under.push(parent);
+            }
+        }
+        bytes[body..body + 4].copy_from_slice(&count.to_ne_bytes());
+        let Ok(size) = u32::try_from(bytes.len() - body) else {
+            bytes.truncate(start);
+            return;
         };
-        let parts = IdParts {
-            owner: r.id.view.owner,
-            id: r.id.view.id,
-            key: str_of(&r.id.view.key)?,
-            previous: r.id.view.previous != 0,
-            number: r.id.number,
-            row: str_of(&r.id.row)?,
-            other: r.id.other,
-        };
-        if !parts.names(r.kind) {
-            return None;
+        bytes[length..length + 4].copy_from_slice(&size.to_ne_bytes());
+    }
+}
+
+/// One record's bytes, under the kept record at `parent`; `None`, part
+/// written, for one that can't be read.
+unsafe fn put_record(r: &PlacementNode, parent: u32, out: &mut Vec<u8>) -> Option<()> {
+    kind(r.kind)?;
+    let parts = IdParts {
+        owner: r.id.view.owner,
+        id: r.id.view.id,
+        key: str_of(&r.id.view.key)?,
+        previous: r.id.view.previous != 0,
+        number: r.id.number,
+        row: str_of(&r.id.row)?,
+        other: r.id.other,
+    };
+    if !parts.names(r.kind) {
+        return None;
+    }
+    put_u32(out, r.kind);
+    put_u32(out, parent);
+    let b = Bounds::from_edges(r.x0, r.y0, r.x1, r.y1);
+    for v in [b.x, b.y, b.width, b.height] {
+        out.extend_from_slice(&v.to_ne_bytes());
+    }
+    put_u32(out, r.state);
+    put_u32(out, parts.owner);
+    out.extend_from_slice(&parts.id);
+    put_str(out, parts.key)?;
+    out.push(u8::from(parts.previous));
+    out.extend_from_slice(&parts.number.to_ne_bytes());
+    put_str(out, parts.row)?;
+    out.extend_from_slice(&parts.other);
+    put_str(out, str_of(&r.name)?)?;
+    match r.props.as_ref() {
+        None => out.push(0),
+        Some(p) => {
+            out.push(1);
+            put_props(p, out)?;
         }
-        put_u32(out, r.kind);
-        put_u32(out, parent);
-        let b = Bounds::from_edges(r.x0, r.y0, r.x1, r.y1);
-        for v in [b.x, b.y, b.width, b.height] {
-            out.extend_from_slice(&v.to_ne_bytes());
-        }
-        put_u32(out, r.state);
-        put_u32(out, parts.owner);
-        out.extend_from_slice(&parts.id);
-        put_str(out, parts.key)?;
-        out.push(u8::from(parts.previous));
-        out.extend_from_slice(&parts.number.to_ne_bytes());
-        put_str(out, parts.row)?;
-        out.extend_from_slice(&parts.other);
-        put_str(out, str_of(&r.name)?)?;
-        let Some(p) = r.props.as_ref() else {
-            out.push(0);
-            continue;
-        };
-        out.push(1);
-        out.push(u8::from(p.durable != 0));
-        let role = str_of(&p.role)?;
-        // Checked against the Core's roles, by their names.
-        if !role.is_empty() && Role::deserialize(StrDeserializer::<serde::de::value::Error>::new(role)).is_err() {
-            return None;
-        }
-        put_str(out, role)?;
-        out.push(u8::from(p.has_depth != 0));
-        put_u32(out, p.depth);
-        for t in [&p.entity_provider, &p.entity_kind, &p.entity_id] {
-            put_str(out, str_of(t)?)?;
-        }
-        out.push(u8::from(p.has_workspace != 0));
-        out.extend_from_slice(&p.workspace);
-        out.push(u8::from(p.has_query != 0));
-        put_str(out, str_of(&p.query)?)?;
-        let items = if p.item_count == 0 || p.items.is_null() { &[][..] } else { std::slice::from_raw_parts(p.items, p.item_count) };
-        put_u32(out, u32::try_from(items.len()).ok()?);
-        for item in items {
-            put_str(out, str_of(item)?)?;
-        }
-        out.push(u8::from(p.has_screen != 0));
-        for v in [p.screen_x, p.screen_y, p.scale] {
-            out.extend_from_slice(&v.to_ne_bytes());
-        }
+    }
+    Some(())
+}
+
+unsafe fn put_props(p: &PlacementProps, out: &mut Vec<u8>) -> Option<()> {
+    out.push(u8::from(p.durable != 0));
+    let role = if p.has_role != 0 { Role::from_code(p.role) } else { None };
+    put_u32(out, role.map_or(NO_ROLE, Role::code));
+    out.push(u8::from(p.has_depth != 0));
+    put_u32(out, p.depth);
+    for t in [&p.entity_provider, &p.entity_kind, &p.entity_id] {
+        put_str(out, str_of(t)?)?;
+    }
+    out.push(u8::from(p.has_workspace != 0));
+    out.extend_from_slice(&p.workspace);
+    out.push(u8::from(p.has_query != 0));
+    put_str(out, str_of(&p.query)?)?;
+    let items = if p.item_count == 0 || p.items.is_null() { &[][..] } else { std::slice::from_raw_parts(p.items, p.item_count) };
+    put_u32(out, u32::try_from(items.len()).ok()?);
+    for item in items {
+        put_str(out, str_of(item)?)?;
+    }
+    out.push(u8::from(p.has_screen != 0));
+    for v in [p.screen_x, p.screen_y, p.scale] {
+        out.extend_from_slice(&v.to_ne_bytes());
     }
     Some(())
 }
@@ -242,7 +288,7 @@ fn put_segment(out: &mut Vec<u8>, window: &[u8; 16], bounded: bool, body: &[u8])
     out.extend_from_slice(body);
 }
 
-/// The bytes of [`encode_window`], read back.
+/// The bytes of [`Walks::push`], read back.
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
@@ -308,7 +354,7 @@ fn records(bytes: &[u8]) -> Option<Vec<Placed>> {
         node.state.sort();
         if r.flag()? {
             node.durable = r.flag()?;
-            node.props.role = some(r.str()?);
+            node.props.role = Role::from_code(r.u32()?).map(|role| role.name().to_owned());
             let (has_depth, depth) = (r.flag()?, r.u32()?);
             node.props.depth = has_depth.then_some(depth);
             let (provider, kind, id) = (r.str()?, r.str()?, r.str()?);
@@ -341,15 +387,17 @@ pub struct Frames {
     kept: Vec<([u8; 16], Vec<u8>)>,
     seen: Vec<[u8; 16]>,
     stale: bool,
+    /// Cleared since the last frame, so this one's tree is no change.
+    resumed: bool,
 }
 
 impl Frames {
-    /// Takes this frame's windows, `raw` as [`encode_window`] gave them; a
+    /// Takes this frame's windows, `raw` as [`Walks`] holds them; a
     /// window whose camera is in a flight keeps what it had when the camera
     /// was last still, and one never seen still has no bounds. Whether the
     /// tree differs from the last frame's.
     pub fn settle(&mut self, raw: &[u8]) -> bool {
-        let Frames { now, last, kept, seen, stale } = self;
+        let Frames { now, last, kept, seen, stale, resumed } = self;
         now.clear();
         seen.clear();
         let mut r = Reader(raw);
@@ -371,20 +419,21 @@ impl Frames {
             }
         }
         kept.retain(|(id, _)| seen.contains(id));
-        let changed = *stale || now != last;
-        if changed {
+        let differs = *stale || now != last;
+        if differs {
             std::mem::swap(now, last);
             *stale = false;
         }
-        changed
+        let resumed = std::mem::take(resumed);
+        differs && !resumed
     }
 
-    /// No tree, while no client wants it; whether there was one.
-    pub fn clear(&mut self) -> bool {
-        let had = !self.last.is_empty();
+    /// No tree, while no client wants it. Its going, and its coming back
+    /// when one does, change nothing the clients still here are shown.
+    pub fn clear(&mut self) {
         self.last.clear();
         self.kept.clear();
-        had
+        self.resumed = true;
     }
 
     /// The next frame's tree counts as changed.
@@ -393,7 +442,7 @@ impl Frames {
     }
 
     /// The last frame's tree, each window a root; `None` for bytes that
-    /// don't read back, which [`encode_window`] never writes.
+    /// don't read back, which [`Walks`] never holds.
     pub fn decode(&self) -> Option<Vec<Node>> {
         let mut r = Reader(&self.last);
         let mut windows = Vec::new();
