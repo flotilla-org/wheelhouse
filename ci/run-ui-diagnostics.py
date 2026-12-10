@@ -6,8 +6,9 @@
     python ci/run-ui-diagnostics.py --os windows --names   # print the flag names (commands have none)
 
 Run from the repository root. Makes one temporary directory for the whole run,
-runs each entry for the OS in file order, stops at the first failure with its
-exit status (or, after 120 s, as timed out), and removes the directory at the end. --dry-run writes the
+runs each entry for the OS in file order (macOS and Windows kill one that
+outlives 120 s; Linux's `timeout` does), stops at the first failure with its
+exit status, and removes the directory at the end. --dry-run writes the
 directory as the literal $task_dir. Windows runs its list through
 tools/run-windows-diagnostics.ps1, which takes the names from --names.
 Standard library only (3.11+, for tomllib).
@@ -148,7 +149,10 @@ def run_entry(argv, env, timeout):
             return process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             if group:
-                os.killpg(process.pid, signal.SIGKILL)
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
             else:
                 process.kill()
             process.wait()
@@ -165,7 +169,8 @@ def run(entries, os_name, timeout=TIMEOUT_SECONDS):
             argv = shlex.split(command_line(entry, os_name).replace(TASK_DIR, task_dir))
             env = dict(os.environ)
             env.update((key, value.replace(TASK_DIR, task_dir)) for key, value in entry.get("env", {}).items())
-            status = run_entry(argv, env, timeout)
+            # Linux's `timeout` wrapper is the limit there, so its exit 124 stays the report.
+            status = run_entry(argv, env, None if os_name == "linux" else timeout)
             if status is None:
                 print(f"run-ui-diagnostics: timed out after {timeout:g}s: {line}", file=sys.stderr, flush=True)
                 return 1

@@ -103,6 +103,16 @@ entry_point(CmdLine *cmd_line)
     Check(f.slots[0] != menu && f.pool[f.slots[0]].layer == Card);
     Check(f.pool[menu].layer == Menu);
   }
+  // A group that changes layer takes a popup of the new layer, leaving the old one idle.
+  {
+    Frame f = {0};
+    RD_PopupSlotPart a[] = {{1, Card}};
+    frame(&f, a, 1);
+    U64 card = f.slots[0];
+    RD_PopupSlotPart b[] = {{1, Menu}};
+    frame(&f, b, 1);
+    Check(f.slots[0] != card && f.pool[f.slots[0]].layer == Menu && !f.used[card] && f.pool[card].layer == Card);
+  }
   // Layers never share a popup, in any mix.
   {
     Frame f = {0};

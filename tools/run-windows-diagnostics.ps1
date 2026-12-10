@@ -59,6 +59,7 @@ foreach($Name in $Diagnostics) {
   else {
     # /T takes the process's children too.
     & taskkill.exe /F /T /PID $Process.Id 2>&1 | Out-Null
+    if($LASTEXITCODE -ne 0) { $Process.Kill() }
     $Process.WaitForExit()
     $Status = "fail (timed out after ${TimeoutSeconds}s)"
     [Console]::Error.WriteLine("run-ui-diagnostics: timed out after ${TimeoutSeconds}s: $Name")
