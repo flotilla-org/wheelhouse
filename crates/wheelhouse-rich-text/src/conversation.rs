@@ -1419,8 +1419,15 @@ impl Conversation {
         }
     }
 
+    /// The thread at the root: the one opened as its own View, or else a
+    /// watched thread, which is the root even when it names a parent: its
+    /// parent's calls aren't in its stream.
+    fn root_thread(&self) -> Option<&str> {
+        self.root.as_deref().or(Some(self.thread.as_str()).filter(|watched| !watched.is_empty()))
+    }
+
     fn thread_slot(&self, thread: &str) -> Key {
-        if self.root.as_deref() == Some(thread) {
+        if self.root_thread() == Some(thread) {
             return Key::ROOT;
         }
         match self.threads.get(thread).and_then(|t| t.parent.as_ref()) {
@@ -1432,6 +1439,9 @@ impl Conversation {
 
     fn slot(&self, item: &Item) -> Key {
         if let Body::Subagent { .. } = item.body {
+            if self.root_thread() == Some(item.thread.as_str()) {
+                return NOWHERE;
+            }
             if let Some((parent, _)) = self.threads.get(&item.thread).and_then(|t| t.parent.as_ref()) {
                 let tool = tool_key(&parent.thread_id, &parent.tool_call_id);
                 return if self.items.contains_key(&tool) { tool } else { self.thread_slot(&parent.thread_id) };

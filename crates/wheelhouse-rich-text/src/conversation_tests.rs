@@ -1182,6 +1182,51 @@ fn a_watched_thread_paged_back_in_any_steps_matches_one_read_whole(tc: TestCase)
     assert_eq!(canon(rich.doc()), canon(reference.doc()));
 }
 
+// A producer serves a subagent's thread as a thread of its own, whose run
+// names the call that started it in a thread this stream doesn't carry.
+#[test]
+fn a_watched_subagent_thread_shows_its_own_items() {
+    let hello =
+        Event::Hello(conversation_events::Hello { contract: conversation_events::CONTRACT, thread_id: "kid".into(), ..Default::default() });
+    let lines = [
+        r#"{"type":"RunStarted","threadId":"kid","seq":1,"runId":"r","parent":{"threadId":"main","toolCallId":"c1"}}"#,
+        r#"{"type":"ToolCallStart","threadId":"kid","seq":5,"toolCallId":"k1","toolCallName":"commandExecution","kind":"shell","title":"cat gauge.py"}"#,
+        r#"{"type":"ToolCallEnd","threadId":"kid","seq":6,"toolCallId":"k1"}"#,
+        r#"{"type":"ToolCallResult","threadId":"kid","seq":7,"toolCallId":"k1","messageId":"k1-r","status":"ok","content":"def tide(h)"}"#,
+        r#"{"type":"TextMessageStart","threadId":"kid","seq":2,"messageId":"m","role":"assistant"}"#,
+        r#"{"type":"TextMessageContent","threadId":"kid","seq":3,"messageId":"m","delta":"It doubles h."}"#,
+        r#"{"type":"TextMessageEnd","threadId":"kid","seq":4,"messageId":"m"}"#,
+    ];
+    let events = lines.iter().map(|l| serde_json::from_str(l).unwrap());
+    let mut rich = RichText::watch_conversation(None);
+    rich.receive([hello].into_iter().chain(events).collect());
+    let shown = outline(rich.doc());
+    assert!(shown.contains("It doubles h.") && shown.contains("cat gauge.py"), "{shown}");
+    assert!(!shown.contains("Subagent"), "{shown}");
+}
+
+// A header is estimated at nothing until it is measured, and only what a
+// Window holds is measured: one at the very top has to be in it.
+#[test]
+fn a_conversation_that_opens_with_a_call_windows_its_header() {
+    let log = [
+        line(HELLO),
+        line(r#"{"type":"ToolCallStart","threadId":"t","seq":1,"toolCallId":"c","toolCallName":"Bash","kind":"shell","title":"ls"}"#),
+        line(r#"{"type":"ToolCallEnd","threadId":"t","seq":2,"toolCallId":"c"}"#),
+        start("m", "assistant"),
+        content("m", "Done."),
+        end("m"),
+    ]
+    .concat();
+    let mut rich = whole(&log);
+    let sub = rich.subscribe();
+    let (doc, view) = rich.view_mut(sub).unwrap();
+    view.set_viewport(800.0);
+    let window = view.window(doc);
+    let first = window.entries.first().map(|e| (doc.kind(doc.get(e.key).unwrap()), e.part));
+    assert_eq!(first, Some((Kind::Section, Part::Header)));
+}
+
 #[test]
 fn a_watched_thread_says_whether_it_takes_input_and_how_it_stands() {
     let mut rich = RichText::watch_conversation(None);
