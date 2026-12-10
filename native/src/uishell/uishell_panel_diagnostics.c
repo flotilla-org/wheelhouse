@@ -673,40 +673,6 @@ uishell_tab_list_diagnostics(RD_WindowState *ws)
             failures += !ended;
           }
 
-          //- Dragging a tab by the pointer reorders it: press on the tab, move
-          // past the threshold, move over another place in the strip, release.
-          // Released back over its own place, the order stays.
-          {
-            rd_fixture_select(views[0], 1);
-            uishell_tab_list_settle(scratch, ws, window, owner);
-            U32 order[6] = {0};
-            Vec2F32 from = center_2f32(uishell_tab_list_box(left, views[1])->rect);
-            Vec2F32 over = from;
-            over.v[run] = uishell_tab_list_box(left, views[3])->rect.p1.v[run] + 1.f;
-            B32 began = 0;
-            U32 moves = uishell_tab_list_drag(scratch, ws, window, owner, run, from, over, &began);
-            uishell_tab_list_settle(scratch, ws, window, owner);
-            U64 found = uishell_tab_list_order(scratch, window, owner, left, views, ArrayCount(order), order);
-            U32 want[6] = {0, 2, 3, 1, 4, 5};
-            B32 reordered = began && moves == 1 && found == ArrayCount(order) && MemoryMatchArray(order, want);
-            fprintf(stderr, "%s tab list %.*s %.*s: dragging a tab over another place reorders it (began %d, %u moves, order %u %u %u %u %u %u)\n",
-                    reordered ? "PASS" : "FAIL", str8_varg(style), str8_varg(edge), began, moves, order[0], order[1], order[2], order[3], order[4], order[5]);
-            failures += !reordered;
-
-            // Back over its own place, where it now is.
-            Vec2F32 own = center_2f32(uishell_tab_list_box(left, views[1])->rect);
-            U32 before[6] = {0};
-            uishell_tab_list_order(scratch, window, owner, left, views, ArrayCount(before), before);
-            began = 0;
-            moves = uishell_tab_list_drag(scratch, ws, window, owner, run, own, own, &began);
-            uishell_tab_list_settle(scratch, ws, window, owner);
-            found = uishell_tab_list_order(scratch, window, owner, left, views, ArrayCount(order), order);
-            B32 stayed = began && moves == 0 && found == ArrayCount(order) && MemoryMatchArray(order, before);
-            fprintf(stderr, "%s tab list %.*s %.*s: a drag released over its own place leaves the order (began %d, %u moves)\n",
-                    stayed ? "PASS" : "FAIL", str8_varg(style), str8_varg(edge), began, moves);
-            failures += !stayed;
-          }
-
           //- A tab dragged from the other panel opens a slot where the
           // pointer is, and lands there.
           {
@@ -745,6 +711,40 @@ uishell_tab_list_diagnostics(RD_WindowState *ws)
             B32 landed = move != 0 && n != 0 && rd_view_address_match(n->v, rd_view_address_from_cfg(right_views[0]));
             fprintf(stderr, "%s tab list %.*s %.*s: the dropped tab lands in the slot\n", landed ? "PASS" : "FAIL", str8_varg(style), str8_varg(edge));
             failures += !landed;
+          }
+
+          //- Dragging a tab by the pointer reorders it: press on the tab, move
+          // past the threshold, move over another place in the strip, release.
+          // Released back over its own place, the order stays.
+          {
+            rd_fixture_select(views[0], 1);
+            uishell_tab_list_settle(scratch, ws, window, owner);
+            U32 order[6] = {0};
+            Vec2F32 from = center_2f32(uishell_tab_list_box(left, views[1])->rect);
+            Vec2F32 over = from;
+            over.v[run] = uishell_tab_list_box(left, views[3])->rect.p1.v[run] + 1.f;
+            B32 began = 0;
+            U32 moves = uishell_tab_list_drag(scratch, ws, window, owner, run, from, over, &began);
+            uishell_tab_list_settle(scratch, ws, window, owner);
+            U64 found = uishell_tab_list_order(scratch, window, owner, left, views, ArrayCount(order), order);
+            U32 want[6] = {0, 2, 3, 1, 4, 5};
+            B32 reordered = began && moves == 1 && found == ArrayCount(order) && MemoryMatchArray(order, want);
+            fprintf(stderr, "%s tab list %.*s %.*s: dragging a tab over another place reorders it (began %d, %u moves, order %u %u %u %u %u %u)\n",
+                    reordered ? "PASS" : "FAIL", str8_varg(style), str8_varg(edge), began, moves, order[0], order[1], order[2], order[3], order[4], order[5]);
+            failures += !reordered;
+
+            // Back over its own place, where it now is.
+            Vec2F32 own = center_2f32(uishell_tab_list_box(left, views[1])->rect);
+            U32 before[6] = {0};
+            uishell_tab_list_order(scratch, window, owner, left, views, ArrayCount(before), before);
+            began = 0;
+            moves = uishell_tab_list_drag(scratch, ws, window, owner, run, own, own, &began);
+            uishell_tab_list_settle(scratch, ws, window, owner);
+            found = uishell_tab_list_order(scratch, window, owner, left, views, ArrayCount(order), order);
+            B32 stayed = began && moves == 0 && found == ArrayCount(order) && MemoryMatchArray(order, before);
+            fprintf(stderr, "%s tab list %.*s %.*s: a drag released over its own place leaves the order (began %d, %u moves)\n",
+                    stayed ? "PASS" : "FAIL", str8_varg(style), str8_varg(edge), began, moves);
+            failures += !stayed;
           }
         }
       }
