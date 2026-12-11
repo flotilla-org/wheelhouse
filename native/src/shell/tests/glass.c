@@ -1,7 +1,4 @@
-// Headless tests of the glass quality cap (native/src/shell/shell_glass.c):
-// the Theme's default, the user's setting over it, then the hard caps in
-// order, software renderer then accessibility, each only lowering the level;
-// and the translation of the old background keys.
+// Headless tests of Glass (native/src/shell/shell_glass.c; CONTEXT.md, #908).
 #define BUILD_CONSOLE_INTERFACE 1
 #include "base/base_inc.h"
 #include "shell/shell_glass.h"

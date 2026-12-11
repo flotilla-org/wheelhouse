@@ -1,10 +1,5 @@
-// Glass (#923), in the running application: a panel menu, drawn in the
-// window, at each `glass` level and under each hard cap. The window's draw
-// list says what the level drew: a blur pass behind the menu or none, and the
-// menu's background fill (translucent, nearer opaque, or opaque and edged).
-// The renderer's own cap is reported, and checked when the runner says the
-// renderer is a software one (--glass_expect_software:1, as Linux CI's
-// llvmpipe is). Also: a config's old keys load as the matching `glass`.
+// Checks each Glass level and cap in the running application (Glass in
+// CONTEXT.md; #908, #923).
 
 typedef struct UIShell_GlassDraw UIShell_GlassDraw;
 struct UIShell_GlassDraw

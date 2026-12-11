@@ -1,9 +1,8 @@
 #ifndef SHELL_GLASS_H
 #define SHELL_GLASS_H
 
-// The quality cap for floating surfaces (#908): the Theme gives a default, the
-// user's `glass` setting replaces it in either direction, then the hard caps
-// below only ever lower it. Plain data, so its rules test without a window.
+// Glass, the quality cap for floating surfaces (CONTEXT.md; #908). Plain data,
+// so its rules test without a window.
 
 typedef enum RD_Glass
 {
