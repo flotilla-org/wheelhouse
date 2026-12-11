@@ -19,6 +19,10 @@ struct UIShell_TerminalMetrics
   U64 deferred, glyph_us, rebuilds, cells_built, terminal_visits, updates;
 };
 global UIShell_TerminalMetrics *uishell_terminal_metrics;
+// Moves whenever any terminal View's session or size changes, or its state
+// comes or goes: the Automation Endpoint's input stamp reads it rather than
+// every terminal (uishell_automation_stamp).
+global U64 uishell_terminal_automation_generation;
 
 ////////////////////////////////
 //~ rjf: Renderer UI Functions (uishell_renderers.h)
