@@ -256,11 +256,14 @@ unsafe fn put_props(p: &PlacementProps, out: &mut Vec<u8>) -> Option<()> {
     let items = if p.item_count == 0 || p.items.is_null() { &[][..] } else { std::slice::from_raw_parts(p.items, p.item_count) };
     // An item that isn't text (a file's path needn't be UTF-8) is left
     // out, not its overlay.
-    let count = items.iter().filter(|item| str_of(item).is_some()).count();
-    put_u32(out, u32::try_from(count).ok()?);
+    let at = out.len();
+    put_u32(out, 0);
+    let mut count = 0_u32;
     for item in items.iter().filter_map(|item| str_of(item)) {
         put_str(out, item)?;
+        count = count.checked_add(1)?;
     }
+    out[at..at + 4].copy_from_slice(&count.to_ne_bytes());
     out.push(u8::from(p.has_screen != 0));
     for v in [p.screen_x, p.screen_y, p.scale] {
         out.extend_from_slice(&v.to_ne_bytes());
