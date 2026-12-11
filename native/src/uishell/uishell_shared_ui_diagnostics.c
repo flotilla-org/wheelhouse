@@ -1052,6 +1052,8 @@ uishell_check_surface_blur(U32 *failures)
       {
         first = pixels;
         S32 blurred = uishell_blur_contrast(&pixels, 36, 32);
+        // black and white stripes average to mid grey, not to nothing
+        F32 grey = uishell_rect_semantics_linear(&pixels, 36, 32, 1);
         S32 stripes = uishell_blur_contrast(&pixels, 70, 44);
         // the most any pixel of the blur leans green: none came from the stage
         F32 green = 0;
@@ -1064,11 +1066,11 @@ uishell_check_surface_blur(U32 *failures)
         F32 inside_green = uishell_rect_semantics_linear(&pixels, 74, 25, 1);
         F32 past_red = uishell_rect_semantics_linear(&pixels, 90, 25, 0);
         F32 past_green = uishell_rect_semantics_linear(&pixels, 90, 25, 1);
-        pass = (pass && blurred < 64 && stripes > 200 && green < 0.05f &&
+        pass = (pass && blurred < 64 && grey > 0.3f && grey < 0.7f && stripes > 200 && green < 0.05f &&
                 inside_red > 0.8f && inside_green < 0.1f && past_red < 0.1f && past_green > 0.8f);
-        fprintf(stderr, "%.*s surface blur %dx: %s (stripe contrast blurred %d, unblurred %d; green lean %.2f; "
+        fprintf(stderr, "%.*s surface blur %dx: %s (stripe contrast blurred %d at grey %.2f, unblurred %d; green lean %.2f; "
                 "red bar in the surface rg %.2f %.2f, past it rg %.2f %.2f)\n",
-                str8_varg(backend), scale, pass ? "ok" : "DIFFERS", blurred, stripes, green,
+                str8_varg(backend), scale, pass ? "ok" : "DIFFERS", blurred, grey, stripes, green,
                 inside_red, inside_green, past_red, past_green);
       }
       else
@@ -1086,7 +1088,7 @@ uishell_check_surface_blur(U32 *failures)
   // still blurs its own surface alone.
   {
     U32 sizes = R_BLUR_SCRATCH_SLOT_COUNT + 4, worst_blurred = 0;
-    F32 worst_green = 0;
+    F32 worst_green = 0, worst_grey = 0.5f;
     for(U32 round = 0; round < 2; round += 1)
     for(U32 k = 0; k < sizes; k += 1)
     {
@@ -1099,6 +1101,8 @@ uishell_check_surface_blur(U32 *failures)
       if(pixels.format == R_Tex2DFormat_BGRA8 && pixels.data.size >= (U64)size.x*size.y*4)
       {
         worst_blurred = Max(worst_blurred, (U32)uishell_blur_contrast(&pixels, 36, 32));
+        F32 grey = uishell_rect_semantics_linear(&pixels, 36, 32, 1);
+        if(abs_f32(grey - 0.5f) > abs_f32(worst_grey - 0.5f)) { worst_grey = grey; }
         worst_green = Max(worst_green, uishell_rect_semantics_linear(&pixels, 17, 32, 1) - uishell_rect_semantics_linear(&pixels, 17, 32, 0));
       }
       else
@@ -1108,10 +1112,10 @@ uishell_check_surface_blur(U32 *failures)
       r_tex2d_release(target);
       temp_end(temp);
     }
-    B32 pass = (worst_blurred < 64 && worst_green < 0.05f);
+    B32 pass = (worst_blurred < 64 && worst_grey > 0.3f && worst_grey < 0.7f && worst_green < 0.05f);
     if(!pass) { *failures += 1; }
-    fprintf(stderr, "%.*s surface blur, %u sizes twice over: %s (worst stripe contrast blurred %u, green lean %.2f)\n",
-            str8_varg(backend), sizes, pass ? "ok" : "DIFFERS", worst_blurred, worst_green);
+    fprintf(stderr, "%.*s surface blur, %u sizes twice over: %s (worst stripe contrast blurred %u, grey %.2f, green lean %.2f)\n",
+            str8_varg(backend), sizes, pass ? "ok" : "DIFFERS", worst_blurred, worst_grey, worst_green);
   }
   scratch_end(scratch);
 }
