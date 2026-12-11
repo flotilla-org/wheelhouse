@@ -14,8 +14,8 @@ use super::placement::{PLACEMENT_OVERLAY, PLACEMENT_PANEL, PLACEMENT_WINDOW};
 use super::*;
 use crate::{
     wheelhouse_ingress_automation_placement, wheelhouse_ingress_automation_wait, wheelhouse_ingress_automation_workspaces,
-    AutomationIdParts, PlacementNode, PlacementProps, Text, View, Wait, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ROOT,
-    PLACEMENT_VISIBLE, SLOT_WAIT_NONE, SLOT_WAIT_UNAVAILABLE,
+    AutomationIdParts, PlacementNode, PlacementProps, Text, View, Wait, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ROOT, PLACEMENT_VISIBLE,
+    SLOT_WAIT_NONE, SLOT_WAIT_UNAVAILABLE,
 };
 use wheelhouse_core::{automation::to_json, Sidebar};
 
