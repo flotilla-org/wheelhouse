@@ -48,8 +48,8 @@ struct UIShell_TerminalViewState
   cleat_provider *provider;
   // The Automation Endpoint builds its Semantic Tree only when its input
   // stamp moves, and the stamp reads uishell_terminal_automation_generation,
-  // not these: whatever sets session, shared, cols or rows bumps it, or
-  // event streams miss the change.
+  // not these: whatever sets session, shared (or a shared attachment's
+  // session), cols or rows bumps it, or event streams miss the change.
   cleat_session *session;
   // Test double only at the provider input boundary. Native views use Cleat.
   B32 (*input_sink)(void *user, cleat_input_event const *input, cleat_input_result *result);
