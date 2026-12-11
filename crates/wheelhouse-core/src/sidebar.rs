@@ -1925,8 +1925,6 @@ impl Sidebar {
         self.state.subject_url(entity)
     }
 
-    /// Apply an intent. An accepted one is listed in every subscription's
-    /// next delta, which holds all it changed.
     /// The key of a row presenting `entity`, itself or as a reference's
     /// target: any the Core places, whether or not a frontend has built it
     /// (scrolled out of its region, or under a collapsed row).
@@ -1939,6 +1937,8 @@ impl Sidebar {
             .map(|node| node.key.clone())
     }
 
+    /// Apply an intent. An accepted one is listed in every subscription's
+    /// next delta, which holds all it changed.
     pub fn apply_intent(&mut self, intent: Intent) -> IntentReceipt {
         match self.perform(intent) {
             Ok(effects) => {

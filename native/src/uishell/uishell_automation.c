@@ -701,7 +701,8 @@ uishell_automation_apply(void *unused, const WheelhouseIngressIntent *in, Wheelh
       uishell_sidebar_labels_invalidate(state);
       char *error = 0;
       // The Core activates a subject no row shows by asking to inspect it,
-      // which changes nothing a client can see: refuse it here instead.
+      // which changes nothing a client can see: refuse it here instead. An
+      // entity the Core can't read is refused the same way, deliberately.
       if(intent.kind == WHEELHOUSE_INTENT_ACTIVATE && !wheelhouse_entity_has_row(state->core, intent.entity, 0))
       {
         why = push_str8f(scratch.arena, "no row shows %S %S", uishell_automation_string(in->entity_kind), uishell_automation_string(in->entity_id));
