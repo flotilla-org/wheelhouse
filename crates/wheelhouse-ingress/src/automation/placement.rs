@@ -254,9 +254,12 @@ unsafe fn put_props(p: &PlacementProps, out: &mut Vec<u8>) -> Option<()> {
     out.push(u8::from(p.has_query != 0));
     put_str(out, str_of(&p.query)?)?;
     let items = if p.item_count == 0 || p.items.is_null() { &[][..] } else { std::slice::from_raw_parts(p.items, p.item_count) };
-    put_u32(out, u32::try_from(items.len()).ok()?);
-    for item in items {
-        put_str(out, str_of(item)?)?;
+    // An item that isn't text (a file's path needn't be UTF-8) is left
+    // out, not its overlay.
+    let count = items.iter().filter(|item| str_of(item).is_some()).count();
+    put_u32(out, u32::try_from(count).ok()?);
+    for item in items.iter().filter_map(|item| str_of(item)) {
+        put_str(out, item)?;
     }
     out.push(u8::from(p.has_screen != 0));
     for v in [p.screen_x, p.screen_y, p.scale] {

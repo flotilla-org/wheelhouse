@@ -194,8 +194,9 @@ fn a_walk_becomes_the_windows_nodes() {
 // table is behind on, or the reverse) leaves the row with no role; a kind
 // that isn't one, parts that name nothing, or text that isn't UTF-8 leaves
 // the record out, its children going to its nearest kept ancestor; a
-// parent after its child leaves the record out with all it holds. Every
-// good record beside them is placed.
+// parent after its child leaves the record out with all it holds; an
+// overlay item that isn't UTF-8 leaves out only that item. Every good
+// record beside them is placed.
 #[test]
 fn a_record_that_cant_be_read_is_left_out_and_the_rest_placed() {
     let mut unknown_role = props();
@@ -203,6 +204,9 @@ fn a_record_that_cant_be_read_is_left_out_and_the_rest_placed() {
     let bad = [0xff_u8];
     let not_text = Text { data: bad.as_ptr(), len: 1 };
     let not_utf8 = AutomationIdParts { view: View { owner: 0, id: [7; 16], key: not_text, previous: 0 }, ..parts("", "") };
+    let items = [borrow("file/a"), Text { data: bad.as_ptr(), len: 1 }, borrow("expr/b")];
+    let mut overlay = props();
+    (overlay.items, overlay.item_count) = (items.as_ptr(), items.len());
     let records = [
         record(PLACEMENT_WINDOW, parts("", ""), PLACEMENT_ROOT, std::ptr::null()),
         record(PLACEMENT_ROW, parts("r", "k"), 0, &unknown_role),
@@ -214,11 +218,17 @@ fn a_record_that_cant_be_read_is_left_out_and_the_rest_placed() {
         record(PLACEMENT_CARD, parts("before-its-parent", ""), 8, std::ptr::null()),
         record(PLACEMENT_CARD, parts("in-it", ""), 7, std::ptr::null()),
         record(PLACEMENT_CARD, parts("ok", ""), 0, std::ptr::null()),
+        record(PLACEMENT_OVERLAY, parts("query", ""), 0, &overlay),
     ];
     let [w] = &give(&records)[..] else { panic!("one window") };
     let id = WorkspaceId::from_bytes([7; 16]);
     let card = |key: &str| format!("window/{id}/card/{key}");
     let children: Vec<_> = w.children.iter().map(|c| c.id.clone()).collect();
-    assert_eq!(children, [format!("window/{id}/section/r/row/k"), card("under-no-kind"), card("under-not-text"), card("ok")]);
+    let overlay = format!("window/{id}/overlay/query");
+    assert_eq!(
+        children,
+        [format!("window/{id}/section/r/row/k"), card("under-no-kind"), card("under-not-text"), card("ok"), overlay.clone()]
+    );
     assert_eq!((w.children[0].props.role.as_deref(), w.children[0].props.depth), (None, Some(3)));
+    assert_eq!(w.children[4].props.items, [format!("{overlay}/item/file/a"), format!("{overlay}/item/expr/b")]);
 }

@@ -275,30 +275,26 @@ uishell_placement_overview_diagnostics(RD_WindowState *ws, Arena *arena)
   return ok;
 }
 
-//- An overlay's items: each row its list builds is an item, by the key of
-// what the row stands for, never by what it displays.
-internal B32
-uishell_placement_overlay_diagnostics(RD_WindowState *ws, Arena *arena)
+// The keys of the items an overlay `height` px tall gets from a list of
+// `expr`, copied to `arena`.
+internal String8Array
+uishell_placement_diagnostic_items(RD_WindowState *ws, Arena *arena, String8 expr, F32 height)
 {
-  B32 ok = 1;
-  Temp scratch = scratch_begin(&arena, 1);
   CFG_Node *owner = cfg_node_new(rd_state->cfg, cfg_node_from_id(ws->cfg_id), str8_lit("workspace"));
-  CFG_Node *list = rd_fixture_view(rd_fixture_leaf(rd_fixture_owner(owner)), str8_lit("watch"), str8_lit("query:commands"), 1);
+  CFG_Node *list = rd_fixture_view(rd_fixture_leaf(rd_fixture_owner(owner)), str8_lit("watch"), expr, 1);
   cfg_node_new(rd_state->cfg, list, str8_lit("lister"));
   RD_ViewAddress address = rd_view_address_from_cfg(list);
   UI_State *saved = ui_state, *test = ui_state_alloc();
   ui_select_state(test);
   UI_IconInfo icons = ws->ui->icon_info; UI_AnimationInfo animation = {0}; UI_EventList events = {0};
-  // The same list in a short overlay, then a tall one.
-  WheelhouseIngressPlacementProps *props = 0;
-  U64 counts[2] = {0};
-  for(U32 frame = 0; frame < 4; frame++)
+  Rng2F32 area = r2f32p(0, 0, 400, height);
+  String8Array keys = {0};
+  for(U32 frame = 0; frame < 2; frame++)
   {
-    Rng2F32 area = r2f32p(0, 0, 400, frame < 2 ? 200 : 400);
     ui_begin_build(ws->os, &events, &icons, ws->theme, &animation, 1.f/60, 1.f/60);
     UI_Box *box;
     UI_Rect(area) box = ui_build_box_from_string(0, str8_lit("###overlay"));
-    props = uishell_placement_annotate_overlay(box, ws, str8_lit("query"), str8_zero());
+    WheelhouseIngressPlacementProps *props = uishell_placement_annotate_overlay(box, ws, str8_lit("query"), str8_zero());
     UI_Parent(box) UIShell_RegsScope(.window = ws->cfg_id, .view = address, .tab = address)
     UI_Font(rd_font_from_slot(RD_FontSlot_Main)) UI_FontSize(12)
     {
@@ -306,22 +302,62 @@ uishell_placement_overlay_diagnostics(RD_WindowState *ws, Arena *arena)
       wh_view_ui_direct(wh_renderer_from_name(str8_lit("watch")), address, area);
       uishell_placement_items = 0;
     }
+    keys.count = props ? props->item_count : 0;
+    keys.v = push_array(arena, String8, keys.count);
+    for(U64 i = 0; i < keys.count; i++) { keys.v[i] = push_str8_copy(arena, str8((U8 *)props->items[i].data, props->items[i].len)); }
     ui_end_build();
-    counts[frame/2] = props ? props->item_count : 0;
   }
-  PlacementCheck(counts[0] > 0 && counts[1] > counts[0], "an overlay's items are the rows its list shows: more show, more items");
-  B32 commands = props != 0, distinct = props != 0;
-  for(U64 i = 0; props && i < props->item_count; i++)
-  {
-    String8 key = str8((U8 *)props->items[i].data, props->items[i].len);
-    commands &= str8_match(str8_prefix(key, 8), str8_lit("command/"), 0) && key.size > 8;
-    for(U64 j = 0; j < i; j++) { distinct &= !str8_match(key, str8((U8 *)props->items[j].data, props->items[j].len), 0); }
-  }
-  PlacementCheck(commands && distinct, "a command row's item is its command's ID, one per row");
   ui_select_state(saved);
   ui_state_release(test);
   cfg_node_release(rd_state->cfg, owner);
   rd_arrangements_release_unowned();
+  return keys;
+}
+
+// Whether every key starts with `prefix` and has more after it, and no two
+// are the same.
+internal B32
+uishell_placement_diagnostic_keys_are(String8Array keys, String8 prefix)
+{
+  B32 ok = keys.count > 0;
+  for(U64 i = 0; i < keys.count; i++)
+  {
+    ok &= str8_match(str8_prefix(keys.v[i], prefix.size), prefix, 0) && keys.v[i].size > prefix.size;
+    for(U64 j = 0; j < i; j++) { ok &= !str8_match(keys.v[i], keys.v[j], 0); }
+  }
+  return ok;
+}
+
+//- An overlay's items: each row its list builds is an item, by the key of
+// what the row stands for, never by what it displays.
+internal B32
+uishell_placement_overlay_diagnostics(RD_WindowState *ws, Arena *arena)
+{
+  B32 ok = 1;
+  Temp scratch = scratch_begin(&arena, 1);
+  String8Array short_list = uishell_placement_diagnostic_items(ws, scratch.arena, str8_lit("query:commands"), 200);
+  String8Array tall_list = uishell_placement_diagnostic_items(ws, scratch.arena, str8_lit("query:commands"), 400);
+  PlacementCheck(short_list.count > 0 && tall_list.count > short_list.count, "an overlay's items are the rows its list shows: more show, more items");
+  PlacementCheck(uishell_placement_diagnostic_keys_are(tall_list, str8_lit("command/")), "a command row's item is its command's ID, one per row");
+  // A folder of two files lists them by path.
+  String8 base = str8_chop_last_slash(uishell_launch_user_path);
+  if(base.size == 0) { base = get_current_path(scratch.arena); }
+  String8 folder = push_str8f(scratch.arena, "%S/placement-items", base);
+  make_directory(folder);
+  String8 a = push_str8f(scratch.arena, "%S/a.txt", folder), b = push_str8f(scratch.arena, "%S/b.txt", folder);
+  write_data_to_file_path(a, str8_lit("a"));
+  write_data_to_file_path(b, str8_lit("b"));
+  String8Array files = uishell_placement_diagnostic_items(ws, scratch.arena, push_str8f(scratch.arena, "folder:\"%S/\"", folder), 400);
+  B32 has_a = 0, has_b = 0;
+  for(U64 i = 0; i < files.count; i++)
+  {
+    has_a |= str8_match(files.v[i], push_str8f(scratch.arena, "file/%S", a), StringMatchFlag_SlashInsensitive);
+    has_b |= str8_match(files.v[i], push_str8f(scratch.arena, "file/%S", b), StringMatchFlag_SlashInsensitive);
+  }
+  PlacementCheck(uishell_placement_diagnostic_keys_are(files, str8_lit("file/")) && has_a && has_b, "a file row's item is file/ and its path");
+  // The window's settings are neither commands nor files.
+  String8Array settings = uishell_placement_diagnostic_items(ws, scratch.arena, push_str8f(scratch.arena, "query:config.$%I64x", ws->cfg_id), 400);
+  PlacementCheck(uishell_placement_diagnostic_keys_are(settings, str8_lit("expr/")), "any other row's item is expr/ and its expression, one per row");
   scratch_end(scratch);
   return ok;
 }
