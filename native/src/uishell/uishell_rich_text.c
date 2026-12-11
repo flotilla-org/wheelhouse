@@ -5488,6 +5488,21 @@ uishell_rt_path_from_expr(Arena *arena, String8 expr)
   return raw_from_escaped_str8(arena, str8_substr(expr, r1u64(prefix.size, expr.size-suffix.size)));
 }
 
+// Whether `view` shows a conversation: an agent's thread, or a conversation
+// file. Read from its settings, so its panel knows before it is built.
+internal B32
+uishell_rt_view_is_conversation(RD_ViewAddress view)
+{
+  CFG_Node *cfg = rd_cfg_from_view(view);
+  if(!str8_match(cfg->string, str8_lit("rich_text"), 0)) { return 0; }
+  if(rd_view_setting_from_view(view, str8_lit("agent_endpoint")).size && rd_view_setting_from_view(view, str8_lit("agent_thread")).size) { return 1; }
+  Temp scratch = scratch_begin(0, 0);
+  String8 path = uishell_rt_path_from_expr(scratch.arena, rd_expr_from_cfg(cfg));
+  B32 conversation = str8_match(wh_media_type_from_path(path), str8_lit(WH_CONVERSATION_MEDIA_TYPE), 0);
+  scratch_end(scratch);
+  return conversation;
+}
+
 // A View of another file or thread, or of its file again.
 internal void
 uishell_rt_reopen(UIShell_RichTextState *s, String8 path, String8 thread)
@@ -6732,9 +6747,6 @@ WH_VIEW_UI_FUNCTION_DEF(rich_text)
     uishell_rt_error(&error);
   }
 
-  // A conversation keeps a View Dock at its right (rd_view_dock_ui), unless
-  // its Slot Host gave it one.
-  if(s->conversation && !ctx->docked) { ctx->rect = rd_view_dock_ui(ctx->settings.view, ctx->rect); }
   Vec2F32 dim = dim_2f32(ctx->rect);
   UI_Box *root = &ui_nil_box;
   UI_FixedWidth(dim.x) UI_FixedHeight(dim.y) UI_ChildLayoutAxis(Axis2_Y)
