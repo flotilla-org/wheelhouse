@@ -8,6 +8,7 @@
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
+    hash::{DefaultHasher, Hash, Hasher},
     sync::{
         atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::SeqCst},
         Arc, Mutex, OnceLock,
@@ -32,7 +33,7 @@ use wheelhouse_core::{
     EntityRef, WorkspaceId,
 };
 
-use crate::{address::instance_uuid, Wake, AUTOMATION_FULL, AUTOMATION_OFF};
+use crate::{address::instance_uuid, AutomationWindowInputs, Wake, AUTOMATION_FULL, AUTOMATION_OFF};
 
 pub mod commands;
 pub mod intents;
@@ -610,15 +611,37 @@ impl Screens {
     }
 }
 
+/// The input stamp of what the UI builds the Semantic Tree from: its
+/// frame-wide counters and each window's inputs, in order. A hash, so it
+/// moves whenever any of them does, but for collisions one in 2^64.
+pub fn stamp(config: u64, arrangements: u64, terminals: u64, windows: &[AutomationWindowInputs]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (config, arrangements, terminals, windows).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// What the UI is asked to give at a frame's end: terminals' screens, and
+/// the Semantic Tree at all. The Placement Tree it gives whenever a client
+/// wants it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wanted {
+    pub screens: bool,
+    pub semantic: bool,
+}
+
 /// Change detection: the generation moves when either tree, the Semantic
 /// Tree compared before its screens are merged, differs from the last one
-/// built. Its buffers are reused from frame to frame.
+/// built. The Semantic Tree is built only when the UI's input stamp moved
+/// since the last build, or a read waits. Its buffers are reused from frame
+/// to frame.
 #[derive(Default)]
 pub struct Generation {
     pub generation: u64,
     semantic: Vec<u8>,
     last: Vec<u8>,
     stale: bool,
+    /// The input stamp the last Semantic Tree was built at.
+    stamp: Option<u64>,
     placement: placement::Frames,
     /// The last Placement Tree built, while a client wants it.
     tree: Option<Arc<Vec<Node>>>,
@@ -626,9 +649,11 @@ pub struct Generation {
 }
 
 impl Generation {
-    /// Forget the last trees, so the next ones count as a change.
+    /// Forget the last trees, so the next ones are built and count as a
+    /// change.
     pub fn forget(&mut self) {
         self.stale = true;
+        self.stamp = None;
         self.placement.forget();
     }
 
@@ -651,14 +676,19 @@ impl Generation {
 /// waits or a stream is open, have `build` fill the trees in (with screens,
 /// if a waiting read asked), and publish them if a read waits or they
 /// changed. `build` gives false when there is nothing to publish this frame.
-/// Nothing is allocated here on a frame where nothing is wanted, or nothing
-/// changed and no read waits, beyond what `build` does.
+/// The Semantic Tree is built only when `stamp`, which moves whenever any
+/// input of it may have changed, differs from the last build's, or a read
+/// waits; otherwise `build` is asked only for the Placement Tree, and not at
+/// all while no client wants that. Nothing is allocated here on a frame
+/// where nothing is wanted, or nothing changed and no read waits, beyond
+/// what `build` does.
 pub fn frame_end(
     automation: &Automation,
     generation: &mut Generation,
     mode: u32,
     settling: bool,
-    mut build: impl FnMut(bool, &mut Build) -> bool,
+    stamp: impl FnOnce() -> u64,
+    mut build: impl FnMut(Wanted, &mut Build) -> bool,
 ) {
     let mode = if mode > AUTOMATION_FULL { AUTOMATION_OFF } else { mode };
     automation.mode.store(mode, SeqCst);
@@ -668,9 +698,8 @@ pub fn frame_end(
     if !waiting && automation.streams.load(SeqCst) == 0 {
         return;
     }
-    let publish = |generation: &Generation, tree: Option<Vec<Node>>, placement: Option<Arc<Vec<Node>>>| {
+    let publish = |generation: &Generation, tree: Option<Arc<Vec<Node>>>, placement: Option<Arc<Vec<Node>>>| {
         let served = requested.max(current.served);
-        let tree = tree.map(Arc::new);
         automation.published.send_replace(Arc::new(Published { served, generation: generation.generation, tree, placement }));
     };
     if mode == AUTOMATION_OFF {
@@ -682,34 +711,52 @@ pub fn frame_end(
         }
         return;
     }
-    let screens = automation.screens.load(SeqCst) > 0;
+    let stamp = stamp();
+    let semantic = waiting || generation.stamp != Some(stamp) || current.tree.is_none();
+    let wanted = automation.placement.load(SeqCst) > 0;
+    if !wanted {
+        generation.placement.clear();
+        generation.tree = None;
+        if !semantic {
+            return;
+        }
+    }
+    let screens = semantic && automation.screens.load(SeqCst) > 0;
     let mut built = std::mem::take(&mut generation.build);
     built.clear();
-    if !build(screens, &mut built) {
+    if !build(Wanted { screens, semantic }, &mut built) {
         generation.build = built;
         return;
     }
-    let (semantic, mut screened) = built.assemble();
-    let wanted = automation.placement.load(SeqCst) > 0;
-    let placement_changed = if wanted {
-        generation.placement.settle(built.placement.bytes())
-    } else {
-        generation.placement.clear();
-        false
-    };
+    let assembled = semantic.then(|| built.assemble());
+    let placement_changed = wanted && generation.placement.settle(built.placement.bytes());
     generation.build = built;
-    let changed = generation.observe(&semantic) | placement_changed;
+    let mut changed = placement_changed;
+    if let Some((nodes, _)) = &assembled {
+        generation.stamp = Some(stamp);
+        changed |= generation.observe(nodes);
+    }
     if changed {
         generation.generation += 1;
     }
-    if !wanted {
-        generation.tree = None;
-    } else if changed || generation.tree.is_none() {
+    let shown = match &assembled {
+        Some((nodes, _)) => nodes.as_slice(),
+        None => current.tree.as_deref().map_or(&[][..], Vec::as_slice),
+    };
+    if wanted && (changed || generation.tree.is_none()) {
         generation.tree = generation.placement.decode().map(|mut windows| {
-            nest_workspaces(&mut windows, &semantic);
+            nest_workspaces(&mut windows, shown);
             Arc::new(windows)
         });
     }
+    if !(waiting || changed) {
+        return;
+    }
+    // Unbuilt, the Semantic Tree is the one last published, screens and
+    // all, so a stream reading screens sees no change in it.
+    let Some((nodes, mut screened)) = assembled else {
+        return publish(generation, current.tree.clone(), generation.tree.clone());
+    };
     // Streams that asked get screens with each change, not every frame: a
     // second build, reading every core again, but only on frames that
     // changed. If it fails, nothing is published, and the next frame tries
@@ -717,14 +764,12 @@ pub fn frame_end(
     if changed && !screens && automation.screen_streams.load(SeqCst) > 0 {
         let mut again = Build::default();
         again.clear();
-        if !build(true, &mut again) {
+        if !build(Wanted { screens: true, semantic: true }, &mut again) {
             return generation.forget();
         }
         screened = again.assemble().1;
     }
-    if waiting || changed {
-        publish(generation, Some(screened.merge(semantic)), generation.tree.clone());
-    }
+    publish(generation, Some(Arc::new(screened.merge(nodes))), generation.tree.clone());
 }
 
 #[cfg(test)]
