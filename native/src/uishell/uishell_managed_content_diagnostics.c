@@ -35,12 +35,21 @@ uishell_managed_diagnostic_dock(UI_Box *box)
   return &ui_nil_box;
 }
 
-// Builds `workspace`'s panels as the overview does, into a surface spanning
-// the window origin, and says whether the View Dock was built beside its
-// panel in that surface: inside it, so it scales into the tile, and not in
-// the View, so a drag preview leaves it out.
-internal B32
-uishell_managed_diagnostic_dock_beside_panel(RD_WindowState *ws, CFG_Node *workspace)
+// Where `workspace`'s View Dock is built when its panels are built as the
+// overview builds them, into a surface spanning the window origin.
+typedef enum UIShell_ManagedDockPlace
+{
+  UIShell_ManagedDockPlace_None,
+  // A child of the surface, beside its panel's box: inside the surface, so
+  // it scales into the tile, and not in the View, so a drag preview leaves
+  // it out.
+  UIShell_ManagedDockPlace_BesidePanel,
+  UIShell_ManagedDockPlace_Elsewhere,
+}
+UIShell_ManagedDockPlace;
+
+internal UIShell_ManagedDockPlace
+uishell_managed_diagnostic_dock_place(RD_WindowState *ws, CFG_Node *workspace)
 {
   Temp scratch = scratch_begin(0, 0);
   UI_IconInfo icons = ws->ui->icon_info;
@@ -61,10 +70,11 @@ uishell_managed_diagnostic_dock_beside_panel(RD_WindowState *ws, CFG_Node *works
   {
     if(child != surface) { outside |= !ui_box_is_nil(uishell_managed_diagnostic_dock(child)); }
   }
-  B32 beside = !ui_box_is_nil(dock) && dock->parent == surface && !outside;
+  UIShell_ManagedDockPlace place = (ui_box_is_nil(dock) && !outside ? UIShell_ManagedDockPlace_None :
+                                    dock->parent == surface && !outside ? UIShell_ManagedDockPlace_BesidePanel : UIShell_ManagedDockPlace_Elsewhere);
   ui_end_build();
   scratch_end(scratch);
-  return beside;
+  return place;
 }
 
 internal void
@@ -143,6 +153,8 @@ uishell_managed_content_diagnostics(RD_WindowState *ws)
   CFG_Node *personal = rd_fixture_view(panels, str8_lit("terminal_fixture"), str8_zero(), 0);
   CFG_ID workspace_id = workspace->id, view_id = view->id, personal_id = personal->id;
   uishell_managed_diagnostic_frame(ws, view);
+  ManagedCheck(!rd_view_has_dock(rd_view_address_from_cfg(view)) && uishell_managed_diagnostic_dock_place(ws, workspace) == UIShell_ManagedDockPlace_None,
+               "a terminal View without Facets builds no dock");
   UIShell_TerminalViewState *tv = rd_view_state_from_view(rd_view_address_from_cfg(view), 0)->user_data;
   ManagedCheck(tv && uishell_managed_diagnostic_marker(tv->session, 'A'), "original live terminal emits A");
   UIShell_RegsScope(.window = window->id, .panel = panels, .dst_panel = panels,
@@ -499,13 +511,16 @@ uishell_managed_content_diagnostics(RD_WindowState *ws)
                  str8_match(rd_cfg_setting_child(facet_view, str8_lit("facet"))->first->string, str8_lit("primary"), 0) &&
                  str8_match(rd_cfg_setting_child(facet_view, str8_lit("entity_label"))->first->string, str8_lit("Facet agent"), 0),
                  "the primary lists its entity's Facets and name");
-    ManagedCheck(uishell_managed_diagnostic_dock_beside_panel(ws, facet_workspace),
+    ManagedCheck(uishell_managed_diagnostic_dock_place(ws, facet_workspace) == UIShell_ManagedDockPlace_BesidePanel,
                  "a View with Facets gets its dock beside its panel, inside the workspace's surface, not in the View");
     rd_view_setting_set(address, str8_lit("dock_width"), str8_lit("0.4"));
     uishell_store_set_facet(&opened, facet_workspace, str8_lit("primary"), str8_lit("conversation"));
     uishell_sidebar_reconcile_workspace(&opened, facet_workspace);
     facet_view = rd_cfg_from_view(uishell_store_slot_view(facet_workspace, str8_lit("primary"), RD_ViewInstance_Current));
     RD_ViewAddress previous = uishell_store_slot_view(facet_workspace, str8_lit("primary"), RD_ViewInstance_Previous);
+    ManagedCheck(uishell_rt_view_is_conversation(uishell_store_slot_view(facet_workspace, str8_lit("primary"), RD_ViewInstance_Current)) &&
+                 uishell_managed_diagnostic_dock_place(ws, facet_workspace) == UIShell_ManagedDockPlace_BesidePanel,
+                 "the conversation Facet reads as a conversation from its settings, and keeps its dock beside its panel");
     ManagedCheck(str8_match(facet_view->string, str8_lit("rich_text"), 0) &&
                  str8_match(rd_cfg_setting_child(facet_view, str8_lit("agent_thread"))->first->string, str8_lit("t1"), 0) &&
                  str8_match(rd_cfg_setting_child(facet_view, str8_lit("facet"))->first->string, str8_lit("conversation"), 0),

@@ -1815,7 +1815,9 @@ struct UIShell_RichTextState
   U8 notice[256];
   U64 notice_size;
   U64 notice_until_us;
-  // A conversation (#616), and the one thread it shows if a subagent's.
+  // A conversation (#616), and the one thread it shows if a subagent's. Set
+  // as one opens; uishell_rt_view_is_conversation says the same from the
+  // View's settings alone, for its dock, and must agree.
   B32 conversation;
   // On `arena`, whole: an id is the file's, of any length.
   String8 thread;
