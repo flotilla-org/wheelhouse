@@ -2838,7 +2838,7 @@ uishell_rich_text_queue_diagnostics(RD_WindowState *ws)
 
       //- Remove: hovered, the queued prompt offers what the core grants it.
       // Without `withdraw` that is no Remove; with it (granted here as the
-      // core will once fearnought#18 is pinned), Remove shows in its header.
+      // core does for a hello that offers it), Remove shows in its header.
       if(queued && !ui_box_is_nil(queued_header))
       {
         d->mouse = v2f32(queued_header->rect.x0 + 40, center_2f32(queued_header->rect).y);
