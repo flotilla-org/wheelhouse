@@ -406,6 +406,11 @@ internal R_CoreRectUniforms r_core_rect_uniforms(Vec2F32 viewport_dim, R_BatchGr
 internal R_CoreBlurUniforms r_core_blur_uniforms(R_PassParams_Blur *params, Vec2F32 viewport_dim, F32 blur_size_texels, B32 texcoord_flip_y);
 internal void r_core_blur_pass(R_CoreBlurUniforms *uniforms, R_PassParams_Blur *params, Axis2 axis, Vec2F32 viewport_dim, Vec2S32 pixel_dim);
 internal R_PassParams_Blur r_core_blur_params_in_surface(R_PassParams_Blur *params, Vec2S32 target_size, F32 *out_scale);
+// Each backend keeps this many surface-blur scratch targets, one per surface
+// size, evicting the least recently used. Past it, blurring that many sizes
+// every frame reallocates a scratch per blur (still correct, only slower).
+#define R_BLUR_SCRATCH_SLOT_COUNT 16
+internal U64 r_core_blur_scratch_slot(Vec2S32 *sizes, U64 *last_used, U64 *clock, Vec2S32 size, B32 *out_hit);
 internal R_CoreCompositeUniforms r_core_composite_uniforms(Rng2F32 viewport, Vec2F32 target_origin, F32 target_scale, Vec2S32 target_size,
                                                            F32 src_scale, Vec2S32 src_size, B32 src_flip_y);
 

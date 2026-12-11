@@ -285,26 +285,17 @@ r_ogl_blur(R_PassParams_Blur *params, F32 backing_scale, Vec2F32 viewport_dim, V
 internal R_OGL_RenderTarget *
 r_ogl_blur_scratch_from_size(Vec2S32 size)
 {
-  R_OGL_RenderTarget *result = 0;
-  for EachElement(idx, r_ogl_state->blur_scratch)
+  B32 hit = 0;
+  U64 idx = r_core_blur_scratch_slot(r_ogl_state->blur_scratch_size, r_ogl_state->blur_scratch_used,
+                                     &r_ogl_state->blur_scratch_clock, size, &hit);
+  R_OGL_RenderTarget *result = &r_ogl_state->blur_scratch[idx];
+  if(!hit)
   {
-    if(r_ogl_state->blur_scratch[idx].fbo != 0 &&
-       r_ogl_state->blur_scratch_size[idx].x == size.x && r_ogl_state->blur_scratch_size[idx].y == size.y)
-    {
-      result = &r_ogl_state->blur_scratch[idx];
-    }
-  }
-  if(result == 0)
-  {
-    U64 idx = r_ogl_state->blur_scratch_next % ArrayCount(r_ogl_state->blur_scratch);
-    r_ogl_state->blur_scratch_next += 1;
-    result = &r_ogl_state->blur_scratch[idx];
     if(result->fbo == 0)
     {
       glGenFramebuffers(1, &result->fbo);
       glGenTextures(1, &result->color_texture);
     }
-    r_ogl_state->blur_scratch_size[idx] = size;
     glBindFramebufferScope(GL_FRAMEBUFFER, result->fbo)
       glBindTextureScope(GL_TEXTURE_2D, result->color_texture)
     {
@@ -347,7 +338,7 @@ r_ogl_blur_pass(R_PassParams_Blur *params, F32 backing_scale, Vec2F32 viewport_d
   glViewport(0, 0, pixel_dim.x, pixel_dim.y);
 }
 
-// (Re)makes a Geo3D target: 8-bit colour// (Re)makes a Geo3D target: 8-bit colour, as Metal's, and a 24-bit depth
+// (Re)makes a Geo3D target: 8-bit colour, as Metal's, and a 24-bit depth
 // texture, both size pixels.
 internal void
 r_ogl_geo3d_target_alloc(R_OGL_RenderTarget *geo, GLuint *depth_texture, Vec2S32 size)

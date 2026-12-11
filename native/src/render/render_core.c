@@ -298,7 +298,31 @@ r_core_blur_params_in_surface(R_PassParams_Blur *params, Vec2S32 target_size, F3
       result.clip = r2f32p(-1, -1, -1, -1);
     }
   }
+  // Surfaces are allocated at one scale on both axes (rd_workspace_surface_size).
   *out_scale = (target_dim.x > 0 ? (F32)target_size.x/target_dim.x : 1.f);
+  return result;
+}
+
+// The scratch slot for a surface of `size`: the one holding that size, else
+// the least recently used (an empty one first), which the caller remakes.
+internal U64
+r_core_blur_scratch_slot(Vec2S32 *sizes, U64 *last_used, U64 *clock, Vec2S32 size, B32 *out_hit)
+{
+  U64 result = 0;
+  *out_hit = 0;
+  for(U64 idx = 0; idx < R_BLUR_SCRATCH_SLOT_COUNT; idx += 1)
+  {
+    if(last_used[idx] != 0 && sizes[idx].x == size.x && sizes[idx].y == size.y)
+    {
+      result = idx;
+      *out_hit = 1;
+      break;
+    }
+    if(last_used[idx] < last_used[result]) { result = idx; }
+  }
+  *clock += 1;
+  last_used[result] = *clock;
+  sizes[result] = size;
   return result;
 }
 

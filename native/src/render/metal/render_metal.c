@@ -765,16 +765,13 @@ r_mtl_encode_blur(id<MTLCommandBuffer> command_buffer, R_PassParams_Blur *params
 internal id<MTLTexture>
 r_mtl_blur_scratch_from_size(Vec2S32 size)
 {
-  for EachElement(idx, r_mtl_state->blur_scratch)
+  B32 hit = 0;
+  U64 idx = r_core_blur_scratch_slot(r_mtl_state->blur_scratch_size, r_mtl_state->blur_scratch_used,
+                                     &r_mtl_state->blur_scratch_clock, size, &hit);
+  if(hit && r_mtl_state->blur_scratch[idx] != 0)
   {
-    if(r_mtl_state->blur_scratch[idx] != 0 &&
-       r_mtl_state->blur_scratch_size[idx].x == size.x && r_mtl_state->blur_scratch_size[idx].y == size.y)
-    {
-      return r_mtl_state->blur_scratch[idx];
-    }
+    return r_mtl_state->blur_scratch[idx];
   }
-  U64 idx = r_mtl_state->blur_scratch_next % ArrayCount(r_mtl_state->blur_scratch);
-  r_mtl_state->blur_scratch_next += 1;
   // A command buffer still in flight may sample the one it replaces.
   r_mtl_retire_object(r_mtl_state->blur_scratch[idx]);
   MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
@@ -784,7 +781,6 @@ r_mtl_blur_scratch_from_size(Vec2S32 size)
   descriptor.usage = MTLTextureUsageShaderRead|MTLTextureUsageRenderTarget;
   descriptor.storageMode = MTLStorageModePrivate;
   r_mtl_state->blur_scratch[idx] = [r_mtl_state->device newTextureWithDescriptor:descriptor];
-  r_mtl_state->blur_scratch_size[idx] = size;
   return r_mtl_state->blur_scratch[idx];
 }
 

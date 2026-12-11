@@ -1674,23 +1674,20 @@ r_d3d11_blur(R_PassParams_Blur *params, Vec2S32 resolution,
   }
 }
 
-// A scratch target the size of a surface, for a blur of it, in the surface's
-// format: kept by size, so a surface blurred every frame allocates once.
+// A scratch target the size of a surface, for a blur of it: kept by size, so a
+// surface blurred every frame allocates once. Matching by size alone is enough
+// as every render target is RGBA16F (r_tex2d_alloc_render_target).
 // Returns the slot, or -1 when the device can't make one.
 internal S64
 r_d3d11_blur_scratch_from_target(R_D3D11_Tex2D *target)
 {
   R_D3D11_State *s = r_d3d11_state;
-  for EachElement(idx, s->blur_scratch)
+  B32 hit = 0;
+  U64 idx = r_core_blur_scratch_slot(s->blur_scratch_size, s->blur_scratch_used, &s->blur_scratch_clock, target->size, &hit);
+  if(hit && s->blur_scratch_rtv[idx] != 0 && s->blur_scratch_srv[idx] != 0)
   {
-    if(s->blur_scratch_rtv[idx] != 0 && s->blur_scratch_srv[idx] != 0 &&
-       s->blur_scratch_size[idx].x == target->size.x && s->blur_scratch_size[idx].y == target->size.y)
-    {
-      return (S64)idx;
-    }
+    return (S64)idx;
   }
-  U64 idx = s->blur_scratch_next % ArrayCount(s->blur_scratch);
-  s->blur_scratch_next += 1;
   if(s->blur_scratch_srv[idx] != 0) { s->blur_scratch_srv[idx]->lpVtbl->Release(s->blur_scratch_srv[idx]); }
   if(s->blur_scratch_rtv[idx] != 0) { s->blur_scratch_rtv[idx]->lpVtbl->Release(s->blur_scratch_rtv[idx]); }
   if(s->blur_scratch[idx] != 0) { s->blur_scratch[idx]->lpVtbl->Release(s->blur_scratch[idx]); }
@@ -1707,7 +1704,6 @@ r_d3d11_blur_scratch_from_target(R_D3D11_Tex2D *target)
     s->device->lpVtbl->CreateRenderTargetView(s->device, (ID3D11Resource *)s->blur_scratch[idx], 0, &s->blur_scratch_rtv[idx]);
     s->device->lpVtbl->CreateShaderResourceView(s->device, (ID3D11Resource *)s->blur_scratch[idx], 0, &s->blur_scratch_srv[idx]);
   }
-  s->blur_scratch_size[idx] = target->size;
   return (s->blur_scratch_rtv[idx] != 0 && s->blur_scratch_srv[idx] != 0) ? (S64)idx : -1;
 }
 

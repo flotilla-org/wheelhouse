@@ -1081,6 +1081,38 @@ uishell_check_surface_blur(U32 *failures)
     }
     r_tex2d_release(target);
   }
+  // More surface sizes than the renderer keeps scratch targets for, blurred
+  // in turn twice over, so every blur past the first few evicts one: each
+  // still blurs its own surface alone.
+  {
+    U32 sizes = R_BLUR_SCRATCH_SLOT_COUNT + 4, worst_blurred = 0;
+    F32 worst_green = 0;
+    for(U32 round = 0; round < 2; round += 1)
+    for(U32 k = 0; k < sizes; k += 1)
+    {
+      Temp temp = temp_begin(scratch.arena);
+      Vec2S32 px = v2s32(64*(8 + (S32)k)/8, 48*(8 + (S32)k)/8);
+      R_Handle target = r_tex2d_alloc_render_target(px);
+      DR_Bucket *bucket = dr_bucket_make();
+      DR_BucketScope(bucket) { uishell_surface_blur_draw(target, view_rect, blur_rect, 8, 0); }
+      R_Readback pixels = r_pass_list_readback(temp.arena, size, &bucket->passes);
+      if(pixels.format == R_Tex2DFormat_BGRA8 && pixels.data.size >= (U64)size.x*size.y*4)
+      {
+        worst_blurred = Max(worst_blurred, (U32)uishell_blur_contrast(&pixels, 36, 32));
+        worst_green = Max(worst_green, uishell_rect_semantics_linear(&pixels, 17, 32, 1) - uishell_rect_semantics_linear(&pixels, 17, 32, 0));
+      }
+      else
+      {
+        worst_blurred = 255;
+      }
+      r_tex2d_release(target);
+      temp_end(temp);
+    }
+    B32 pass = (worst_blurred < 64 && worst_green < 0.05f);
+    if(!pass) { *failures += 1; }
+    fprintf(stderr, "%.*s surface blur, %u sizes twice over: %s (worst stripe contrast blurred %u, green lean %.2f)\n",
+            str8_varg(backend), sizes, pass ? "ok" : "DIFFERS", worst_blurred, worst_green);
+  }
   scratch_end(scratch);
 }
 

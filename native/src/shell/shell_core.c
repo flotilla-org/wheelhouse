@@ -641,6 +641,10 @@ rd_setting_b32_from_name(String8 name)
 // Diagnostics set this to stand in for the renderer and the system's
 // accessibility settings: -1 reads them, else it is the RD_GlassCaps to apply.
 global S32 rd_glass_caps_force = -1;
+// The system's accessibility caps, re-read at most once a second: they change
+// rarely, and reading them costs a registry read on Windows every frame.
+global RD_GlassCaps rd_glass_system_caps;
+global U64 rd_glass_system_caps_read_us;
 
 // The window's glass: the Theme's default, the `glass` setting where the
 // registers point, then the hard caps (shell_glass.h).
@@ -654,9 +658,15 @@ rd_glass_level(UI_Theme *theme)
   }
   else
   {
+    U64 now_us = now_time_us();
+    if(rd_glass_system_caps_read_us == 0 || now_us - rd_glass_system_caps_read_us >= Million(1))
+    {
+      rd_glass_system_caps_read_us = now_us;
+      rd_glass_system_caps = ((wm_reduce_transparency() ? RD_GlassCap_ReduceTransparency : 0) |
+                              (wm_increase_contrast() ? RD_GlassCap_IncreaseContrast : 0));
+    }
+    caps = rd_glass_system_caps;
     if(rd_state->glass_software_renderer) { caps |= RD_GlassCap_SoftwareRenderer; }
-    if(wm_reduce_transparency())          { caps |= RD_GlassCap_ReduceTransparency; }
-    if(wm_increase_contrast())            { caps |= RD_GlassCap_IncreaseContrast; }
   }
   String8 theme_default = (theme != 0 ? theme->glass : str8_zero());
   return rd_glass_level_resolve(theme_default, rd_setting_from_name(str8_lit("glass")), caps);
@@ -12118,7 +12128,7 @@ rd_theme_from_name_and_colors(Arena *scratch_arena, Access *access, String8 them
   theme->patterns_count = pattern_count;
   theme->patterns = push_array(rd_frame_arena(), UI_ThemePattern, theme->patterns_count);
   theme->hash = theme_hash;
-  theme->glass = push_str8_copy(rd_frame_arena(), glass);
+  theme->glass = glass.size != 0 ? push_str8_copy(rd_frame_arena(), glass) : str8_zero();
   U64 idx = 0;
   for(ThemePatternNode *n = first_pattern; n != 0; n = n->next, idx += 1)
   {
