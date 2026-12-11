@@ -180,9 +180,11 @@ the tree changes. The Placement Tree is built only while a read waits for it
 or a stream asked for it: the UI lays out every frame, so its walk is its
 own change signal. Its clients going, or the first coming back, doesn't move
 the generation. A terminal's screen text doesn't count as a change, but its
-size does. Screens are read only for a waiting read that asks for
-`include=terminal_text`, or, for a stream that asks, on a frame where the
-tree changed.
+size does: the terminal counter covers only the session and its size, which
+is all the tree reads of a terminal, so reading more (its cwd or process)
+needs that to move too. Screens are read only for a waiting read that asks
+for `include=terminal_text`, or, for a stream that asks, on a frame where
+the tree changed.
 
 **Cost.** With no client, a frame does nothing here and allocates nothing.
 While a stream is open and nothing changes, a frame reads the stamp and

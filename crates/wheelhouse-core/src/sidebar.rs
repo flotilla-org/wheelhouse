@@ -1395,6 +1395,8 @@ impl Sidebar {
     /// Each of those moves the [`revision`](Self::revision) or a generation,
     /// all taken from the one clock, which only moves forward: so their
     /// greatest moves on any change. Allocates nothing; read it every frame.
+    /// `overlay_revision` overlaps the others today, but registering a
+    /// workspace restamps a subject without moving them, so it stays.
     pub fn semantic_stamp(&self) -> u64 {
         self.revision.max(self.content_revision()).max(self.overlay_revision()).max(self.life_generation())
     }
