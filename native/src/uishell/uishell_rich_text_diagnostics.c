@@ -2864,7 +2864,9 @@ uishell_rich_text_queue_diagnostics(RD_WindowState *ws)
         // leaves the prompt where it was.
         s = uishell_rt_diag_cmd(d, str8_lit("remove_queued_prompt"), str8_zero());
         s = uishell_rt_diag_frames(d, 2);
-        RichCheck(uishell_rt_diag_turn(s, str8_lit("Then draft"), &queued_at) != 0, "Remove the core doesn't grant withdraws nothing");
+        RichCheck(uishell_rt_diag_turn(s, str8_lit("Then draft"), &queued_at) != 0 &&
+                  str8_match(str8(s->notice, s->notice_size), str8_lit("No queued prompt to remove"), 0),
+                  "Remove the core doesn't grant withdraws nothing, and says so");
       }
 
       //- A prompt taken out (withdrawn, or not sent) goes back to the

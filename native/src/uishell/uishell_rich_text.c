@@ -5798,7 +5798,7 @@ uishell_rt_unsend(UIShell_RichTextState *s, U64 index, String8 why)
 }
 
 // Remove (#864): asks the producer to withdraw the queued prompt whose Turn
-// is `key`, or with no key the newest one it can withdraw. It goes only if
+// is or holds `key`, or with no key the newest one it can withdraw. It goes only if
 // the reply says it was still queued; one that started meanwhile stays.
 internal void
 uishell_rt_remove(UIShell_RichTextState *s, U64 key)
@@ -5806,8 +5806,13 @@ uishell_rt_remove(UIShell_RichTextState *s, U64 key)
   char *error = 0;
   String8 id = str8_zero();
   WheelhouseBytes bytes = {0};
-  if(key && wheelhouse_rich_text_removable(s->doc, key, &bytes, &error)) { id = str8(bytes.data, bytes.len); }
-  B32 withdraws = (wheelhouse_rich_text_conversation_offers(s->doc, &error) & WHEELHOUSE_RICH_OFFERS_WITHDRAW) != 0;
+  for(U64 k = key; k && k != WHEELHOUSE_RICH_ROOT_KEY && !id.size;)
+  {
+    if(wheelhouse_rich_text_removable(s->doc, k, &bytes, &error)) { id = str8(bytes.data, bytes.len); }
+    UIShell_RtNode *n = uishell_rt_node(&s->model, k);
+    k = n ? n->parent : 0;
+  }
+  B32 withdraws = (wheelhouse_rich_text_conversation_offers(s->doc, &error) & WHEELHOUSE_RICH_OFFERS_WITHDRAW) != 0, asked = 0;
   uishell_rt_error(&error);
   for(U64 i = s->pending_count; i > 0 && (id.size || (key == 0 && withdraws)); i -= 1)
   {
@@ -5817,8 +5822,10 @@ uishell_rt_remove(UIShell_RichTextState *s, U64 key)
     String8 body = push_str8f(scratch.arena, "{\"threadId\":%S,\"messageId\":\"%s\"}", uishell_rt_json_string(scratch.arena, s->agent_thread), p->id);
     p->withdraw_ticket = uishell_rt_input_post(s, str8_lit("/withdraw"), body);
     scratch_end(scratch);
+    asked = 1;
     break;
   }
+  if(!asked) { uishell_rt_set_notice(s, str8_lit("No queued prompt to remove")); }
   if(bytes.data) { wheelhouse_bytes_free(bytes); }
 }
 
@@ -5895,6 +5902,7 @@ uishell_rt_pending_update(UIShell_RichTextState *s)
       if(withdrawal != WHEELHOUSE_AGENT_INPUT_SENDING)
       {
         if(wheelhouse_agent_input_withdrawn(p->withdraw_ticket)) { uishell_rt_take_out(s, i); continue; }
+        uishell_rt_set_notice(s, str8_lit("Too late to remove: the prompt has started"));
         wheelhouse_agent_input_forget(p->withdraw_ticket);
         p->withdraw_ticket = 0;
       }
