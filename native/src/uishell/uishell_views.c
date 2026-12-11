@@ -2450,10 +2450,15 @@ WH_VIEW_UI_FUNCTION_DEF(watch)
                   cell_ctx.settings.view = uishell_regs()->view;
                   cell_ctx.rect = cell_rect;
                   cell_ctx.legacy_eval = cell->eval;
+                  // Rows a cell's Renderer lists are its own, not this
+                  // list's overlay's items.
+                  WheelhouseIngressPlacementProps *overlay_items = uishell_placement_items;
+                  uishell_placement_items = 0;
                   UI_Parent(box) E_ParentKey(cell->eval.key)
                   {
                     renderer->ui(&cell_ctx);
                   }
+                  uishell_placement_items = overlay_items;
                   sig = ui_signal_from_box(box);
                 }
                 else

@@ -385,7 +385,10 @@ reads about to where it is on screen, and interpret a screenshot.
   that stand for the same thing have the same ID, so an item can repeat;
   go by position, not by ID, to tell them apart. Items are IDs, not nodes:
   they have no bounds. A command's item ends in that
-  command's ID, which `POST /v1/commands/invoke` takes.
+  command's ID, which `POST /v1/commands/invoke` takes. A file's item ends
+  in `file/` and its path, so an absolute one doubles the slash:
+  `<overlay>/item/file//home/me/notes.md`. A path that isn't UTF-8 keeps
+  its item, and its place, with U+FFFD for what isn't.
 - **The overview,** while it shows, is a `tile` per workspace, with
   `props.workspace` and its bounds after the camera, the current one
   `selected`; its workspaces' panels aren't placed.

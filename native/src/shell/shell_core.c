@@ -12911,6 +12911,7 @@ rd_init(CmdLine *cmdln)
     {
       uishell_cmd("open_table", .expr = cmd_line_string(cmdln, str8_lit("table")));
     }
+    rd_state->palette_at_launch = cmd_line_has_flag(cmdln, str8_lit("palette"));
     if(initial_open_file_path.size != 0)
     {
       uishell_cmd("open", .file_path = initial_open_file_path);
@@ -14368,6 +14369,13 @@ rd_frame(void)
       RD_SurfaceDrawnMarks drawn = presented ? (RD_SurfaceDrawnMarks){0} : rd_window_surface_drawn_marks(scratch.arena, w);
       rd_window_frame();
       if(!presented) { rd_window_surface_drawn_marks_restore(w, drawn); }
+      // The palette's command needs a window's UI, so it waits for the first
+      // window to build.
+      if(rd_state->palette_at_launch)
+      {
+        rd_state->palette_at_launch = 0;
+        uishell_cmd("open_palette", .window = w->cfg_id);
+      }
       if(rd_state->frame_metrics != 0)
       { rd_state->frame_metrics->window_us += now_time_us()-window_begin_us; }
       // A diagnostic runs on the first frame and the process exits with its

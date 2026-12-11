@@ -195,8 +195,8 @@ fn a_walk_becomes_the_windows_nodes() {
 // that isn't one, parts that name nothing, or text that isn't UTF-8 leaves
 // the record out, its children going to its nearest kept ancestor; a
 // parent after its child leaves the record out with all it holds; an
-// overlay item that isn't UTF-8 leaves out only that item. Every good
-// record beside them is placed.
+// overlay item that isn't UTF-8 keeps its place, with U+FFFD for what
+// isn't. Every good record beside them is placed.
 #[test]
 fn a_record_that_cant_be_read_is_left_out_and_the_rest_placed() {
     let mut unknown_role = props();
@@ -204,7 +204,8 @@ fn a_record_that_cant_be_read_is_left_out_and_the_rest_placed() {
     let bad = [0xff_u8];
     let not_text = Text { data: bad.as_ptr(), len: 1 };
     let not_utf8 = AutomationIdParts { view: View { owner: 0, id: [7; 16], key: not_text, previous: 0 }, ..parts("", "") };
-    let items = [borrow("file/a"), Text { data: bad.as_ptr(), len: 1 }, borrow("expr/b")];
+    let path = *b"file/\xffc";
+    let items = [borrow("file/a"), Text { data: path.as_ptr(), len: path.len() }, borrow("expr/b")];
     let mut overlay = props();
     (overlay.items, overlay.item_count) = (items.as_ptr(), items.len());
     let records = [
@@ -230,5 +231,8 @@ fn a_record_that_cant_be_read_is_left_out_and_the_rest_placed() {
         [format!("window/{id}/section/r/row/k"), card("under-no-kind"), card("under-not-text"), card("ok"), overlay.clone()]
     );
     assert_eq!((w.children[0].props.role.as_deref(), w.children[0].props.depth), (None, Some(3)));
-    assert_eq!(w.children[4].props.items, [format!("{overlay}/item/file/a"), format!("{overlay}/item/expr/b")]);
+    assert_eq!(
+        w.children[4].props.items,
+        [format!("{overlay}/item/file/a"), format!("{overlay}/item/file/\u{FFFD}c"), format!("{overlay}/item/expr/b")]
+    );
 }

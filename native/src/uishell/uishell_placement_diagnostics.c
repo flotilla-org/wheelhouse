@@ -350,6 +350,8 @@ uishell_placement_overlay_diagnostics(RD_WindowState *ws, Arena *arena)
   // A Windows path's backslashes are escapes in an expression's string.
   String8 list = push_str8f(scratch.arena, "folder:\"%S/\"", escaped_from_raw_str8(scratch.arena, folder));
   String8Array files = uishell_placement_diagnostic_items(ws, scratch.arena, list, 400);
+  delete_file_at_path(a);
+  delete_file_at_path(b);
   B32 has_a = 0, has_b = 0;
   StringMatchFlags same_path = StringMatchFlag_SlashInsensitive|StringMatchFlag_CaseInsensitive;
   String8 want_a = path_normalized_from_string(scratch.arena, a), want_b = path_normalized_from_string(scratch.arena, b);
