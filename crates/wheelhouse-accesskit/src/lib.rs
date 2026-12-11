@@ -142,6 +142,34 @@ pub unsafe extern "C" fn wheelhouse_accesskit_update(ak: *mut WheelhouseAccessKi
     ak.0.update(key, records);
 }
 
+/// Answers `WM_GETOBJECT` for the window `key`, from its window procedure:
+/// whether it did, and if so its result in `out`. When it didn't, the
+/// message goes to `DefWindowProc`.
+///
+/// # Safety
+/// A live handle, or NULL, and `out` writable.
+#[cfg(target_os = "windows")]
+#[no_mangle]
+pub unsafe extern "C" fn wheelhouse_accesskit_get_object(
+    ak: *mut WheelhouseAccessKit,
+    key: u64,
+    wparam: usize,
+    lparam: isize,
+    out: *mut isize,
+) -> u32 {
+    let answer = match ak.as_mut() {
+        Some(ak) => ak.0.get_object(key, wparam, lparam),
+        None => return 0,
+    };
+    // The handle's borrow ends here: making the result may re-enter.
+    let Some(answer) = answer else { return 0 };
+    let result: accesskit_windows::LRESULT = answer.into();
+    if let Some(out) = out.as_mut() {
+        *out = result.0;
+    }
+    1
+}
+
 /// Called with the window's model locked: it must not call back into this
 /// crate for that window.
 pub type RouteFn = unsafe extern "C" fn(*mut c_void, *const RoutedAction);
