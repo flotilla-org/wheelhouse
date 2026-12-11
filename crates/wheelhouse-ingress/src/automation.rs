@@ -611,18 +611,16 @@ impl Screens {
     }
 }
 
-/// The input stamp of what the UI builds the Semantic Tree from: its
-/// frame-wide counters and each window's inputs, in order. A hash, so it
-/// moves whenever any of them does, but for collisions one in 2^64.
+/// Hashed rather than summed so moves in two windows can't cancel; only a
+/// 64-bit collision misses a change.
 pub fn stamp(config: u64, arrangements: u64, terminals: u64, windows: &[AutomationWindowInputs]) -> u64 {
     let mut hasher = DefaultHasher::new();
     (config, arrangements, terminals, windows).hash(&mut hasher);
     hasher.finish()
 }
 
-/// What the UI is asked to give at a frame's end: terminals' screens, and
-/// the Semantic Tree at all. The Placement Tree it gives whenever a client
-/// wants it.
+/// The Placement Tree isn't in here: the UI lays out every frame, so its
+/// walk is its own change signal and is given whenever a client wants it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wanted {
     pub screens: bool,
