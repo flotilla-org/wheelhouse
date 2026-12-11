@@ -224,6 +224,9 @@ struct R_PassParams_Blur
   Rng2F32 clip;
   F32 blur_size;
   F32 corner_radii[Corner_COUNT];
+  R_Handle target;      // zero -> blur the window's stage; nonzero -> blur this render-target texture in place
+  Rng2F32 target_rect;  // window-space rect the target covers, when target is nonzero
+  B32 preserve;         // the target's content is up-to-date and already blurred; skip this pass
 };
 
 typedef struct R_PassParams_Geo3D R_PassParams_Geo3D;
@@ -402,6 +405,7 @@ internal R_CoreRectUniforms r_core_rect_uniforms(Vec2F32 viewport_dim, R_BatchGr
                                                  R_Tex2DFormat texture_fmt, Vec2S32 texture_size, B32 surface_flip_y);
 internal R_CoreBlurUniforms r_core_blur_uniforms(R_PassParams_Blur *params, Vec2F32 viewport_dim, F32 blur_size_texels, B32 texcoord_flip_y);
 internal void r_core_blur_pass(R_CoreBlurUniforms *uniforms, R_PassParams_Blur *params, Axis2 axis, Vec2F32 viewport_dim, Vec2S32 pixel_dim);
+internal R_PassParams_Blur r_core_blur_params_in_surface(R_PassParams_Blur *params, Vec2S32 target_size, F32 *out_scale);
 internal R_CoreCompositeUniforms r_core_composite_uniforms(Rng2F32 viewport, Vec2F32 target_origin, F32 target_scale, Vec2S32 target_size,
                                                            F32 src_scale, Vec2S32 src_size, B32 src_flip_y);
 

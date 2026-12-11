@@ -169,6 +169,13 @@ struct R_D3D11_State
   ID3D11Buffer *core_mesh_group_cbuffer; // R_CoreMeshGroupUniforms, b1 of the mesh shader
   ID3D11Buffer *core_composite_cbuffer;  // R_CoreCompositeUniforms, for the Geo3D composite
   
+  // a surface blur's scratch targets, one per surface size
+  ID3D11Texture2D *blur_scratch[4];
+  ID3D11RenderTargetView *blur_scratch_rtv[4];
+  ID3D11ShaderResourceView *blur_scratch_srv[4];
+  Vec2S32 blur_scratch_size[4];
+  U64 blur_scratch_next;
+  
   // rjf: buffers to flush at subsequent frame
   Arena *buffer_flush_arena;
   R_D3D11_FlushBuffer *first_buffer_to_flush;

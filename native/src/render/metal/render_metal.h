@@ -168,6 +168,9 @@ struct R_MTL_State
   R_MTL_Buffer *retired_buffer[3];
   R_MTL_RetiredObject *retired_object[3];
   U64 retire_idx;
+  id<MTLTexture> blur_scratch[4]; // a surface blur's scratch, one per surface size
+  Vec2S32 blur_scratch_size[4];
+  U64 blur_scratch_next;
 };
 
 global R_MTL_State *r_mtl_state = 0;
