@@ -191,10 +191,11 @@ fn node_ids_are_their_automation_ids_hashed(tc: TestCase) {
 
 // A renamed tab sends only that tab; selecting another tab sends only the
 // two tabs whose selection flipped (and, as its View is another, the
-// panel and the View).
+// panel and the View); focus moving sends no node.
 #[test]
 fn a_changed_name_or_selected_tab_sends_only_that() {
     let mut window = example();
+    window.palette = None;
     window.panels[0].tabs.push(Tab { key: "u:3".into(), label: "logs".into() });
     let (mut model, _) = full(&window);
     let sent = |model: &mut Model, window: &Window| {
@@ -212,6 +213,12 @@ fn a_changed_name_or_selected_tab_sends_only_that() {
     let mut expected = vec![format!("{ws}/panel/1"), format!("{ws}/view/u:1"), format!("{ws}/view/u:1/tab"), format!("{ws}/view/u:2/tab")];
     expected.sort();
     assert_eq!(sent(&mut model, &window), expected);
+    // Focus leaving the panel changes no node, only the update's focus.
+    window.focused = None;
+    let walk = Walk::of(&window);
+    assert!(model.take(&walk.records));
+    let update = model.update();
+    assert_eq!((update.nodes.len(), update.focus), (0, NodeId(node_id(window.id_string().as_bytes()))));
 }
 
 // Actions route by Automation ID: a tab's Click or Focus selects its View

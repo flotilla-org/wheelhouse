@@ -223,7 +223,7 @@ impl Model {
         self.changed.clear();
         for (i, e) in next.entries.iter().enumerate() {
             let same = last.index(e.node).is_some_and(|j| last.entries[j].hash == e.hash);
-            if !same || self.full {
+            if !same {
                 self.changed.push(i as u32);
             }
         }
