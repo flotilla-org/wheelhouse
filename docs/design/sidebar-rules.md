@@ -126,7 +126,10 @@ illustrative. They show the shape, not the final grammar.
     such as "3 finished", which expands in place.
     - The template's children entries say what each level hides: a
       named `hide` block, hidden by default unless `shown=true`. The
-      `sort` choices a level offers are on its `children` block.
+      `sort` choices a level offers are on its `children` block (for the
+      top level, on its `roots` blocks, together). A chosen sort orders
+      every entry's run at that level. A saved sort the template no longer
+      offers counts as no sort.
     - The count is of what is still hidden: a revealed row isn't counted.
     - Expanding it turns on that level's Show filter, the same personal
       setting as the menu's, kept per parent. The expanded level ends with

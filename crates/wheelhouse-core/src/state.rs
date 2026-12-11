@@ -1559,8 +1559,11 @@ impl ControllerState {
                 self.rail_ui.scroll_offset = 0;
             }
             RailUiAction::SetSiblingOrder { loop_key, order } => {
-                // A hand order applies only with no sort chosen (decision 5).
-                self.update_level_view(&loop_key.parent, |view| view.sort = None);
+                // Ordering by hand returns the level to its default order
+                // (decision 5); clearing a hand order leaves its sort be.
+                if !order.is_empty() {
+                    self.update_level_view(&loop_key.parent, |view| view.sort = None);
+                }
                 if order.is_empty() {
                     self.rail_ui.sibling_orders.remove(&loop_key);
                 } else {
@@ -2144,7 +2147,7 @@ impl ControllerState {
                 .rail_ui
                 .sibling_orders
                 .iter()
-                .filter(|(key, _)| self.rail_ui.level_views.get(&key.parent).is_none_or(|view| view.sort.is_none()))
+                .filter(|(key, _)| self.chosen_sort(&key.parent).is_none())
                 .map(|(key, order)| (key.clone(), order.clone()))
                 .collect(),
             display_variables: self.template_catalog.as_ref().map(|catalog| catalog.display_variables().to_vec()).unwrap_or_default(),
@@ -4097,6 +4100,13 @@ impl ControllerState {
     /// whether it shows by default, and its sorts.
     /// The top level (the default key) offers its roots' sorts. None when
     /// `key` is no parent's home.
+    /// The sort a level's view chose, while the level still offers it: a
+    /// sort the template no longer declares is no sort.
+    pub(crate) fn chosen_sort(&self, key: &PlacementKey) -> Option<String> {
+        let sort = self.rail_ui.level_views.get(key)?.sort.clone()?;
+        self.level_offers(key)?.sorts.iter().any(|choice| choice.key == sort).then_some(sort)
+    }
+
     pub(crate) fn level_offers(&self, key: &PlacementKey) -> Option<LevelOffers> {
         let tree = self.template_catalog.as_ref()?.tree();
         if *key == PlacementKey::default() {

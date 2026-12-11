@@ -1786,7 +1786,8 @@ impl Sidebar {
             });
         }
         if !sorts.is_empty() {
-            let sorted = view.and_then(|view| view.sort.as_ref());
+            let chosen = self.state.chosen_sort(key);
+            let sorted = chosen.as_ref();
             items.push(LevelMenuItem {
                 label: "Default order".into(),
                 kind: LevelMenuKind::Radio,

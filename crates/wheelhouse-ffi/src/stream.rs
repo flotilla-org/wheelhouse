@@ -767,7 +767,8 @@ pub struct LevelMenuItemView {
 /// Read the view menu of the level under the node with `key` (a key a delta
 /// gave; empty: the top level), and return how many items it has: Show
 /// filters, then orders, then Reset (sidebar-rules.md, decision 10). Its
-/// items stay readable, and choosable, until the next call.
+/// items stay readable, and choosable, until the next call; read it again
+/// as a menu opens, since a choice is what the item said when read.
 #[no_mangle]
 pub unsafe extern "C" fn wheelhouse_level_menu(h: *mut WheelhouseCore, key: Text, error_out: *mut *mut c_char) -> usize {
     run(h, error_out, |h| {

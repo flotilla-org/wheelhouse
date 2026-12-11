@@ -899,8 +899,42 @@ fn a_level_sorts_by_what_its_rule_offers() {
     assert_eq!(labels(&resorted), ["b", "c", "a"], "a sort sets the hand order aside");
     let default = twin.step("default order", Step::Sort(p.clone(), None));
     assert_eq!(labels(&default), ["c", "a", "b"], "the hand order is back");
+    let cleared = twin.step("sorted, then a hand order cleared", Step::Sort(p.clone(), Some("subject.state")));
+    assert_eq!(labels(&cleared), ["b", "c", "a"]);
+    let cleared = twin.step("hand order cleared", Step::Order(loop_key.clone(), vec![]));
+    assert_eq!(labels(&cleared), ["b", "c", "a"], "clearing a hand order leaves the sort");
     let reset = twin.step("reset", Step::Reset(p.clone()));
     assert_eq!(labels(&reset), ["a", "b", "c"], "reset forgets the hand order too");
+}
+
+/// A saved sort the template no longer offers is no sort: the level's hand
+/// order applies again, and the menu has Default order checked.
+#[test]
+fn a_sort_no_longer_offered_is_no_sort() {
+    let p = entity("project", "p");
+    let mut sidebar = Sidebar::new(DAILY_DRIVER).unwrap();
+    sidebar.feed(
+        100,
+        [
+            project(),
+            subject("convoy", "a", "a", [p.clone()], "Review"),
+            subject("convoy", "b", "b", [p.clone()], "Active"),
+            subject("convoy", "c", "c", [p.clone()], "Blocked"),
+        ],
+    );
+    let key = PlacementKey::Subject(p.clone());
+    let labels = |sidebar: &Sidebar| {
+        tree(&sidebar.snapshot().surface).nodes[0].children.iter().map(|node| node.entity.id.clone()).collect::<Vec<_>>()
+    };
+    let loop_key = tree(&sidebar.snapshot().surface).nodes[0].children[0].loop_key.clone();
+    sidebar.set_sibling_order(loop_key, vec![entity("convoy", "c"), entity("convoy", "a"), entity("convoy", "b")]).unwrap();
+    sidebar.dispatch(Action::SetLevelSort { key: key.clone(), sort: Some("subject.state".into()) }).unwrap();
+    assert_eq!(labels(&sidebar), ["b", "c", "a"]);
+    sidebar.configure(&DAILY_DRIVER.replace("sort \"subject.state\" label=\"state\"", "")).unwrap();
+    assert_eq!(labels(&sidebar), ["c", "a", "b"], "the hand order applies again");
+    let menu = sidebar.level_menu(&key);
+    assert!(menu.iter().any(|item| item.label == "Default order" && item.checked));
+    assert!(!menu.iter().any(|item| item.label == "Sort by state"));
 }
 
 /// A level's view menu: a check per Show filter, its orders as radio items,

@@ -4287,7 +4287,8 @@ uint32_t wheelhouse_apply_intent(WheelhouseCore *h,
 // Read the view menu of the level under the node with `key` (a key a delta
 // gave; empty: the top level), and return how many items it has: Show
 // filters, then orders, then Reset (sidebar-rules.md, decision 10). Its
-// items stay readable, and choosable, until the next call.
+// items stay readable, and choosable, until the next call; read it again
+// as a menu opens, since a choice is what the item said when read.
 size_t wheelhouse_level_menu(WheelhouseCore *h, WheelhouseText key, char **error_out);
 
 // Item `index` of the menu wheelhouse_level_menu last read; 0 past its end.
