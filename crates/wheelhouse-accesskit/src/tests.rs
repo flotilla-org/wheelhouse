@@ -203,15 +203,13 @@ fn an_idle_frame_allocates_nothing() {
         ak.0.update(1, &walk.records);
         ak.0.update(2, &walk.records);
         wheelhouse_accesskit_keep(ak, keys.as_ptr(), keys.len());
+        wheelhouse_accesskit_drain(ak, None, std::ptr::null_mut());
     };
-    // Warm: the first frame fills the buffers.
+    // Warm: the first frame fills the buffers, and (on macOS) makes the
+    // pthread mutexes behind its locks, which std allocates on first use.
     frame(&mut ak);
     frame(&mut ak);
-    let idle = allocations(|| unsafe {
-        frame(&mut ak);
-        wheelhouse_accesskit_drain(&mut ak, None, std::ptr::null_mut());
-        ak.0.drain(|_, _| {});
-    });
+    let idle = allocations(|| frame(&mut ak));
     eprintln!("idle frame: {idle} allocations");
     assert_eq!(idle, 0);
     window.panels[0].tabs[0].label = "renamed".into();
