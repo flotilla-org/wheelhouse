@@ -409,6 +409,8 @@ internal R_PassParams_Blur r_core_blur_params_in_surface(R_PassParams_Blur *para
 // Each backend keeps this many surface-blur scratch targets, one per surface
 // size, evicting the least recently used. Past it, blurring that many sizes
 // every frame reallocates a scratch per blur (still correct, only slower).
+// Slots are kept for the session, so a backend holds at most this many
+// surface-sized RGBA16F scratch targets: the sizes of the surfaces it blurred.
 #define R_BLUR_SCRATCH_SLOT_COUNT 16
 internal U64 r_core_blur_scratch_slot(Vec2S32 *sizes, U64 *last_used, U64 *clock, Vec2S32 size, B32 *out_hit);
 internal R_CoreCompositeUniforms r_core_composite_uniforms(Rng2F32 viewport, Vec2F32 target_origin, F32 target_scale, Vec2S32 target_size,

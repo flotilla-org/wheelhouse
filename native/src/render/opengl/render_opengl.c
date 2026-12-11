@@ -335,6 +335,11 @@ r_ogl_blur_pass(R_PassParams_Blur *params, F32 backing_scale, Vec2F32 viewport_d
   R_PassParams_Blur local = r_core_blur_params_in_surface(params, target->size, &scale);
   R_OGL_RenderTarget surface = {r_ogl_state->blur_surface_fbo, target->id};
   r_ogl_blur(&local, scale, dim_2f32(params->target_rect), target->size, &surface, r_ogl_blur_scratch_from_size(target->size));
+  // Detached, so the fbo never names a surface texture released after this.
+  glBindFramebufferScope(GL_FRAMEBUFFER, r_ogl_state->blur_surface_fbo)
+  {
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+  }
   glViewport(0, 0, pixel_dim.x, pixel_dim.y);
 }
 
