@@ -1714,14 +1714,7 @@ r_window_submit(WM_Window window, R_Handle window_equip, R_PassList *passes)
 r_hook R_Readback
 r_pass_list_readback(Arena *arena, Vec2S32 size, R_PassList *passes)
 {
-  return r_pass_list_readback_scaled(arena, size, 1.f, passes);
-}
-
-r_hook R_Readback
-r_pass_list_readback_scaled(Arena *arena, Vec2S32 size, F32 backing_scale, R_PassList *passes)
-{
   R_Readback result = {0};
-  backing_scale = backing_scale > 0 ? backing_scale : 1.f;
   MutexScopeW(r_mtl_state->device_rw_mutex)
   {
     size.x = Max(size.x, 1);
@@ -1755,8 +1748,7 @@ r_pass_list_readback_scaled(Arena *arena, Vec2S32 size, F32 backing_scale, R_Pas
       if(stage_color != 0 && final_color != 0)
       {
         id<MTLCommandBuffer> command_buffer = [r_mtl_state->command_queue commandBuffer];
-        // Passes are in points; the target is in pixels.
-        Vec2F32 viewport_dim = v2f32((F32)size.x/backing_scale, (F32)size.y/backing_scale);
+        Vec2F32 viewport_dim = v2f32((F32)size.x, (F32)size.y);
 
         MTLRenderPassDescriptor *stage_clear_pass = [MTLRenderPassDescriptor renderPassDescriptor];
         stage_clear_pass.colorAttachments[0].texture = stage_color;
@@ -1781,7 +1773,7 @@ r_pass_list_readback_scaled(Arena *arena, Vec2S32 size, F32 backing_scale, R_Pas
             }
             if(scratch_color != 0)
             {
-              r_mtl_encode_blur(command_buffer, render_pass->params_blur, viewport_dim, size, backing_scale, stage_color, scratch_color, 0);
+              r_mtl_encode_blur(command_buffer, render_pass->params_blur, viewport_dim, size, 1.f, stage_color, scratch_color, 0);
             }
             continue;
           }
@@ -1811,14 +1803,14 @@ r_pass_list_readback_scaled(Arena *arena, Vec2S32 size, F32 backing_scale, R_Pas
             }
             if(geo_color != 0 && geo_depth != 0)
             {
-              r_mtl_encode_geo3d(command_buffer, render_pass->params_geo3d, size, backing_scale, geo_color, geo_depth, stage_color, 0, 0);
+              r_mtl_encode_geo3d(command_buffer, render_pass->params_geo3d, size, 1.f, geo_color, geo_depth, stage_color, 0, 0);
             }
             continue;
           }
           if(render_pass->kind == R_PassKind_UI && render_pass->params_ui != 0)
           {
             r_mtl_encode_ui_pass(command_buffer, [MTLRenderPassDescriptor renderPassDescriptor], render_pass->params_ui,
-                                 stage_color, viewport_dim, size, backing_scale, &touched, 0);
+                                 stage_color, viewport_dim, size, 1.f, &touched, 0);
           }
           else if(render_pass->kind == R_PassKind_Effect && render_pass->params_effect != 0)
           {

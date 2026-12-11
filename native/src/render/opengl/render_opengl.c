@@ -1384,14 +1384,7 @@ r_window_submit(WM_Window window, R_Handle window_equip, R_PassList *passes)
 r_hook R_Readback
 r_pass_list_readback(Arena *arena, Vec2S32 size, R_PassList *passes)
 {
-  return r_pass_list_readback_scaled(arena, size, 1.f, passes);
-}
-
-r_hook R_Readback
-r_pass_list_readback_scaled(Arena *arena, Vec2S32 size, F32 backing_scale, R_PassList *passes)
-{
   R_Readback result = {0};
-  backing_scale = backing_scale > 0 ? backing_scale : 1.f;
   size.x = Max(size.x, 1);
   size.y = Max(size.y, 1);
   if(r_ogl_state != 0 &&
@@ -1415,8 +1408,7 @@ r_pass_list_readback_scaled(Arena *arena, Vec2S32 size, F32 backing_scale, R_Pas
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color_texture, 0);
       if(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
       {
-        // Passes are in points; the target is in pixels.
-        Vec2F32 viewport_dim = v2f32((F32)size.x/backing_scale, (F32)size.y/backing_scale);
+        Vec2F32 viewport_dim = v2f32((F32)size.x, (F32)size.y);
         glViewport(0, 0, size.x, size.y);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -1445,7 +1437,7 @@ r_pass_list_readback_scaled(Arena *arena, Vec2S32 size, F32 backing_scale, R_Pas
                 glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, scratch.color_texture, 0);
               }
             }
-            r_ogl_blur(pass->params_blur, backing_scale, viewport_dim, size, &stage, &scratch);
+            r_ogl_blur(pass->params_blur, 1.f, viewport_dim, size, &stage, &scratch);
             continue;
           }
           if(pass->kind == R_PassKind_Geo3D && pass->params_geo3d != 0)
@@ -1456,12 +1448,12 @@ r_pass_list_readback_scaled(Arena *arena, Vec2S32 size, F32 backing_scale, R_Pas
             {
               r_ogl_geo3d_target_alloc(&geo, &geo_depth_texture, size);
             }
-            r_ogl_geo3d(pass->params_geo3d, backing_scale, &geo, size, &stage, size, 0);
+            r_ogl_geo3d(pass->params_geo3d, 1.f, &geo, size, &stage, size, 0);
             continue;
           }
           if(pass->kind == R_PassKind_UI && pass->params_ui != 0)
           {
-            r_ogl_ui_pass(pass->params_ui, fbo, viewport_dim, size, backing_scale, &touched, 0);
+            r_ogl_ui_pass(pass->params_ui, fbo, viewport_dim, size, 1.f, &touched, 0);
           }
           else if(pass->kind == R_PassKind_Effect && pass->params_effect != 0)
           {

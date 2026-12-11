@@ -19,12 +19,12 @@ mod sweep;
 use std::{ptr, slice, sync::atomic::Ordering::SeqCst};
 
 #[cfg(any(unix, windows))]
-use automation::capture::{self, Taken};
+use automation::capture::{self, Route, Taken};
 #[cfg(any(unix, windows))]
+use automation::placement::nodes as placement_nodes;
+
 #[cfg(any(unix, windows))]
 use automation::commands::{self, Arg, ArgKind, ArgValue, Host, Invocation as Planned, Refusal, Target as Named};
-#[cfg(any(unix, windows))]
-use automation::image::Cover;
 #[cfg(any(unix, windows))]
 use automation::intents::{self, Applied};
 #[cfg(any(unix, windows))]
@@ -32,7 +32,7 @@ use axum::http::StatusCode;
 #[cfg(any(unix, windows))]
 use wheelhouse_core::{
     arrangement::{Dir, OwnerKind},
-    automation::{Bounds, Placeholder, ViewAddress, ViewOwner},
+    automation::{Bounds, ViewAddress, ViewOwner},
     lifecycle::HomeEdit,
     EntityRef, WorkspaceId,
 };
@@ -249,8 +249,8 @@ pub struct AutomationHost {
 }
 
 /// An image's pixels as the host read them back (`R_Readback`): its size,
-/// `READBACK_*` pixel order, bytes (rows packed, top first), and its pixels
-/// per logical pixel.
+/// `READBACK_*` pixel order, bytes (rows packed, top first), and what its
+/// walk blanked.
 #[repr(C)]
 pub struct Readback {
     pub width: u32,
@@ -258,44 +258,38 @@ pub struct Readback {
     pub format: u32,
     pub data: *const u8,
     pub len: usize,
-    pub scale: f32,
-    /// A window's: what it draws that no node places, to blank whole.
-    pub covers: *const CaptureCover,
+    /// The placed nodes drawn as placeholders, as the placement takes
+    /// them, each a root (its parent unread).
+    pub blanked: *const PlacementNode,
+    pub blanked_count: usize,
+    /// Boxes blanked that no node places.
+    pub covers: *const CaptureRect,
     pub cover_count: usize,
+    /// More were blanked than fit: the node asked for is listed as holding
+    /// them.
+    pub overflowed: u32,
 }
-/// Content a window draws that no node places (a workspace's preview, a
-/// View being dragged): its rect in logical pixels, and its placeholder's
-/// label and colour, 0xRRGGBBAA.
+/// A rect in the walk's logical pixels.
 #[repr(C)]
-pub struct CaptureCover {
+pub struct CaptureRect {
     pub x0: f32,
     pub y0: f32,
     pub x1: f32,
     pub y1: f32,
-    pub label: Text,
-    pub color: u32,
 }
 pub const READBACK_RGBA8: u32 = 1;
 pub const READBACK_BGRA8: u32 = 2;
-/// What a capture reads back: a window's passes, by its Window ID, or the
-/// workspace this frame rendered offscreen for an image
-/// (`wheelhouse_ingress_capture_locate`).
-#[repr(C)]
-pub struct CaptureTarget {
-    pub kind: u32,
-    pub window: [u8; 16],
-}
+/// What a frame walks for an image (`wheelhouse_ingress_capture_wanted`).
 pub const CAPTURE_WINDOW: u32 = 1;
 pub const CAPTURE_WORKSPACE: u32 = 2;
-/// Reads `target` back into `out`, whose bytes need last only the call:
-/// [`CAPTURED`], [`CAPTURE_NOT_NOW`] (the window's camera is in a flight,
-/// or this frame rendered nothing), or [`CAPTURE_GONE`] (no such window).
-pub type AutomationCapture = unsafe extern "C" fn(context: *mut c_void, target: *const CaptureTarget, out: *mut Readback) -> u32;
+/// Reads back what this frame rendered for an image into `out`, whose
+/// bytes need last only the call: [`CAPTURED`], or [`CAPTURE_NOT_NOW`]
+/// when it rendered nothing.
+pub type AutomationCapture = unsafe extern "C" fn(context: *mut c_void, out: *mut Readback) -> u32;
 pub const CAPTURE_NOT_NOW: u32 = 0;
 pub const CAPTURED: u32 = 1;
-pub const CAPTURE_GONE: u32 = 2;
-/// What a frame renders for an image on the workspace path: the crop, in
-/// logical pixels in the workspace's coordinates, and the image's size.
+/// What a frame renders for an image: the crop, in logical pixels in the
+/// walk's coordinates, and the image's size.
 #[repr(C)]
 #[derive(Default)]
 pub struct CaptureCrop {
@@ -1537,7 +1531,7 @@ pub unsafe extern "C" fn wheelhouse_ingress_automation(server: *mut Ingress, hos
         });
         let generation = &server.generation;
         let placement = if built { generation.placement() } else { None };
-        capture::frame_end(&server.automation, generation.generation, placement, |target| capture_from_host(host, target));
+        capture::frame_end(&server.automation, generation.generation, placement, || capture_from_host(host));
         let mode = server.automation.mode.load(SeqCst);
         server.running.frame_end(&server.automation, mode, server.generation.generation, &mut HostInvoker(host));
     }
@@ -1545,78 +1539,84 @@ pub unsafe extern "C" fn wheelhouse_ingress_automation(server: *mut Ingress, hos
     let _ = (server, host);
 }
 
-/// What the host's capture read back of `target`; a host without one
-/// reads nothing back, so its images time out.
+/// What the host's capture read back; a host without one reads nothing
+/// back, so its images time out. The pixels are the host's until its next
+/// call: `frame_end` copies them before it calls again.
 #[cfg(any(unix, windows))]
-/// The pixels are the host's until its next call: `frame_end` copies them
-/// before it calls again.
-unsafe fn capture_from_host<'h>(host: &'h AutomationHost, target: capture::Target) -> Taken<'h> {
+unsafe fn capture_from_host(host: &AutomationHost) -> Taken<'_> {
     let Some(take) = host.capture else { return Taken::NotNow };
-    let target = match target {
-        capture::Target::Window(window) => CaptureTarget { kind: CAPTURE_WINDOW, window },
-        capture::Target::Workspace => CaptureTarget { kind: CAPTURE_WORKSPACE, window: [0; 16] },
+    let mut out = Readback {
+        width: 0,
+        height: 0,
+        format: 0,
+        data: ptr::null(),
+        len: 0,
+        blanked: ptr::null(),
+        blanked_count: 0,
+        covers: ptr::null(),
+        cover_count: 0,
+        overflowed: 0,
     };
-    let mut out = Readback { width: 0, height: 0, format: 0, data: ptr::null(), len: 0, scale: 0.0, covers: ptr::null(), cover_count: 0 };
-    match take(host.context, &target, &mut out) {
-        CAPTURED if !out.data.is_null() && out.scale > 0.0 => Taken::Pixels(capture::Readback {
-            width: out.width,
-            height: out.height,
-            format: out.format,
-            // Borrowed for the frame's end: copied before the host's next call.
-            data: slice::from_raw_parts(out.data, out.len),
-            scale: f64::from(out.scale),
-            covers: covers(&out),
-        }),
-        CAPTURE_GONE => Taken::Gone,
-        _ => Taken::NotNow,
+    if take(host.context, &mut out) != CAPTURED || out.data.is_null() {
+        return Taken::NotNow;
     }
+    let blanked = if out.blanked.is_null() { &[][..] } else { slice::from_raw_parts(out.blanked, out.blanked_count) };
+    let covers = if out.covers.is_null() { &[][..] } else { slice::from_raw_parts(out.covers, out.cover_count) };
+    Taken::Pixels(capture::Readback {
+        width: out.width,
+        height: out.height,
+        format: out.format,
+        // Borrowed for the frame's end: copied before the host's next call.
+        data: slice::from_raw_parts(out.data, out.len),
+        blanked: placement_nodes(blanked).into_iter().map(|node| node.id).collect(),
+        covers: covers.iter().map(rounded_out).collect(),
+        overflowed: out.overflowed != 0,
+    })
 }
 
-/// A readback's covers, each rounded out to the pixels it touches.
+/// `r` as every logical pixel it touches.
 #[cfg(any(unix, windows))]
-unsafe fn covers(out: &Readback) -> Vec<Cover> {
-    if out.covers.is_null() || out.cover_count == 0 {
-        return Vec::new();
-    }
-    slice::from_raw_parts(out.covers, out.cover_count)
-        .iter()
-        .map(|c| {
-            let (x0, y0) = (c.x0.floor() as i64, c.y0.floor() as i64);
-            let (x1, y1) = (c.x1.ceil() as i64, c.y1.ceil() as i64);
-            let bounds = Bounds { x: x0, y: y0, width: (x1 - x0).max(0), height: (y1 - y0).max(0) };
-            let label = text(&c.label).ok().flatten().unwrap_or_default().to_owned();
-            Cover { bounds, placeholder: Placeholder { label, color: c.color.to_be_bytes() } }
-        })
-        .collect()
+fn rounded_out(r: &CaptureRect) -> Bounds {
+    let (x0, y0) = (r.x0.floor() as i64, r.y0.floor() as i64);
+    let (x1, y1) = (r.x1.ceil() as i64, r.y1.ceil() as i64);
+    Bounds { x: x0, y: y0, width: (x1 - x0).max(0), height: (y1 - y0).max(0) }
 }
 
-/// The workspace whose image the first request waiting wants rendered
-/// (`capture.rs`): 1 with its Workspace ID in `workspace`, or 0 for none.
-/// Called each frame; allocates nothing while no image is wanted.
+/// What the first request waiting wants walked (`capture.rs`):
+/// [`CAPTURE_WINDOW`] or [`CAPTURE_WORKSPACE`] with its Window or
+/// Workspace ID in `id`, or 0 for none. Called each frame; allocates
+/// nothing while no image is wanted.
 ///
 /// # Safety
-/// `server` NULL or from `wheelhouse_ingress_start`; `workspace` NULL or
+/// `server` NULL or from `wheelhouse_ingress_start`; `id` NULL or
 /// writable.
 #[no_mangle]
-pub unsafe extern "C" fn wheelhouse_ingress_capture_wanted(server: *const Ingress, workspace: *mut [u8; 16]) -> u32 {
+pub unsafe extern "C" fn wheelhouse_ingress_capture_wanted(server: *const Ingress, id: *mut [u8; 16]) -> u32 {
     #[cfg(any(unix, windows))]
-    if let (Some(server), Some(workspace)) = (server.as_ref(), workspace.as_mut()) {
-        if let Some(wanted) = capture::wanted(&server.automation) {
-            *workspace = wanted;
-            return 1;
+    if let (Some(server), Some(id)) = (server.as_ref(), id.as_mut()) {
+        match capture::wanted(&server.automation) {
+            Some(Route::Window(window)) => {
+                *id = window;
+                return CAPTURE_WINDOW;
+            }
+            Some(Route::Workspace(workspace)) => {
+                *id = workspace;
+                return CAPTURE_WORKSPACE;
+            }
+            None => {}
         }
     }
     #[cfg(not(any(unix, windows)))]
-    let _ = (server, workspace);
+    let _ = (server, id);
     0
 }
 
-/// The workspace path: the wanted workspace's annotated boxes as this frame
-/// laid them out, in its own coordinates (records as
-/// `wheelhouse_ingress_automation_placement` takes them, the workspace's
-/// own first), and its device pixels per logical pixel. 1 with what to
+/// The wanted window's or workspace's annotated boxes as this frame laid
+/// them out (records as `wheelhouse_ingress_automation_placement` takes
+/// them, the window's or workspace's own first; a workspace's in its own
+/// coordinates), and its device pixels per logical pixel. 1 with what to
 /// render in `crop`; 0 when nothing is to be rendered, the request answered
-/// (its node isn't among them).
+/// (its node isn't among them, or its window shows none of it).
 ///
 /// # Safety
 /// `server` NULL or from `wheelhouse_ingress_start`; `nodes` valid for
@@ -1632,7 +1632,7 @@ pub unsafe extern "C" fn wheelhouse_ingress_capture_locate(
     #[cfg(any(unix, windows))]
     if let (Some(server), Some(crop)) = (server.as_ref(), crop.as_mut()) {
         let records = if count == 0 || nodes.is_null() { &[][..] } else { slice::from_raw_parts(nodes, count) };
-        let walk = automation::placement::nodes(records);
+        let walk = placement_nodes(records);
         let finest = if finest > 0.0 { f64::from(finest) } else { 1.0 };
         if let Some((bounds, plan)) = capture::locate(&server.automation, walk, finest) {
             let edge = |v: i64| v as f32;
