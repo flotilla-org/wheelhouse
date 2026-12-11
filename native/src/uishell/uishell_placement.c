@@ -175,7 +175,6 @@ uishell_placement_annotate_overlay(UI_Box *box, RD_WindowState *ws, String8 name
 // The overlay whose contents are building, set only meanwhile: each row a
 // list in it builds, and so shows, is one of its items.
 global WheelhouseIngressPlacementProps *uishell_placement_items;
-global U64 uishell_placement_item_capacity;
 
 // The row `eval` as an item of the building overlay, by its key: the ID of
 // the command it runs, the file it opens, or else its expression, never
@@ -186,14 +185,14 @@ uishell_placement_item(E_Eval eval)
   WheelhouseIngressPlacementProps *props = uishell_placement_items;
   if(props == 0) { return; }
   Arena *arena = ui_build_arena();
-  if(props->item_count == 0) { uishell_placement_item_capacity = 0; }
-  if(props->item_count == uishell_placement_item_capacity)
+  // The array's capacity follows from its count: 16, doubling each time a
+  // power of two from 16 up fills it.
+  U64 count = props->item_count;
+  if(count == 0 || (count >= 16 && (count & (count-1)) == 0))
   {
-    U64 capacity = Max(16, uishell_placement_item_capacity*2);
-    WheelhouseIngressText *grown = push_array_no_zero(arena, WheelhouseIngressText, capacity);
-    if(props->item_count) { MemoryCopy(grown, props->items, sizeof(*grown)*props->item_count); }
+    WheelhouseIngressText *grown = push_array_no_zero(arena, WheelhouseIngressText, Max(16, count*2));
+    if(count) { MemoryCopy(grown, props->items, sizeof(*grown)*count); }
     props->items = grown;
-    uishell_placement_item_capacity = capacity;
   }
   String8 command = rd_cmd_name_from_eval(eval);
   String8 key = {0};

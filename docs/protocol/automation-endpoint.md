@@ -381,8 +381,10 @@ reads about to where it is on screen, and interpret a screenshot.
   shows it, so they may reach past the window's own bounds.
 - **An overlay** (`overlay`, the query) has `props.query`, what has been
   typed into it, and `props.items`, the IDs of the rows its list shows, in
-  order. Rows scrolled out of it aren't built, so aren't listed. Items are
-  IDs, not nodes: they have no bounds. A command's item ends in that
+  order. Rows scrolled out of it aren't built, so aren't listed. Two rows
+  that stand for the same thing have the same ID, so an item can repeat;
+  go by position, not by ID, to tell them apart. Items are IDs, not nodes:
+  they have no bounds. A command's item ends in that
   command's ID, which `POST /v1/commands/invoke` takes.
 - **The overview,** while it shows, is a `tile` per workspace, with
   `props.workspace` and its bounds after the camera, the current one
