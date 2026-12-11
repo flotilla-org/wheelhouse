@@ -504,7 +504,9 @@ impl World {
                 // A subject's label changes, which names its workspaces.
                 let s = pick(SUBJECTS);
                 let label = format!("{} {}", subject_label(s), pick(2));
-                self.sidebar.apply(self.now, PROVIDER, [patch("vessel", &format!("v{s}"), vec![("display.label".into(), text(label))])]).unwrap();
+                self.sidebar
+                    .apply(self.now, PROVIDER, [patch("vessel", &format!("v{s}"), vec![("display.label".into(), text(label))])])
+                    .unwrap();
             }
             0 => {
                 let name = tc.draw(gs::booleans()).then(|| ["Mine", "Other"][pick(2)].to_owned());

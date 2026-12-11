@@ -12,6 +12,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <poll.h>
+#include <unistd.h>
 
 #define AutomationCheck(cond, msg) do { if(!(cond)) { d->ok = 0; fprintf(stderr, "FAIL automation: %s\n", msg); } else { fprintf(stderr, "PASS automation: %s\n", msg); } } while(0)
 
