@@ -6,7 +6,8 @@
 #if defined(WHEELHOUSE_ACCESSKIT)
 global WheelhouseAccessKit *uishell_accesskit = 0;
 
-// The `accessibility` user setting: on unless it is off. Read again only
+// The `accessibility` user setting: on (the default when missing) or off.
+// Any other value is off, as `automation` reads its own. Read again only
 // when the config changed, so an idle frame doesn't look it up.
 internal B32
 uishell_accessibility_enabled(void)
@@ -19,7 +20,7 @@ uishell_accessibility_enabled(void)
     read_gen = gen;
     CFG_Node *user = cfg_node_child_from_string(cfg_node_root(), str8_lit("user"));
     String8 value = cfg_node_child_from_string(user, str8_lit("accessibility"))->first->string;
-    enabled = !str8_match(value, str8_lit("off"), StringMatchFlag_CaseInsensitive);
+    enabled = value.size == 0 || str8_match(value, str8_lit("on"), StringMatchFlag_CaseInsensitive);
   }
   return enabled;
 }
@@ -120,6 +121,9 @@ uishell_accesskit_open_workspace(const WheelhouseIngressAutomationId *tile)
   rd_request_frame();
 }
 
+// Runs with the window's tree locked (wheelhouse_accesskit_drain): nothing
+// here may call wheelhouse_accesskit_* for that window, or it deadlocks.
+// What it does is only asked for, by commands and intents, for a later frame.
 internal void
 uishell_accesskit_route(void *unused, const WheelhouseAccessKitAction *a)
 {

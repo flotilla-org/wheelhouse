@@ -14,7 +14,8 @@ walk's hand-off, and the actions done).
 ## When it runs
 
 Each window has an adapter while the `accessibility` setting is on (the
-default; `accessibility: off` in the user file closes them) and the build
+default; `accessibility: off` in the user file closes them, as does any
+value but `on`) and the build
 has `WHEELHOUSE_ACCESSKIT` (the default; `WHEELHOUSE_ACCESSKIT=0` when
 building leaves AccessKit out). An adapter costs nothing until an assistive
 tool connects: only then does each frame annotate its boxes and walk them,
@@ -76,6 +77,17 @@ No mouse event is made up.
 An overlay item runs through the palette's own accept, not the endpoint's
 `POST /v1/commands/invoke`: that refuses a command that asks for more, and
 in the palette, asking for more is choosing it.
+
+## Trust
+
+Any process of the user's that reaches the session's accessibility bus can
+read every window's tree and do its actions: switch tabs and panels,
+activate sidebar rows, open workspaces, and run what the open palette
+lists, commands and files alike. That is what assistive tools need, and as
+much as the `automation` setting's default, `full`, gives local clients
+over the Automation Endpoint. An item runs only while its palette is open
+and the item is in the tree last sent, so only one the window shows.
+`accessibility: off` takes all of it away.
 
 ## Platforms
 

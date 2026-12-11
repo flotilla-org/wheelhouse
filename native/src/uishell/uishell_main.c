@@ -195,7 +195,6 @@ frame(void)
     // assistive tool, wants it.
     B32 accessible = uishell_accesskit_frame_begin();
     uishell_placement_annotating = (accessible || (uishell_ingress != 0 && wheelhouse_ingress_automation_placement_wanted(uishell_ingress)));
-    uishell_placement_walks = 0;
     // A read is answered by a built frame, and a bare wake builds none.
     if(uishell_ingress != 0 && wheelhouse_ingress_automation_read_pending(uishell_ingress)) { rd_request_frame(); }
     uishell_capture_frame_begin();
@@ -204,6 +203,8 @@ frame(void)
     uishell_cleat_attachments_end_frame();
     uishell_automation_frame_end();
     uishell_accesskit_frame_end(uishell_placement_annotating);
+    // The walks point into this frame's arena: none outlives the frame.
+    uishell_placement_walks = 0;
     uishell_overview_benchmark_end();
   }
   uishell_jackstay_tick(0,rd_state->quit);
