@@ -60,7 +60,7 @@ impl Pixels {
 
     pub fn get(&self, x: u32, y: u32) -> [u8; 4] {
         let i = self.index(x, y);
-        self.data[i..i + 4].try_into().unwrap_or_default()
+        [self.data[i], self.data[i + 1], self.data[i + 2], self.data[i + 3]]
     }
 
     fn index(&self, x: u32, y: u32) -> usize {
