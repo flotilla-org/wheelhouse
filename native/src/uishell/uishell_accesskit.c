@@ -6,13 +6,22 @@
 #if defined(WHEELHOUSE_ACCESSKIT)
 global WheelhouseAccessKit *uishell_accesskit = 0;
 
-// The `accessibility` user setting: on unless it is off.
+// The `accessibility` user setting: on unless it is off. Read again only
+// when the config changed, so an idle frame doesn't look it up.
 internal B32
 uishell_accessibility_enabled(void)
 {
-  CFG_Node *user = cfg_node_child_from_string(cfg_node_root(), str8_lit("user"));
-  String8 value = cfg_node_child_from_string(user, str8_lit("accessibility"))->first->string;
-  return !str8_match(value, str8_lit("off"), StringMatchFlag_CaseInsensitive);
+  local_persist U64 read_gen = 0;
+  local_persist B32 enabled = 1;
+  U64 gen = cfg_change_gen();
+  if(gen != read_gen)
+  {
+    read_gen = gen;
+    CFG_Node *user = cfg_node_child_from_string(cfg_node_root(), str8_lit("user"));
+    String8 value = cfg_node_child_from_string(user, str8_lit("accessibility"))->first->string;
+    enabled = !str8_match(value, str8_lit("off"), StringMatchFlag_CaseInsensitive);
+  }
+  return enabled;
 }
 
 // From the adapters' threads: it may only wake the loop.
@@ -189,12 +198,13 @@ uishell_accesskit_frame_end(B32 annotated)
     spec.handle = (native.kind == WM_NativeSurfaceKind_Win32 ? native.win32.hwnd :
                    native.kind == WM_NativeSurfaceKind_Cocoa ? native.cocoa.view : 0);
     wheelhouse_accesskit_open(uishell_accesskit, &spec);
-    if(!active) { continue; }
+    // Placed even with no tool, so one that comes finds the window where it
+    // is; only a change reaches the adapter.
     // Under Wayland the rect is at the origin: no window knows its place.
     Rng2F32 rect = wm_rect_from_window(ws->os);
     WheelhouseAccessKitPlace place = {{rect.x0, rect.y0, rect.x1, rect.y1}, {rect.x0, rect.y0, rect.x1, rect.y1}, wm_window_is_focused(ws->os)};
     wheelhouse_accesskit_place(uishell_accesskit, ws->cfg_id, &place);
-    if(!annotated) { continue; }
+    if(!active || !annotated) { continue; }
     U64 walked = 0;
     WheelhouseIngressPlacementNode *nodes = uishell_placement_walk(ws, &walked);
     wheelhouse_accesskit_update(uishell_accesskit, ws->cfg_id, nodes, walked);

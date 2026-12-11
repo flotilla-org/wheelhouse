@@ -113,6 +113,7 @@ impl Frame {
     fn copy(&mut self, span: Span) -> usize {
         let start = self.text.len();
         let range = span.0 as usize..(span.0 + span.1) as usize;
+        debug_assert!(self.text.is_char_boundary(range.start) && self.text.is_char_boundary(range.end));
         // SAFETY: a span is whole UTF-8, so the text stays UTF-8.
         unsafe { self.text.as_mut_vec().extend_from_within(range) };
         start

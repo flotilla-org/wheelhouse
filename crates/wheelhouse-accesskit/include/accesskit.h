@@ -57,5 +57,7 @@ typedef struct {
   WheelhouseIngressAutomationId panel;
   WheelhouseIngressText item;
 } WheelhouseAccessKitAction;
+// route runs with the window's tree locked: it must not call
+// wheelhouse_accesskit_* for that window.
 extern void wheelhouse_accesskit_drain(WheelhouseAccessKit *, void (*route)(void *, const WheelhouseAccessKitAction *), void *);
 #endif

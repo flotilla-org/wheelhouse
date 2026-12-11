@@ -142,6 +142,8 @@ pub unsafe extern "C" fn wheelhouse_accesskit_update(ak: *mut WheelhouseAccessKi
     ak.0.update(key, records);
 }
 
+/// Called with the window's model locked: it must not call back into this
+/// crate for that window.
 pub type RouteFn = unsafe extern "C" fn(*mut c_void, *const RoutedAction);
 
 /// # Safety
