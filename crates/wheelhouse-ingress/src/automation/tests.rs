@@ -824,6 +824,39 @@ fn a_failed_build_is_retried_at_the_same_stamp() {
     assert!(!frame(2, true), "built again at an unchanged stamp");
 }
 
+// A read that waits is served a tree built for it, whatever the stamp says:
+// never one a skipped frame left, nor none.
+#[test]
+fn a_waiting_read_builds_the_tree_at_an_unchanged_stamp() {
+    extern "C" fn wake() {}
+    let automation = Automation::new(wake);
+    automation.streams.store(1, SeqCst);
+    let mut generation = Generation::default();
+    let mut frame = || {
+        let mut asked_semantic = false;
+        frame_end(
+            &automation,
+            &mut generation,
+            AUTOMATION_FULL,
+            false,
+            || 7,
+            |asked, out| {
+                asked_semantic = asked.semantic;
+                *out = build(nodes(), asked.screens);
+                true
+            },
+        );
+        asked_semantic
+    };
+    assert!(frame());
+    assert!(!frame(), "built at an unchanged stamp with no read waiting");
+    let ticket = automation.requested.fetch_add(1, SeqCst) + 1;
+    assert!(frame(), "a waiting read was served without a build");
+    let published = automation.published.borrow().clone();
+    assert!(published.served >= ticket, "the read wasn't served");
+    assert!(published.tree.as_ref().is_some_and(|tree| !tree.is_empty()), "the read was served no tree");
+}
+
 // A setting the ingress doesn't know is taken as off.
 #[test]
 fn an_unknown_mode_is_off() {
