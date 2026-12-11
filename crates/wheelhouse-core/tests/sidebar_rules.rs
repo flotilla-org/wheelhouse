@@ -929,6 +929,10 @@ fn a_levels_menu_offers_its_filters_and_sorts() {
     let after = menu(&sidebar);
     assert_eq!(after[0], ("Show finished".to_owned(), LevelMenuKind::Check, true));
     assert_eq!(after.last().unwrap(), &("Reset view".to_owned(), LevelMenuKind::Action, false));
+    // Turned back off, the filter is at its default: the level has no view.
+    let hide = sidebar.level_menu(&key).remove(0).intent;
+    sidebar.dispatch(hide).unwrap();
+    assert_eq!(menu(&sidebar).len(), 4, "no Reset once the level is at its defaults");
     let convoy_menu = sidebar.level_menu(&PlacementKey::Subject(a.clone()));
     assert_eq!(convoy_menu.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(), ["Show issues", "Show finished"]);
     assert!(convoy_menu[0].checked, "issues show by default");

@@ -3084,6 +3084,38 @@ uishell_sidebar_order_reset_button(UIShell_SidebarState *state, String8 loop)
   }
 }
 
+// The view menu of the level under a node (sidebar-rules.md, decision 10):
+// the core gives its items, labelled and checked, and applies the one
+// chosen. Read only while a menu is built.
+internal U64
+uishell_sidebar_level_menu_read(UIShell_SidebarState *state, UIShell_SidebarNode node)
+{
+  char *error = 0;
+  U64 count = wheelhouse_level_menu(state->core, node.key, &error);
+  if(error) { wheelhouse_string_free(error); }
+  return count;
+}
+
+internal void
+uishell_sidebar_level_menu_buttons(UIShell_SidebarState *state, UIShell_SidebarNode node)
+{
+  U64 count = uishell_sidebar_level_menu_read(state, node);
+  for(U64 i = 0; i < count; i++)
+  {
+    WheelhouseLevelMenuItem item = {0};
+    if(!wheelhouse_level_menu_item(state->core, i, &item)) { break; }
+    String8 label = uishell_sidebar_string(item.label);
+    if(!ui_clicked(ui_buttonf("%s%S###level_%I64u", item.checked ? "\xe2\x9c\x93 " : "", label, i))) { continue; }
+    uishell_sidebar_labels_invalidate(state);
+    char *error = 0;
+    B32 ok = wheelhouse_level_menu_choose(state->core, i, 0, &error) == WHEELHOUSE_INTENT_ACCEPTED;
+    uishell_sidebar_result(state, ok, error);
+    ui_ctx_menu_close();
+    rd_request_frame();
+    break;
+  }
+}
+
 internal UIShell_SidebarIntent
 uishell_sidebar_entry_signal(UIShell_SidebarState *state, RD_WindowState *ws,
                              UIShell_SidebarNode node, U64 node_index, UI_Signal sig, String8 context,
@@ -3175,11 +3207,13 @@ uishell_sidebar_entry_signal(UIShell_SidebarState *state, RD_WindowState *ws,
       { uishell_sidebar_close_workspace(ws, node, close_kind); ui_ctx_menu_close(); }
       uishell_sidebar_discard_button(ws, node, close_kind);
       uishell_sidebar_layout_buttons(node);
+      uishell_sidebar_level_menu_buttons(state, node);
       if(items_loop.size && uishell_sidebar_order_saved(state, items_loop)) { uishell_sidebar_order_reset_button(state, items_loop); }
     }
     // An empty menu doesn't open.
     B32 has_menu = close_kind != UIShell_SidebarCloseKind_None || (items_loop.size && uishell_sidebar_order_saved(state, items_loop));
-    if(ui_right_clicked(sig) && has_menu) { uishell_sidebar_menu_open_at_pointer(menu_key, sig.box); }
+    if(ui_right_clicked(sig) && (has_menu || uishell_sidebar_level_menu_read(state, node)))
+    { uishell_sidebar_menu_open_at_pointer(menu_key, sig.box); }
   }
   else if(subject)
   {
@@ -3200,6 +3234,7 @@ uishell_sidebar_entry_signal(UIShell_SidebarState *state, RD_WindowState *ws,
       }
       uishell_sidebar_layout_buttons(node);
       uishell_sidebar_discard_button(ws, node, close_kind);
+      uishell_sidebar_level_menu_buttons(state, node);
       if(ordered) { uishell_sidebar_order_reset_button(state, loop); }
     }
     if(ui_right_clicked(sig)) { uishell_sidebar_menu_open_at_pointer(menu_key, sig.box); }
@@ -6617,6 +6652,36 @@ uishell_sidebar_diagnostics(CFG_Node *window)
                  rd_cfg_from_view(tree.root->last->selected_tab) == tools_tab;
     fprintf(stderr, "Sidebar unavailable restore diagnostics: %s\n", restore_ok ? "passed" : "FAILED");
     ok = restore_ok && ok;
+    // A level's view menu (sidebar-rules.md, decision 10) comes from the
+    // core: the project's Show finished, its orders, and Reset once it has
+    // a view; choosing an item applies it.
+    B32 menu_ok = 0;
+    for(U64 i = 0; i < uishell_sidebar_node_count(state); i++)
+    {
+      UIShell_SidebarNode node = {0}; uishell_sidebar_node(state, i, &node);
+      if(!str8_match(uishell_sidebar_string(node.entity.kind), str8_lit("project"), 0)) { continue; }
+      String8 expected[] = {str8_lit("Show finished"), str8_lit("Default order"), str8_lit("Sort by name"), str8_lit("Sort by state")};
+      U64 count = uishell_sidebar_level_menu_read(state, node);
+      menu_ok = count == ArrayCount(expected);
+      for(U64 c = 0; menu_ok && c < count; c++)
+      {
+        WheelhouseLevelMenuItem item = {0};
+        menu_ok = wheelhouse_level_menu_item(state->core, c, &item) && str8_match(uishell_sidebar_string(item.label), expected[c], 0) &&
+          item.checked == (c == 1) && item.kind == (c == 0 ? WHEELHOUSE_LEVEL_MENU_CHECK : WHEELHOUSE_LEVEL_MENU_RADIO);
+      }
+      menu_ok = menu_ok && wheelhouse_level_menu_choose(state->core, 0, 0, 0) == WHEELHOUSE_INTENT_ACCEPTED;
+      uishell_sidebar_refresh(state);
+      WheelhouseLevelMenuItem shown = {0}, reset = {0};
+      count = uishell_sidebar_level_menu_read(state, node);
+      menu_ok = menu_ok && count == ArrayCount(expected)+1 && wheelhouse_level_menu_item(state->core, 0, &shown) && shown.checked &&
+        wheelhouse_level_menu_item(state->core, count-1, &reset) && reset.kind == WHEELHOUSE_LEVEL_MENU_ACTION &&
+        wheelhouse_level_menu_choose(state->core, count-1, 0, 0) == WHEELHOUSE_INTENT_ACCEPTED;
+      uishell_sidebar_refresh(state);
+      menu_ok = menu_ok && uishell_sidebar_level_menu_read(state, node) == ArrayCount(expected);
+      break;
+    }
+    if(!menu_ok) { fprintf(stderr, "FAIL level menu: the project's view menu\n"); }
+    ok = menu_ok && ok;
   }
   ok = markers_ok && ok;
   ok = ok && selection_ok && reorder_ok && coverage_ok && disclosure_ok;

@@ -1567,9 +1567,18 @@ impl ControllerState {
                     self.rail_ui.sibling_orders.insert(loop_key, order);
                 }
             }
-            RailUiAction::SetLevelShow { key, name, show } => self.update_level_view(&key, |view| {
-                view.show.insert(name, show);
-            }),
+            RailUiAction::SetLevelShow { key, name, show } => {
+                // A filter put back to its default is no setting of the level's.
+                let default = self.level_offers(&key).and_then(|offers| offers.hides.into_iter().find(|(hide, _)| *hide == name));
+                self.update_level_view(&key, |view| match default {
+                    Some((_, shown)) if shown == show => {
+                        view.show.remove(&name);
+                    }
+                    _ => {
+                        view.show.insert(name, show);
+                    }
+                })
+            }
             RailUiAction::SetLevelSort { key, sort } => self.update_level_view(&key, |view| view.sort = sort),
             RailUiAction::ResetLevel { key } => {
                 self.rail_ui.level_views.remove(&key);

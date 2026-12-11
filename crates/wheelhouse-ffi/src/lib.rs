@@ -145,6 +145,8 @@ pub struct WheelhouseCore {
     /// The window's overview, and the sidebar revision it last read.
     overview: wheelhouse_core::overview::OverviewWindow,
     overview_revision: Option<u64>,
+    /// The level menu wheelhouse_level_menu last read.
+    level_menu: Vec<wheelhouse_core::sidebar::LevelMenuItem>,
 }
 impl Handle for WheelhouseCore {
     const NAME: &'static str = "sidebar";
@@ -275,6 +277,7 @@ pub unsafe extern "C" fn wheelhouse_create(config_kdl: *const u8, len: usize, er
             effects: vec![],
             overview: Default::default(),
             overview_revision: None,
+            level_menu: vec![],
         })),
         Err(message) => {
             if !error_out.is_null() {
