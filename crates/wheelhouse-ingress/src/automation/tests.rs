@@ -802,14 +802,14 @@ fn a_failed_build_is_retried_at_the_same_stamp() {
     let automation = Automation::new(wake);
     automation.streams.store(1, SeqCst);
     let mut generation = Generation::default();
-    let mut frame = |succeeds: bool| {
+    let mut frame = |stamp: u64, succeeds: bool| {
         let mut asked_semantic = false;
         frame_end(
             &automation,
             &mut generation,
             AUTOMATION_FULL,
             false,
-            || 7,
+            || stamp,
             |asked, out| {
                 asked_semantic = asked.semantic;
                 *out = build(nodes(), asked.screens);
@@ -818,9 +818,10 @@ fn a_failed_build_is_retried_at_the_same_stamp() {
         );
         asked_semantic
     };
-    assert!(frame(false));
-    assert!(frame(true), "the failed build's stamp was kept");
-    assert!(!frame(true), "built again at an unchanged stamp");
+    assert!(frame(1, true));
+    assert!(frame(2, false));
+    assert!(frame(2, true), "the failed build's stamp was kept");
+    assert!(!frame(2, true), "built again at an unchanged stamp");
 }
 
 // A setting the ingress doesn't know is taken as off.
