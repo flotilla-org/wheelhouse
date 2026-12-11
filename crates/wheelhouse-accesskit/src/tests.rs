@@ -192,13 +192,23 @@ fn an_idle_frame_allocates_nothing() {
     let walk = Walk::of(&window);
     let mut ak = WheelhouseAccessKit(Shim::new(Some(no_wake)));
     ak.0.open_headless(1, &window.id_string());
-    ak.0.open(2, &window.id_string(), std::ptr::null_mut());
-    // Warm: the first frame fills the buffers.
-    unsafe { ak.0.update(1, &walk.records) };
-    unsafe { ak.0.update(1, &walk.records) };
-    let idle = allocations(|| unsafe {
+    // As C opens, places and keeps every window every frame.
+    let spec = WindowSpec { key: 2, id: [1; 16], handle: std::ptr::null_mut() };
+    let place = WindowPlace { outer: [0., 0., 800., 600.], inner: [0., 0., 800., 600.], focused: 1 };
+    let keys = [1, 2];
+    let frame = |ak: &mut WheelhouseAccessKit| unsafe {
+        wheelhouse_accesskit_open(ak, &spec);
+        wheelhouse_accesskit_place(ak, 1, &place);
+        wheelhouse_accesskit_place(ak, 2, &place);
         ak.0.update(1, &walk.records);
         ak.0.update(2, &walk.records);
+        wheelhouse_accesskit_keep(ak, keys.as_ptr(), keys.len());
+    };
+    // Warm: the first frame fills the buffers.
+    frame(&mut ak);
+    frame(&mut ak);
+    let idle = allocations(|| unsafe {
+        frame(&mut ak);
         wheelhouse_accesskit_drain(&mut ak, None, std::ptr::null_mut());
         ak.0.drain(|_, _| {});
     });

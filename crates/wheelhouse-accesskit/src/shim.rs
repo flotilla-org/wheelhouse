@@ -1,6 +1,8 @@
 //! An adapter per native window, its tree, and the actions its assistive
 //! tool asks for, queued until the UI thread drains them
 //! (docs/accessibility.md).
+// Only Linux has an adapter to give the handlers to, so far (#948).
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
