@@ -10880,6 +10880,8 @@ rd_window_frame(void)
       skipped = (blanked || (capture && uishell_capture_skips(ws, box, walk_root)));
       if(blanked) { uishell_capture_placeholder(box); }
       if(skipped) { rec = ui_box_rec_df_skip_children(box, walk_root, OffsetOf(UI_Box, prev)); }
+      // Popup parts are the window's own boxes, never inside a preview's
+      // source, so only the outer walk meets them.
       if(capture && !skipped && nest_count == 0 && ui_box_is_nil(capture_popup_box))
       {
         for(U64 k = 0; k < popup_part_count; k++)

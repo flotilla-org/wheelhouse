@@ -170,6 +170,7 @@ uishell_capture_blanks(UI_Box *box, U64 depth)
   if(box->custom_draw != rd_workspace_preview_box_draw) { return 0; }
   UI_Box *source = uishell_capture_source(box, depth);
   if(ui_box_is_nil(source)) { return 1; }
+  // The chain to the root is a UI tree's depth, once per preview box.
   for(UI_Box *b = source->parent; !ui_box_is_nil(b); b = b->parent)
   {
     if(uishell_sensitive(b->flags, uishell_capture.access)) { return 1; }

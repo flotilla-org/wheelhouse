@@ -594,6 +594,11 @@ Past 256 placeholders in one image, the rest are still drawn as
 placeholders, but listed only as the node the image was asked for: the
 list then says something was blanked there, not exactly what.
 
+**A preview's first frame:** a workspace a preview shows that wasn't
+built before is built for the image, and its terminals haven't drawn yet
+on that first frame, so they show empty, never their screens. A second
+image shows them.
+
 **A placeholder** is the theme's background colour with one centred line,
 what it is and where: `terminal · ~/dev/wheelhouse · 120×40`. It is never a
 blur, and is drawn in the UI's font, scaled with what holds it. The label
