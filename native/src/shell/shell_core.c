@@ -7542,7 +7542,9 @@ rd_panel_area_ui(Temp scratch, Rng2F32 content_rect, Rng2F32 window_rect, RD_Win
 // out to the workspace and back like any tab, and anywhere else in the column
 // (the strip, collapsed) takes a dropped View as a new section. It is drawn
 // in window coordinates, over the host, so the host's drag preview leaves it
-// out.
+// out: under the outermost surface the host is built into (its workspace's,
+// which spans the window origin, so the overview scales it with the tile),
+// or the window root when there is none.
 
 // How docks draw their panels (rd_state->dock_style): 0 tab strips with the
 // workspace's borders, 1 a pill per section, 2 one sectioned pill.
@@ -7609,7 +7611,12 @@ rd_view_dock_ui(RD_ViewAddress host, Rng2F32 rect)
   RD_DockHostNode *node = rd_dock_host_node(owner);
   if(node) { node->rect = column; }
   UI_Key key = ui_key_from_stringf(ui_key_zero(), "view_dock_%I64x_%I64x", *(U64 *)owner.id.v, *(U64 *)(owner.id.v+8));
-  UI_Parent(ui_root_from_state(ui_state)) UIShell_RegsScope(.view = rd_nil_view_address, .tab = rd_nil_view_address)
+  UI_Box *parent = ui_root_from_state(ui_state);
+  for(UI_Box *p = ui_top_parent(); !ui_box_is_nil(p); p = p->parent)
+  {
+    if(p->flags & UI_BoxFlag_RenderToSurface && !ui_key_match(p->key, rd_view_surface_key(host))) { parent = p; }
+  }
+  UI_Parent(parent) UIShell_RegsScope(.view = rd_nil_view_address, .tab = rd_nil_view_address)
   {
     // The toggle: at the top of the strip, or at the foot of the column.
     Rng2F32 toggle = collapsed ? r2f32p(column.x0, column.y0, column.x1, column.y0 + strip) : r2f32p(column.x0, column.y1 - strip, column.x0 + strip, column.y1);
