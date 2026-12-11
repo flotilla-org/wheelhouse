@@ -46,6 +46,10 @@ struct UIShell_TerminalViewState
   B32 clipboard_identity_valid;
   UIShell_TerminalPreviewRequest preview_start, preview_update;
   cleat_provider *provider;
+  // The Automation Endpoint builds its Semantic Tree only when its input
+  // stamp moves, and the stamp reads uishell_terminal_automation_generation,
+  // not these: whatever sets session, shared, cols or rows bumps it, or
+  // event streams miss the change.
   cleat_session *session;
   // Test double only at the provider input boundary. Native views use Cleat.
   B32 (*input_sink)(void *user, cleat_input_event const *input, cleat_input_result *result);
@@ -85,6 +89,7 @@ struct UIShell_TerminalViewState
   U64 retained_bucket_frame; // the shell frame that built retained_bucket
   FNT_AtlasUse retained_bucket_atlases; // the run atlases its glyphs come from
   UIShell_TerminalRowCache row_cache; // retained_bucket's rows, rebuilt only where damaged
+  // Bump uishell_terminal_automation_generation with these (see session).
   U16 cols;
   U16 rows;
   F32 cell_width_px;
@@ -561,8 +566,8 @@ uishell_terminal_runtime_release(void *data)
                     tv->image_cache.arena, tv->image_cache.placement_arena};
   for(U64 i = 0; i < ArrayCount(arenas); i++) { if(arenas[i]) { arena_release(arenas[i]); } }
   uishell_terminal_row_cache_release(&tv->row_cache);
-  MemoryZeroStruct(tv);
   uishell_terminal_automation_generation += 1;
+  MemoryZeroStruct(tv);
 }
 
 // Only explicit HTTP(S) OSC 8 destinations may launch a handler. Requiring
