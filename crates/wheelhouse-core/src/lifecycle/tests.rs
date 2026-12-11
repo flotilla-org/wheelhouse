@@ -510,7 +510,9 @@ impl World {
             }
             0 => {
                 let name = tc.draw(gs::booleans()).then(|| ["Mine", "Other"][pick(2)].to_owned());
-                self.sidebar.set_workspace_name(id, name).unwrap();
+                // Refused, and so no change, when it would leave a
+                // subjectless workspace without a name.
+                self.sidebar.apply_intent(Intent::RenameWorkspace { workspace: id, name });
             }
             1 => {
                 let line = CommandLine::Shell(["top", "ls"][pick(2)].to_owned());
