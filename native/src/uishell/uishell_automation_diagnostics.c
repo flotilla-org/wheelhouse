@@ -3,8 +3,8 @@
 // frames build no Semantic Tree; then splitting a panel, switching tabs,
 // renaming a workspace, focusing another panel, resizing a terminal and
 // switching the shown workspace each build it and send exactly one new
-// event. A Slot's wait, a View's
-// setting, moves the stamp. It also times frame_end, idle with the stream
+// event. A Slot's wait, a View's setting, moves the stamp, and an open
+// command palette, with a terminal printing under it, doesn't. It also times frame_end, idle with the stream
 // open over 20 workspaces, stamped and building every frame, as the
 // endpoint did before the stamp. Unix only: the stream is read over the
 // endpoint's Unix socket.
@@ -23,6 +23,7 @@ typedef enum UIShell_AutomationStep
   UIShell_AutomationStep_Settle,
   UIShell_AutomationStep_Idle,
   UIShell_AutomationStep_Act,
+  UIShell_AutomationStep_Palette,
   UIShell_AutomationStep_Done,
 } UIShell_AutomationStep;
 
@@ -38,7 +39,7 @@ struct UIShell_AutomationDiagnostic
   U8 header[4];
   U64 header_size;
   // Quiet: frames since the stamp, or the builds and events, last moved.
-  U64 stamp, moved, quiet, frames;
+  U64 stamp, moved, quiet, frames, frames_before;
   // The action under way, and the events and builds before it.
   U32 action;
   U64 events_before, builds_before;
@@ -257,7 +258,21 @@ uishell_automation_diagnostics(RD_WindowState *ws)
         AutomationCheck(uishell_automation_semantic_builds > d->builds_before, (char *)msg.str);
       }
       d->action = d->action == max_U32 ? 0 : d->action + 1;
-      if(d->action == ArrayCount(uishell_automation_actions)) { d->step = UIShell_AutomationStep_Done; break; }
+      if(d->action == ArrayCount(uishell_automation_actions))
+      {
+        // The palette's tree is kept while it is used, which must not move
+        // the stamp each frame.
+        UIShell_TerminalViewState *tv = rd_view_state_from_view(rd_view_address_from_cfg(d->terminal), 0)->user_data;
+        char output[] = "for i in $(seq 2000); do echo line $i; sleep 0.002; done\r";
+        cleat_input_event input = {.kind = CLEAT_INPUT_TEXT, .text = (U8 *)output, .text_len = sizeof(output)-1};
+        B32 printing = tv != 0 && uishell_terminal_send_input(tv, &input);
+        if(!printing) { fprintf(stderr, "SKIP automation: terminal output under the palette: the terminal has no session (a build without a VT engine)\n"); }
+        UIShell_RegsScope(.window = ws->cfg_id) { uishell_cmd("open_palette"); }
+        d->frames_before = d->frames;
+        d->quiet = 0;
+        d->step = UIShell_AutomationStep_Palette;
+        break;
+      }
       d->events_before = d->events;
       d->builds_before = uishell_automation_semantic_builds;
       // A terminal is sized only once its session is ready, which a build
@@ -266,6 +281,20 @@ uishell_automation_diagnostics(RD_WindowState *ws)
       d->skipped = d->action == UIShell_AutomationAction_Resize && (tv == 0 || tv->cols == 0);
       uishell_automation_diagnostic_act(d, ws);
       d->quiet = 0;
+    } break;
+    case UIShell_AutomationStep_Palette:
+    {
+      if(!uishell_automation_diagnostic_quiet(d))
+      {
+        if(d->frames - d->frames_before < 600) { break; }
+        AutomationCheck(0, "with the palette open the stamp holds still");
+      }
+      else
+      {
+        AutomationCheck(ws->query_is_active, "the palette is open");
+        AutomationCheck(1, "with the palette open the stamp holds still for 30 frames");
+      }
+      d->step = UIShell_AutomationStep_Done;
     } break;
     case UIShell_AutomationStep_Done: break;
   }
