@@ -932,7 +932,7 @@ mod transport {
             }
             let (_queue, receiver) = mpsc::sync_channel(1);
             let mut server = ingress(receiver);
-            server.automation.streams.store(1, std::sync::atomic::Ordering::SeqCst);
+            server.automation.streams.store(1, SeqCst);
             let mut observed = Observed::default();
             let mut frame = |observed: &mut Observed, stamped: bool| {
                 let host = AutomationHost {
