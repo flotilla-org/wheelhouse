@@ -2889,6 +2889,21 @@ uishell_rich_text_queue_diagnostics(RD_WindowState *ws)
         RichCheck(str8_match(str8(s->compose, s->compose_size), str8_lit("Next:\n\nPlot the buoys too."), 0) &&
                   s->pending_count == count - 1 && uishell_rt_diag_turn(s, str8_lit("Plot the buoys"), &queued_at) == 0,
                   "a prompt taken out joins the draft after a blank line, and its Turn goes");
+
+        // A nearly full draft keeps what fits, whole characters only.
+        p = &s->pending[s->pending_count++];
+        MemoryZeroStruct(p);
+        snprintf(p->id, sizeof(p->id), "wh-full");
+        String8 tail = str8_lit("a\xc3\xa9");
+        MemoryCopy(p->text, tail.str, tail.size);
+        p->text_size = tail.size;
+        U64 full = sizeof(s->compose) - 2 - 2;
+        MemorySet(s->compose, 'x', full);
+        s->compose_size = full;
+        uishell_rt_take_out(s, s->pending_count - 1);
+        RichCheck(s->compose_size == full + 3 && str8_match(str8(s->compose + full, 3), str8_lit("\n\na"), 0) &&
+                  str8_match(str8(s->notice, s->notice_size), str8_lit("The draft is full: part of the prompt taken out is lost"), 0),
+                  "a prompt taken out into a nearly full draft stops at a whole character, and says so");
         s->compose_size = 0;
         s->compose_cursor = s->compose_mark = txt_pt(1, 1);
       }

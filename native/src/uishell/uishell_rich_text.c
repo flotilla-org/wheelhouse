@@ -5772,6 +5772,7 @@ uishell_rt_take_out(UIShell_RichTextState *s, U64 index)
   String8 gap = s->compose_size ? str8_lit("\n\n") : str8_zero();
   U64 room = sizeof(s->compose) - s->compose_size;
   U64 kept = room > gap.size ? Min(p->text_size, room - gap.size) : 0;
+  while(kept > 0 && kept < p->text_size && (p->text[kept] & 0xC0) == 0x80) { kept -= 1; }
   if(kept)
   {
     MemoryCopy(s->compose + s->compose_size, gap.str, gap.size);
@@ -5809,6 +5810,7 @@ uishell_rt_remove(UIShell_RichTextState *s, U64 key)
   for(U64 k = key; k && k != WHEELHOUSE_RICH_ROOT_KEY && !id.size;)
   {
     if(wheelhouse_rich_text_removable(s->doc, k, &bytes, &error)) { id = str8(bytes.data, bytes.len); }
+    uishell_rt_error(&error);
     UIShell_RtNode *n = uishell_rt_node(&s->model, k);
     k = n ? n->parent : 0;
   }
@@ -5938,7 +5940,8 @@ uishell_rt_send_how(U32 offers, B32 running, B32 asked, B32 alt)
 {
   B32 marks_queue = (offers & WHEELHOUSE_RICH_OFFERS_QUEUE) != 0;
   // While the agent waits on an answer, a prompt waits its turn and never
-  // answers it (#695).
+  // answers it (#695). A producer that offers no queue mode queues it all
+  // the same, but hasn't said so: no mark.
   if(asked) { return (UIShell_RtSend){str8_lit("queue"), marks_queue ? WHEELHOUSE_RICH_PENDING_QUEUED : WHEELHOUSE_RICH_PENDING_SENT}; }
   if(!uishell_rt_chooses_mode(offers, running)) { return (UIShell_RtSend){str8_zero(), WHEELHOUSE_RICH_PENDING_SENT}; }
   return alt ? (UIShell_RtSend){str8_lit("queue"), WHEELHOUSE_RICH_PENDING_QUEUED} : (UIShell_RtSend){str8_lit("steer"), WHEELHOUSE_RICH_PENDING_STEERING};
