@@ -301,6 +301,12 @@ r_ogl_blur_scratch_from_size(Vec2S32 size)
     {
       glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, Max(size.x, 1), Max(size.y, 1), 0, GL_RGBA, GL_HALF_FLOAT, 0);
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, result->color_texture, 0);
+      // A failed allocation leaves the slot free, so the next blur of this
+      // size retries it rather than taking a texture with no storage.
+      if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+      {
+        r_ogl_state->blur_scratch_used[idx] = 0;
+      }
     }
   }
   return result;
