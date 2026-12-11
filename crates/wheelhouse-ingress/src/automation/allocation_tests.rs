@@ -1,8 +1,8 @@
-//! The frame path's allocations (#564, "Allocation"): an idle frame's
-//! Placement Tree allocates nothing in Rust, and a changed frame's
-//! allocations don't grow with the frame count. The Semantic Tree's side of
-//! an idle frame is measured too: it still allocates (#922). Counted by this test binary's global allocator,
-//! on the measuring thread only, so tests running beside it don't count.
+//! The frame path's allocations (#564, #922, "Allocation"): an idle frame
+//! allocates nothing in Rust, the input stamp included, and a changed
+//! frame's allocations don't grow with the frame count. Counted by this test
+//! binary's global allocator, on the measuring thread only, so tests running
+//! beside it don't count.
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
@@ -13,9 +13,7 @@ use super::intents::{Applied, Intent};
 use super::placement::{PLACEMENT_OVERLAY, PLACEMENT_PANEL, PLACEMENT_WINDOW};
 use super::*;
 use crate::{
-    wheelhouse_ingress_automation_placement, wheelhouse_ingress_automation_wait, wheelhouse_ingress_automation_workspaces,
-    AutomationIdParts, PlacementNode, PlacementProps, Text, View, Wait, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ROOT, PLACEMENT_VISIBLE,
-    SLOT_WAIT_NONE, SLOT_WAIT_UNAVAILABLE,
+    wheelhouse_ingress_automation_placement, wheelhouse_ingress_automation_wait, wheelhouse_ingress_automation_workspaces, AutomationIdParts, PlacementNode, PlacementProps, Text, View, Wait, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ROOT, PLACEMENT_VISIBLE, SLOT_WAIT_NONE, SLOT_WAIT_UNAVAILABLE, wheelhouse_ingress_automation_stamp, AutomationInputs, AutomationWindowInputs,
 };
 use wheelhouse_core::{automation::to_json, Sidebar};
 
@@ -154,10 +152,17 @@ fn a_frame_nobody_asked_for_allocates_nothing() {
     let mut built = false;
     let n = allocations(|| {
         for _ in 0..100 {
-            frame_end(&automation, &mut generation, AUTOMATION_FULL, false, |_, _| {
-                built = true;
-                true
-            });
+            frame_end(
+                &automation,
+                &mut generation,
+                AUTOMATION_FULL,
+                false,
+                || 0,
+                |_, _| {
+                    built = true;
+                    true
+                },
+            );
         }
     });
     assert!(!built, "built with nobody asking");
@@ -202,10 +207,17 @@ fn an_unchanged_placement_frame_allocates_nothing() {
     let automation = automation(1, 1);
     let mut generation = Generation::default();
     let frame = |generation: &mut Generation| {
-        frame_end(&automation, generation, AUTOMATION_FULL, false, |_, out| {
-            walk(out, 3, 40, 0.0);
-            true
-        })
+        frame_end(
+            &automation,
+            generation,
+            AUTOMATION_FULL,
+            false,
+            || 0,
+            |_, out| {
+                walk(out, 3, 40, 0.0);
+                true
+            },
+        )
     };
     // Warming up: the first frames publish and size the buffers.
     allocations(|| (0..3).for_each(|_| frame(&mut generation)));
@@ -226,10 +238,17 @@ fn a_changed_frame_allocates_no_more_as_frames_go_by() {
     let mut counts = Vec::new();
     for f in 0..200 {
         let n = allocations(|| {
-            frame_end(&automation, &mut generation, AUTOMATION_FULL, false, |_, out| {
-                walk(out, 3, 40, (f % 7) as f32);
-                true
-            })
+            frame_end(
+                &automation,
+                &mut generation,
+                AUTOMATION_FULL,
+                false,
+                || 0,
+                |_, out| {
+                    walk(out, 3, 40, (f % 7) as f32);
+                    true
+                },
+            )
         });
         counts.push(n);
     }
@@ -259,31 +278,83 @@ fn core(n: u8) -> Sidebar {
     sidebar
 }
 
-// A frame as the app builds it for a placement stream: the Core's Semantic
-// Tree as JSON (wheelhouse_semantic_workspaces), read by the ingress, and
-// each window's walk. With nothing changing the generation stays put, and
-// what a frame allocates, all of it the Semantic Tree's, doesn't grow as
-// frames go by. Three workspaces; three windows of 40 panels.
-#[test]
-fn an_idle_frame_with_the_semantic_tree_allocates_no_more_as_frames_go_by() {
-    let automation = automation(1, 1);
-    let sidebar = core(3);
-    let mut generation = Generation::default();
-    let frame = |generation: &mut Generation| {
-        frame_end(&automation, generation, AUTOMATION_FULL, false, |_, out| {
-            let json = to_json(&sidebar.semantic_workspaces());
-            unsafe { wheelhouse_ingress_automation_workspaces(out, Text { data: json.as_ptr(), len: json.len() }) };
+/// The input stamp as the app computes it each frame, for one window
+/// showing `sidebar`'s first workspace: its Core's stamp and the UI's
+/// counters, through the FFI call.
+fn stamp(sidebar: &Sidebar) -> u64 {
+    let window = AutomationWindowInputs { window: 1, has_core: 1, core: sidebar.semantic_stamp(), shown: 2 };
+    let inputs = AutomationInputs { config: 7, arrangements: 3, terminals: 5, windows: &window, window_count: 1 };
+    unsafe { wheelhouse_ingress_automation_stamp(&inputs) }
+}
+
+/// A frame as the app builds it for a stream wanting the Placement Tree:
+/// the input stamp first; then, only when asked, the Core's Semantic Tree
+/// as JSON (wheelhouse_semantic_workspaces), read by the ingress; and each
+/// window's walk, three windows of 40 panels.
+fn frame(automation: &Automation, generation: &mut Generation, sidebar: &Sidebar) {
+    frame_end(
+        automation,
+        generation,
+        AUTOMATION_FULL,
+        false,
+        || stamp(sidebar),
+        |asked, out| {
+            if asked.semantic {
+                let json = to_json(&sidebar.semantic_workspaces());
+                unsafe { wheelhouse_ingress_automation_workspaces(out, Text { data: json.as_ptr(), len: json.len() }) };
+            }
             walk(out, 3, 40, 0.0);
             true
-        })
-    };
-    allocations(|| (0..3).for_each(|_| frame(&mut generation)));
-    let before = generation.generation;
-    let first = allocations(|| (0..100).for_each(|_| frame(&mut generation)));
-    let second = allocations(|| (0..100).for_each(|_| frame(&mut generation)));
-    eprintln!("allocations over 100 idle frames with the Semantic Tree (3 workspaces): {first}, then {second}");
-    assert_eq!(generation.generation, before, "the generation moved without a change");
-    assert!(second <= first, "{first} then {second}");
+        },
+    )
+}
+
+// With a stream open and nothing changing, a frame allocates nothing: the
+// input stamp, the Core's included, doesn't move, so no Semantic Tree is
+// built, and the walk is compared in its reused buffers. 3 and 20
+// workspaces.
+#[test]
+fn an_idle_frame_with_the_semantic_tree_allocates_nothing() {
+    for workspaces in [3, 20] {
+        let automation = automation(1, 1);
+        let sidebar = core(workspaces);
+        let mut generation = Generation::default();
+        allocations(|| (0..3).for_each(|_| frame(&automation, &mut generation, &sidebar)));
+        let before = generation.generation;
+        let n = allocations(|| (0..100).for_each(|_| frame(&automation, &mut generation, &sidebar)));
+        eprintln!("allocations over 100 idle frames with the Semantic Tree ({workspaces} workspaces): {n}");
+        assert_eq!(generation.generation, before, "the generation moved without a change");
+        assert_eq!(n, 0);
+    }
+}
+
+// Computing the stamp allocates nothing, in the Core or the ingress.
+#[test]
+fn the_stamp_allocates_nothing() {
+    let sidebar = core(20);
+    let mut stamps = 0;
+    assert_eq!(allocations(|| (0..100).for_each(|_| stamps ^= stamp(&sidebar))), 0);
+}
+
+// A frame whose Semantic Tree changed builds it again, but what it
+// allocates doesn't grow with the frames before it: frame 200 allocates no
+// more than frame 10. Every frame renames a workspace, which moves its
+// Core's stamp.
+#[test]
+fn a_changed_semantic_frame_allocates_no_more_as_frames_go_by() {
+    let automation = automation(1, 1);
+    let mut sidebar = core(3);
+    let mut generation = Generation::default();
+    let first = WorkspaceId::from_bytes([1; 16]);
+    let mut counts = Vec::new();
+    for f in 0..200 {
+        sidebar.set_workspace_name(first, Some(format!("W{}", f % 2))).unwrap();
+        let before = generation.generation;
+        counts.push(allocations(|| frame(&automation, &mut generation, &sidebar)));
+        assert_eq!(generation.generation, before + 1, "the rename wasn't a change");
+    }
+    eprintln!("allocations of changed Semantic Tree frames 10 and 200: {} and {}", counts[9], counts[199]);
+    assert!(counts[199] <= counts[9], "{counts:?}");
 }
 
 // The UI asks this every frame, so it must not allocate whether or not a
