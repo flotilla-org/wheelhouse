@@ -102,9 +102,16 @@ tool to act.
   Under Wayland no window knows where it is on its screen, so a window's
   bounds start at 0, 0, and so does every node's: a tool can read and act
   on the tree, but not place it on the screen.
-- **macOS and Windows** come after this: AccessKit's subclassing adapter on
-  each window's content view, and `WM_GETOBJECT` in the window procedure.
-  Until then those builds keep the setting and open no adapter.
+- **macOS:** AccessKit's subclassing adapter on each window's content view
+  (`MAC_WM_ContentView`), which answers AppKit's accessibility methods on
+  the main thread. The adapter maps node bounds to the screen itself,
+  flipping y and dividing by the backing scale.
+- **Windows:** AccessKit's adapter, answering `WM_GETOBJECT` in the window
+  procedure through the window manager's `w32_wm_get_object_hook`. UI
+  Automation asks for a tree inside that message and won't wait for a
+  frame, so a window with no walk yet answers with the window alone, and a
+  frame is asked for. UI Automation never says a tool has left: a window
+  once asked keeps being walked.
 
 ## Tests
 
