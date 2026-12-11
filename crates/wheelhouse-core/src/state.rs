@@ -706,12 +706,10 @@ struct TreeContext<'a, 'f> {
 }
 
 impl TreeContext<'_, '_> {
-    /// The view of the level under `parent`, at its home.
+    /// The view of the level under `parent`, at its home. Views are few, and
+    /// a scan needs no key built for each child.
     fn view(&self, parent: &EntityRef) -> Option<&LevelView> {
-        if self.views.is_empty() {
-            return None;
-        }
-        self.views.get(&PlacementKey::Subject(parent.clone()))
+        self.views.iter().find_map(|(key, view)| matches!(key, PlacementKey::Subject(subject) if subject == parent).then_some(view))
     }
 }
 
@@ -4095,11 +4093,6 @@ impl ControllerState {
         &self.rail_ui.level_views
     }
 
-    /// What the view menu of the level under `key` offers, as of the last
-    /// evaluation: its Show filters' names, in entry order, each with
-    /// whether it shows by default, and its sorts.
-    /// The top level (the default key) offers its roots' sorts. None when
-    /// `key` is no parent's home.
     /// The sort a level's view chose, while the level still offers it: a
     /// sort the template no longer declares is no sort.
     pub(crate) fn chosen_sort(&self, key: &PlacementKey) -> Option<String> {
@@ -4107,6 +4100,11 @@ impl ControllerState {
         self.level_offers(key)?.sorts.iter().any(|choice| choice.key == sort).then_some(sort)
     }
 
+    /// What the view menu of the level under `key` offers, as of the last
+    /// evaluation: its Show filters' names, in entry order, each with
+    /// whether it shows by default, and its sorts.
+    /// The top level (the default key) offers its roots' sorts. None when
+    /// `key` is no parent's home.
     pub(crate) fn level_offers(&self, key: &PlacementKey) -> Option<LevelOffers> {
         let tree = self.template_catalog.as_ref()?.tree();
         if *key == PlacementKey::default() {
