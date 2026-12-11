@@ -63,7 +63,9 @@ Click and Focus, and no other. An action names a node; the node is looked up
 in the tree last sent, and an action on a node that's gone is dropped. They
 arrive on the adapter's thread, are queued, wake the UI loop, and are done
 at the next frame's start, through the paths the Automation Endpoint uses.
-No mouse event is made up.
+No mouse event is made up. An action the endpoint's path refuses (a tab
+that has gone from its panel, say) is logged to stderr; the tool hears
+nothing back but the tree it next gets.
 
 | Node | Action | Does |
 | --- | --- | --- |

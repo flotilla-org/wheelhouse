@@ -294,6 +294,7 @@ uishell_placement_item(E_Eval eval, B32 highlighted)
     name = str8_skip_last_slash(path);
   }
   else { key = push_str8f(arena, "expr/%S", e_full_expr_string_from_key(arena, eval.key)); }
+  // Else what the key stands for: for `expr/…`, the expression as typed.
   if(name.size == 0) { name = str8_skip(key, str8_find_needle(key, 0, str8_lit("/"), 0) + 1); }
   if(highlighted) { props->item_highlighted = props->item_count + 1; }
   ((WheelhouseIngressText *)props->item_names)[props->item_count] = uishell_placement_text(name);

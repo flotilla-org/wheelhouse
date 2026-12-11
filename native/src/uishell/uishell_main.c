@@ -195,6 +195,9 @@ frame(void)
     // assistive tool, wants it.
     B32 accessible = uishell_accesskit_frame_begin();
     uishell_placement_annotating = (accessible || (uishell_ingress != 0 && wheelhouse_ingress_automation_placement_wanted(uishell_ingress)));
+    // Forgotten at frame end too; here as well, so no path that skipped
+    // that end leaves walks into an arena since cleared.
+    uishell_placement_walks = 0;
     // A read is answered by a built frame, and a bare wake builds none.
     if(uishell_ingress != 0 && wheelhouse_ingress_automation_read_pending(uishell_ingress)) { rd_request_frame(); }
     uishell_capture_frame_begin();
