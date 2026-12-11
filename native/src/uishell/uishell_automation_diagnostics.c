@@ -52,15 +52,27 @@ global UIShell_AutomationDiagnostic uishell_automation_diagnostic;
 // Each checked to send exactly one event, but the move away from the
 // terminal's workspace: its preview then draws the hidden terminal at
 // another size, a second change of its own.
-read_only global char *uishell_automation_actions[] =
+typedef enum UIShell_AutomationAction
 {
-  "splitting a panel",
-  "switching tabs",
-  "renaming a workspace",
-  "focusing another panel",
-  "resizing a terminal",
-  0,
-  "switching the shown workspace",
+  UIShell_AutomationAction_Split,
+  UIShell_AutomationAction_SwitchTab,
+  UIShell_AutomationAction_Rename,
+  UIShell_AutomationAction_Focus,
+  UIShell_AutomationAction_Resize,
+  UIShell_AutomationAction_LeaveTerminal,
+  UIShell_AutomationAction_SwitchShown,
+  UIShell_AutomationAction_COUNT,
+} UIShell_AutomationAction;
+
+read_only global char *uishell_automation_actions[UIShell_AutomationAction_COUNT] =
+{
+  [UIShell_AutomationAction_Split] = "splitting a panel",
+  [UIShell_AutomationAction_SwitchTab] = "switching tabs",
+  [UIShell_AutomationAction_Rename] = "renaming a workspace",
+  [UIShell_AutomationAction_Focus] = "focusing another panel",
+  [UIShell_AutomationAction_Resize] = "resizing a terminal",
+  [UIShell_AutomationAction_LeaveTerminal] = 0,
+  [UIShell_AutomationAction_SwitchShown] = "switching the shown workspace",
 };
 
 // A GET of the event stream on this instance's endpoint, read as it comes.
@@ -133,9 +145,9 @@ uishell_automation_diagnostic_act(UIShell_AutomationDiagnostic *d, RD_WindowStat
   switch(d->action)
   {
     // The panel beside the terminal's, so the terminal keeps its size.
-    case 0: rd_fixture_split(d->leaf, Dir2_Down); break;
-    case 1: rd_fixture_select(d->other, 1); break;
-    case 2:
+    case UIShell_AutomationAction_Split: rd_fixture_split(d->leaf, Dir2_Down); break;
+    case UIShell_AutomationAction_SwitchTab: rd_fixture_select(d->other, 1); break;
+    case UIShell_AutomationAction_Rename:
     {
       // As Workspace Settings renames it: it writes the label's eval space.
       E_Space space = rd_eval_space_from_cfg(shown);
@@ -143,15 +155,15 @@ uishell_automation_diagnostic_act(UIShell_AutomationDiagnostic *d, RD_WindowStat
       String8 name = str8_lit("Renamed");
       rd_eval_space_write(space, name.str, r1u64(0, name.size));
     } break;
-    case 3: rd_panel_focus_mark(d->leaf); break;
-    case 4:
+    case UIShell_AutomationAction_Focus: rd_panel_focus_mark(d->leaf); break;
+    case UIShell_AutomationAction_Resize:
     {
       // A bigger font: fewer rows and columns in the same panel.
       RD_ViewAddress terminal = rd_view_address_from_cfg(d->terminal);
       UIShell_RegsScope(.window = ws->cfg_id, .view = terminal, .tab = terminal) { uishell_dispatch_font_command(str8_lit("inc_view_font_size")); }
     } break;
-    case 5: ws->root_controlled_split_selected_workspace_id = d->owners[1]; break;
-    case 6: ws->root_controlled_split_selected_workspace_id = d->owners[2]; break;
+    case UIShell_AutomationAction_LeaveTerminal: ws->root_controlled_split_selected_workspace_id = d->owners[1]; break;
+    case UIShell_AutomationAction_SwitchShown: ws->root_controlled_split_selected_workspace_id = d->owners[2]; break;
   }
   // A command runs before the frame's UI, where the window commits its
   // arrangements to its Core; this runs after it, so it commits them now.
@@ -251,7 +263,7 @@ uishell_automation_diagnostics(RD_WindowState *ws)
       // A terminal is sized only once its session is ready, which a build
       // without a VT engine never makes: there is no size to change.
       UIShell_TerminalViewState *tv = rd_view_state_from_view(rd_view_address_from_cfg(d->terminal), 0)->user_data;
-      d->skipped = d->action == 4 && (tv == 0 || tv->cols == 0);
+      d->skipped = d->action == UIShell_AutomationAction_Resize && (tv == 0 || tv->cols == 0);
       uishell_automation_diagnostic_act(d, ws);
       d->quiet = 0;
     } break;
