@@ -168,13 +168,11 @@ uishell_automation_placement_ready(B32 wanted)
 global U64 uishell_automation_semantic_builds = 0;
 global B32 uishell_automation_unstamped = 0;
 
-// The input stamp (#922): every counter the Semantic Tree's inputs move.
-// The config tree's generation covers the windows, the automation setting,
-// Views' settings (a terminal's session, a Slot's wait) and the focused
-// panel; the arrangement version every live arrangement, and so a panel's
-// Selected View; the terminal generation each terminal's session and size.
-// Each window adds its Core's stamp and the workspace it shows. Rust hashes
-// them; nothing here allocates.
+// The Semantic Tree is built only when this moves (#922), so it must take a
+// counter for every input observe reads. Some aren't obvious: the config
+// generation carries a Slot's wait (a View setting) and the focused panel,
+// and the arrangement version each panel's Selected View. It runs every
+// frame a stream is open, so it must not allocate.
 internal U64
 uishell_automation_stamp(void *unused)
 {
