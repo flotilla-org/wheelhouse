@@ -775,4 +775,5 @@ uishell_automation_frame_end(void)
     .capture = uishell_capture_take,
   };
   wheelhouse_ingress_automation(uishell_ingress, &host);
+  uishell_capture_release();
 }

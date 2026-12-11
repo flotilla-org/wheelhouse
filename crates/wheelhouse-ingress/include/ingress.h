@@ -299,55 +299,51 @@ typedef struct {
 // (422 for a refusal) and why in reason, which need last only the call; NULL
 // applies none.
 //
-// Images (GET /v1/observed/image, #882; capture.rs). On the window path,
-// capture reads back a window's passes, as its frame drew them, once its
-// camera is still. On the workspace path, a frame renders the workspace
-// wanted (wheelhouse_ingress_capture_wanted) again offscreen: it gives
-// capture_locate its annotated boxes, the workspace's own first, in the
-// workspace's coordinates, and renders the crop it answers at the size it
-// says, with placeholders for sensitive boxes; capture then reads that back.
-// capture writes the pixels to out, whose bytes need last only the call,
-// and returns WHEELHOUSE_CAPTURED, _NOT_NOW (a camera flight, or nothing
-// rendered this frame) or _GONE (no such window). NULL captures nothing.
+// Images (GET /v1/observed/image, #882; capture.rs). At a frame's start,
+// capture_wanted names the window or workspace an image wants walked. The
+// frame gives capture_locate that one's annotated boxes, its own first (a
+// workspace's in its own coordinates), and renders the crop it answers at
+// the size it says, through the capture walk, with placeholders for
+// sensitive boxes; capture then reads that back. capture writes the pixels
+// and what the walk blanked to out, whose bytes need last only the call,
+// and returns WHEELHOUSE_CAPTURED, or _NOT_NOW when this frame rendered
+// nothing. NULL captures nothing.
 #define WHEELHOUSE_READBACK_RGBA8 1u
 #define WHEELHOUSE_READBACK_BGRA8 2u
+// A rect in the walk's logical pixels.
+typedef struct {
+  float x0, y0, x1, y1;
+} WheelhouseIngressCaptureRect;
 typedef struct {
   uint32_t width, height, format;
   const uint8_t *data;
   size_t len;
-  // Its pixels per logical pixel.
-  float scale;
-  // A window's: what it draws that no annotated box places (a workspace's
-  // preview, a View being dragged), blanked whole. Needs last only the call.
-  const struct WheelhouseIngressCaptureCover *covers;
+  // The annotated boxes drawn as placeholders, inside previews too: their
+  // records, each with parent WHEELHOUSE_PLACEMENT_ROOT.
+  const WheelhouseIngressPlacementNode *blanked;
+  size_t blanked_count;
+  // Boxes blanked that no annotated box places (a preview that couldn't be
+  // walked, a View dragged).
+  const WheelhouseIngressCaptureRect *covers;
   size_t cover_count;
+  // More were blanked than fit: the node asked for is listed as holding them.
+  uint32_t overflowed;
 } WheelhouseIngressReadback;
-// A cover: its rect in logical pixels, and its placeholder's label and
-// colour (0xRRGGBBAA).
-typedef struct WheelhouseIngressCaptureCover {
-  float x0, y0, x1, y1;
-  WheelhouseIngressText label;
-  uint32_t color;
-} WheelhouseIngressCaptureCover;
 #define WHEELHOUSE_CAPTURE_WINDOW 1u
 #define WHEELHOUSE_CAPTURE_WORKSPACE 2u
-typedef struct {
-  uint32_t kind;
-  uint8_t window[16];
-} WheelhouseIngressCaptureTarget;
 #define WHEELHOUSE_CAPTURE_NOT_NOW 0u
 #define WHEELHOUSE_CAPTURED 1u
-#define WHEELHOUSE_CAPTURE_GONE 2u
-// The crop, in logical pixels in the workspace's coordinates, and the
-// image's size in pixels.
+// The crop, in logical pixels in the walk's coordinates, and the image's
+// size in pixels.
 typedef struct {
   float x0, y0, x1, y1;
   uint32_t width, height;
 } WheelhouseIngressCaptureCrop;
-extern uint32_t wheelhouse_ingress_capture_wanted(const WheelhouseIngress *, uint8_t (*workspace)[16]);
+// WHEELHOUSE_CAPTURE_WINDOW or _WORKSPACE with its ID in id, or 0.
+extern uint32_t wheelhouse_ingress_capture_wanted(const WheelhouseIngress *, uint8_t (*id)[16]);
 // 1 with what to render in crop, or 0: nothing to render (the node isn't
-// among the boxes, and the request has been answered). finest is the
-// workspace's device pixels per logical pixel.
+// among the boxes or its window shows none of it, and the request will be
+// answered). finest is the walk's device pixels per logical pixel.
 extern uint32_t wheelhouse_ingress_capture_locate(const WheelhouseIngress *, const WheelhouseIngressPlacementNode *nodes,
   size_t count, float finest, WheelhouseIngressCaptureCrop *crop);
 typedef struct {
@@ -360,7 +356,7 @@ typedef struct {
   uint32_t (*settle)(void *context, uint64_t ticket, WheelhouseIngressText *reason);
   uint32_t (*apply)(void *context, const WheelhouseIngressIntent *intent, WheelhouseIngressIntentApplied *applied,
     WheelhouseIngressText *reason);
-  uint32_t (*capture)(void *context, const WheelhouseIngressCaptureTarget *target, WheelhouseIngressReadback *out);
+  uint32_t (*capture)(void *context, WheelhouseIngressReadback *out);
 } WheelhouseIngressAutomationHost;
 extern void wheelhouse_ingress_automation(WheelhouseIngress *, const WheelhouseIngressAutomationHost *);
 extern void wheelhouse_ingress_stop(WheelhouseIngress *);

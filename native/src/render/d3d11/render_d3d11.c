@@ -1994,13 +1994,6 @@ r_window_submit(WM_Window window, R_Handle window_equip, R_PassList *passes)
 }
 
 r_hook R_Readback
-r_pass_list_readback_scaled(Arena *arena, Vec2S32 size, F32 backing_scale, R_PassList *passes)
-{
-  // Windows windows lay out in pixels: the backing scale is always 1.
-  return r_pass_list_readback(arena, size, passes);
-}
-
-r_hook R_Readback
 r_pass_list_readback(Arena *arena, Vec2S32 size, R_PassList *passes)
 {
   R_Readback result = {0};

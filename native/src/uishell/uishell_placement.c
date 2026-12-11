@@ -123,16 +123,40 @@ uishell_placement_annotate_tab_strip(UI_Box *box, RD_PanelAddress panel)
 
 internal B32 uishell_automation_terminal_text(void);
 
-// Whether an image blanks a View of this Renderer (#882): terminals, unless
-// `automation_terminal_text: screen` lets their screens be read, and
-// content from other processes (Jackstay surfaces, porthole and web pages).
-// Another Renderer is sensitive by being named here.
-internal B32
-uishell_placement_view_sensitive(String8 renderer)
+// What a View of this Renderer draws that an image may not show (#882): a
+// terminal's screen, or another process's pixels (Jackstay surfaces,
+// porthole and web pages). Another Renderer is sensitive by being named.
+internal UI_BoxFlags
+uishell_placement_content(String8 renderer)
 {
   if(str8_match(renderer, str8_lit("terminal"), 0) || str8_match(renderer, str8_lit("terminal_fixture"), 0))
-  { return !uishell_automation_terminal_text(); }
-  return str8_match(renderer, str8_lit("jackstay"), 0) || str8_match(renderer, str8_lit("web"), 0);
+  { return UI_BoxFlag_TerminalContent; }
+  if(str8_match(renderer, str8_lit("jackstay"), 0) || str8_match(renderer, str8_lit("web"), 0))
+  { return UI_BoxFlag_ForeignContent; }
+  return 0;
+}
+
+// What an image may read: `automation_terminal_text: screen` gives it
+// terminals' screens. Nothing gives it another process's pixels.
+typedef enum UIShell_Access
+{
+  UIShell_Access_Placeholders,
+  UIShell_Access_Screens,
+} UIShell_Access;
+
+internal UIShell_Access
+uishell_access(void)
+{
+  return uishell_automation_terminal_text() ? UIShell_Access_Screens : UIShell_Access_Placeholders;
+}
+
+// The one place that says whether an image blanks a box: the Placement
+// Tree's `sensitive` state and the capture walk both ask it.
+internal B32
+uishell_sensitive(UI_BoxFlags content, UIShell_Access access)
+{
+  if(content & UI_BoxFlag_ForeignContent) { return 1; }
+  return (content & UI_BoxFlag_TerminalContent) && access != UIShell_Access_Screens;
 }
 
 // A terminal View's size once drawn (uishell_views.c, after this file).
@@ -155,13 +179,12 @@ uishell_placement_placeholder(WheelhouseIngressPlacementProps *props, RD_ViewAdd
   props->placeholder_color = u32_from_rgba(ui_color_from_name(str8_lit("background")));
 }
 
-// A View drawn where no node places it (a floating View, one dragged, one
-// its address can't name): an image of the window blanks `box` whole if
-// the View's Renderer is sensitive.
+// What `box` draws of `view`, for the capture walk: a View no node
+// places too (a floating View, one dragged, one its address can't name).
 internal void
-uishell_placement_mark_sensitive(UI_Box *box, CFG_Node *view)
+uishell_placement_mark_content(UI_Box *box, CFG_Node *view)
 {
-  if(!ui_box_is_nil(box) && view != &cfg_nil_node && uishell_placement_view_sensitive(view->string)) { box->flags |= UI_BoxFlag_Sensitive; }
+  if(!ui_box_is_nil(box) && view != &cfg_nil_node) { box->flags |= uishell_placement_content(view->string); }
 }
 
 // A View, `@previous` included; one on a transient host isn't durable, and
@@ -173,16 +196,13 @@ uishell_placement_annotate_view(UI_Box *box, RD_ViewAddress view, UI_AnnotationF
   U32 owner = (view.owner == RD_ViewOwnerKind_Workspace ? WHEELHOUSE_AUTOMATION_OWNER_WORKSPACE :
                view.owner == RD_ViewOwnerKind_Window ? WHEELHOUSE_AUTOMATION_OWNER_WINDOW : WHEELHOUSE_AUTOMATION_OWNER_NONE);
   CFG_Node *cfg = rd_cfg_from_view(view);
-  if(owner == WHEELHOUSE_AUTOMATION_OWNER_NONE || cfg == &cfg_nil_node)
-  {
-    uishell_placement_mark_sensitive(box, cfg);
-    return;
-  }
+  uishell_placement_mark_content(box, cfg);
+  if(owner == WHEELHOUSE_AUTOMATION_OWNER_NONE || cfg == &cfg_nil_node) { return; }
   WheelhouseIngressPlacementNode *node = uishell_placement_node(WHEELHOUSE_PLACEMENT_VIEW, owner, view.id);
   node->id.view.key = uishell_placement_copy(rd_view_key_from_cfg(cfg, 0));
   node->id.view.previous = (view.instance == RD_ViewInstance_Previous);
   WheelhouseIngressPlacementProps *props = uishell_placement_props(node, !uishell_workspace_id_is_zero(view.id));
-  if(uishell_placement_view_sensitive(cfg->string))
+  if(uishell_sensitive(box->flags, uishell_access()))
   {
     flags |= UI_AnnotationFlag_Sensitive;
     uishell_placement_placeholder(props, view, cfg);

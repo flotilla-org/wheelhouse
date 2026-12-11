@@ -374,8 +374,9 @@ typedef U64 UI_BoxFlags;
 # define UI_BoxFlag_Debug                     (UI_BoxFlags)(1ull<<53)
 // With Clip: clip to the rect itself, rather than one pixel inside it.
 # define UI_BoxFlag_ClipToRect                (UI_BoxFlags)(1ull<<59)
-//- an image of its window blanks it whole: it draws a sensitive View no annotated box places (one floating or dragged)
-# define UI_BoxFlag_Sensitive                 (UI_BoxFlags)(1ull<<60)
+//- what a box draws, as an image's capture walk asks (uishell_sensitive): a terminal's screen; another process's pixels
+# define UI_BoxFlag_TerminalContent          (UI_BoxFlags)(1ull<<60)
+# define UI_BoxFlag_ForeignContent           (UI_BoxFlags)(1ull<<61)
 
 //- rjf: bundles
 # define UI_BoxFlag_Clickable           (UI_BoxFlag_MouseClickable|UI_BoxFlag_KeyboardClickable)
