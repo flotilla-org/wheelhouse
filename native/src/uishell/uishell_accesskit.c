@@ -196,22 +196,13 @@ uishell_accesskit_get_object(HWND hwnd, WPARAM wparam, LPARAM lparam, LRESULT *r
 }
 #endif
 
-// At a frame's start: actions waiting are routed, and a frame runs while a
-// tool waits. Whether this frame's build annotates for a tool.
+// At a frame's start, ahead of the events it pumps: an adapter for each
+// window while the setting is on, none once it is off. Opened here, a window
+// made last frame has its adapter before any message (Windows'
+// WM_GETOBJECT) can reach it. Then actions waiting are routed, and a frame
+// runs while a tool waits. Whether this frame's build annotates for a tool.
 internal B32
 uishell_accesskit_frame_begin(void)
-{
-  if(uishell_accesskit == 0) { return 0; }
-  if(wheelhouse_accesskit_pending(uishell_accesskit)) { rd_request_frame(); }
-  wheelhouse_accesskit_drain(uishell_accesskit, uishell_accesskit_route, 0);
-  return wheelhouse_accesskit_active(uishell_accesskit) != 0;
-}
-
-// At a frame's end: an adapter for each window while the setting is on,
-// none once it is off; where each window is; and, when this frame's build
-// annotated, its tree.
-internal void
-uishell_accesskit_frame_end(B32 annotated)
 {
   if(!uishell_accessibility_enabled())
   {
@@ -220,7 +211,7 @@ uishell_accesskit_frame_end(B32 annotated)
       wheelhouse_accesskit_free(uishell_accesskit);
       uishell_accesskit = 0;
     }
-    return;
+    return 0;
   }
   if(uishell_accesskit == 0)
   {
@@ -229,6 +220,24 @@ uishell_accesskit_frame_end(B32 annotated)
     w32_wm_get_object_hook = uishell_accesskit_get_object;
 #endif
   }
+  for(RD_WindowState *ws = rd_state->first_window_state; ws != &rd_nil_window_state; ws = ws->order_next)
+  {
+    WheelhouseAccessKitWindow spec = {.key = ws->cfg_id, .handle = uishell_accesskit_handle(ws)};
+    UIShell_WindowId id = uishell_placement_window_id(ws);
+    MemoryCopy(spec.id, id.v, sizeof(spec.id));
+    wheelhouse_accesskit_open(uishell_accesskit, &spec);
+  }
+  if(wheelhouse_accesskit_pending(uishell_accesskit)) { rd_request_frame(); }
+  wheelhouse_accesskit_drain(uishell_accesskit, uishell_accesskit_route, 0);
+  return wheelhouse_accesskit_active(uishell_accesskit) != 0;
+}
+
+// At a frame's end: where each window is; when this frame's build
+// annotated, its tree; and no adapter for a window gone.
+internal void
+uishell_accesskit_frame_end(B32 annotated)
+{
+  if(uishell_accesskit == 0) { return; }
   Temp scratch = scratch_begin(0, 0);
   U64 count = 0;
   for(RD_WindowState *ws = rd_state->first_window_state; ws != &rd_nil_window_state; ws = ws->order_next) { count += 1; }
@@ -238,12 +247,9 @@ uishell_accesskit_frame_end(B32 annotated)
   for(RD_WindowState *ws = rd_state->first_window_state; ws != &rd_nil_window_state; ws = ws->order_next, i += 1)
   {
     keys[i] = ws->cfg_id;
-    WheelhouseAccessKitWindow spec = {.key = ws->cfg_id, .handle = uishell_accesskit_handle(ws)};
-    UIShell_WindowId id = uishell_placement_window_id(ws);
-    MemoryCopy(spec.id, id.v, sizeof(spec.id));
-    wheelhouse_accesskit_open(uishell_accesskit, &spec);
     // Placed even with no tool, so one that comes finds the window where it
-    // is; only a change reaches the adapter.
+    // is; only a change reaches the adapter. A window made this frame has
+    // none until the next begins, so this does nothing for it.
     // Under Wayland the rect is at the origin: no window knows its place.
     Rng2F32 rect = wm_rect_from_window(ws->os);
     WheelhouseAccessKitPlace place = {{rect.x0, rect.y0, rect.x1, rect.y1}, {rect.x0, rect.y0, rect.x1, rect.y1}, wm_window_is_focused(ws->os)};

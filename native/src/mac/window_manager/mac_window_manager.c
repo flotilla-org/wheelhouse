@@ -1332,7 +1332,9 @@ wm_window_presented(WM_Window handle)
 }
 
 // The window's MAC_WM_ContentView, which AccessKit subclasses to answer
-// for the window (docs/accessibility.md).
+// for the window (docs/accessibility.md). Nothing may observe the view with
+// key-value observing before AccessKit subclasses it: its adapter panics on
+// a view so observed, which aborts the app across the FFI.
 internal void *
 mac_wm_content_view(WM_Window handle)
 {
