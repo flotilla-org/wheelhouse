@@ -475,15 +475,30 @@ fn live_rows(sidebar: &Sidebar) -> Vec<(WorkspaceId, Option<CloseKind>)> {
 }
 
 impl World {
-    /// An edit to a registered workspace's content, as a host commits one:
-    /// rename it, add or remove a slot, commit an arrangement of its slots,
-    /// or let time pass.
+    /// An edit to what workspaces' Semantic Trees show: a registered
+    /// workspace renamed, a slot added or removed, an arrangement of its
+    /// slots committed; time passing, the default group moving, or a
+    /// subject's label changing.
     fn edit_content(&mut self, tc: &TestCase) {
         let registered: Vec<WorkspaceId> = self.registered().collect();
         let pick = |len: usize| tc.draw(gs::integers::<usize>().max_value(len.max(1) - 1));
         let Some(&id) = registered.get(pick(registered.len())) else { return };
         let slots: Vec<String> = self.sidebar.slots(id).unwrap().into_iter().map(|slot| slot.key).collect();
-        match tc.draw(gs::integers::<u8>().max_value(4)) {
+        match tc.draw(gs::integers::<u8>().max_value(6)) {
+            5 => {
+                // Another group becomes the default, where workspaces whose
+                // group is gone live: only the local facts change.
+                let default = &self.groups[pick(self.groups.len())];
+                for (position, group) in self.groups.iter().enumerate() {
+                    self.sidebar.set_local(local(system::GROUP, group), group_facts(position, group == default)).unwrap();
+                }
+            }
+            6 => {
+                // A subject's label changes, which names its workspaces.
+                let s = pick(SUBJECTS);
+                let label = format!("{} {}", subject_label(s), pick(2));
+                self.sidebar.apply(self.now, PROVIDER, [patch("vessel", &format!("v{s}"), vec![("display.label".into(), text(label))])]).unwrap();
+            }
             0 => {
                 let name = tc.draw(gs::booleans()).then(|| ["Mine", "Other"][pick(2)].to_owned());
                 self.sidebar.set_workspace_name(id, name).unwrap();
