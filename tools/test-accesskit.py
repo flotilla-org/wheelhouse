@@ -170,7 +170,7 @@ class AccessKitTests(unittest.TestCase):
         cls.buses.stop()
         cls.dir.cleanup()
 
-    def launch(self, name, *args):
+    def launch(self, name, *args, user=''):
         """Wheelhouse with one workspace of two terminal tabs and the
         fixture sidebar, its Automation Endpoint at a socket of its own;
         returns the socket's path and the Workspace ID."""
@@ -182,7 +182,7 @@ class AccessKitTests(unittest.TestCase):
         (dashboard / 'id').write_text(name)
         specs = [workspace_seed.terminal('read answer', '/tmp'), workspace_seed.terminal('read answer')]
         workspace = workspace_seed.seed(dashboard, root / 'presentation' / (name + '.wheelhouse'), specs, label='Accessible')
-        (root / 'user').write_text('// uishell 0.1.0 user file\n\n')
+        (root / 'user').write_text('// uishell 0.1.0 user file\n\n' + user)
         path = str(root / 'endpoint.sock')
         log = open(root / 'log', 'w+')
         self.addCleanup(log.close)
@@ -223,9 +223,9 @@ class AccessKitTests(unittest.TestCase):
                 self.fail(self.failure('no answer to ' + target))
             time.sleep(.1)
 
-    def window(self):
+    def window(self, timeout=20):
         """Wheelhouse's window, once its application is on the registry."""
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             self.assertIsNone(self.process.poll(), self.failure('Wheelhouse exited'))
             desktop = self.Atspi.get_desktop(0)
@@ -238,13 +238,14 @@ class AccessKitTests(unittest.TestCase):
                     if window is not None and window.get_role() == self.Atspi.Role.FRAME:
                         return window
             time.sleep(.2)
-        self.fail(self.failure('no window on the registry'))
+        return None
 
     def find(self, role, until=lambda nodes: nodes, timeout=20):
         """The window's nodes of `role` once `until` holds of them."""
         deadline = time.monotonic() + timeout
         while True:
             window = self.window()
+            self.assertIsNotNone(window, self.failure('no window on the registry'))
             nodes = [n for n in preorder(window) if n.get_role() == role]
             if until(nodes) or time.monotonic() > deadline:
                 return window, nodes
@@ -316,6 +317,12 @@ class AccessKitTests(unittest.TestCase):
                          (Role.LIST_BOX, dialog.get_accessible_id()), dump)
         self.assertTrue(all(item.get_name() for item in items), dump)
         self.assertTrue(any('/item/command/' in (item.get_accessible_id() or '') for item in items), dump)
+
+    def test_accessibility_off_offers_no_tree(self):
+        path, _ = self.launch('off', user='accessibility: "off"\n')
+        # Once the endpoint answers, frames have run: an adapter would be on the registry.
+        self.get(path, '/v1/observed/semantic')
+        self.assertIsNone(self.window(timeout=3), self.failure('a window with accessibility off'))
 
 
 if __name__ == '__main__':
