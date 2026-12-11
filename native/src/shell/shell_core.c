@@ -9284,9 +9284,10 @@ rd_window_frame(void)
             UI_Box *view_contents_container = ui_build_box_from_stringf(UI_BoxFlag_DrawBorder|UI_BoxFlag_Clip, "###view_contents_container");
             UI_Parent(view_contents_container) UI_WidthFill
             {
+              WheelhouseIngressPlacementProps *outer_items = uishell_placement_items;
               uishell_placement_items = overlay;
               rd_view_ui(rect);
-              uishell_placement_items = 0;
+              uishell_placement_items = outer_items;
             }
           }
           
