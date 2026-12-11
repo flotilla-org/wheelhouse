@@ -141,7 +141,6 @@ pub struct Props {
     pub role: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<Terminal>,
-    /// A View's Slot's wait, as the frontend that built the View has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait: Option<Wait>,
     /// A window's top left on its screen.
@@ -194,10 +193,8 @@ pub struct Terminal {
     pub cursor: Option<Cursor>,
 }
 
-/// Why a View's Slot isn't attached, if it isn't. Clients key on `state`
-/// (and, with #918, a reason code), never on the words: `title` and
-/// `detail` are the placeholder's, as drawn, only while one shows, and will
-/// be localised (#557).
+/// Clients key on `state` (and, with #918, a reason code), never on the
+/// words: they are the placeholder's, as drawn, and will be localised (#557).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wait {
     pub state: WaitState,
@@ -212,11 +209,8 @@ pub struct Wait {
 #[serde(rename_all = "lowercase")]
 pub enum WaitState {
     None,
-    /// Its provider hasn't said what it is, or how to reach it, yet.
     Unavailable,
-    /// Its provider is holding it.
     Held,
-    /// Updating to it failed; it waits for the user to retry.
     Failed,
 }
 

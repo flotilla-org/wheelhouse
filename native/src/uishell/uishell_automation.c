@@ -93,7 +93,9 @@ uishell_automation_session(Arena *arena, CFG_Node *view, UIShell_TerminalViewSta
 }
 
 // A Slot's View's wait, as its Slot Host has it this frame, with the
-// placeholder's words while it draws one (wh_slot_host_ui).
+// placeholder's words while it draws one (wh_slot_host_ui). Every tab pays
+// for this, but only on frames a client wants the tree for: the observer
+// isn't called otherwise.
 internal void
 uishell_automation_wait(Arena *arena, WheelhouseIngressAutomationBuild *out, RD_ViewAddress address, CFG_Node *view)
 {
@@ -701,11 +703,11 @@ uishell_automation_apply(void *unused, const WheelhouseIngressIntent *in, Wheelh
       uishell_sidebar_labels_invalidate(state);
       char *error = 0;
       // The Core activates a subject no row shows by asking to inspect it,
-      // which changes nothing a client can see: refuse it here instead. An
-      // entity the Core can't read is refused the same way, deliberately.
-      if(intent.kind == WHEELHOUSE_INTENT_ACTIVATE && !wheelhouse_entity_has_row(state->core, intent.entity, 0))
+      // which changes nothing a client can see: refuse it here instead.
+      if(intent.kind == WHEELHOUSE_INTENT_ACTIVATE && !wheelhouse_entity_has_row(state->core, intent.entity, &error))
       {
-        why = push_str8f(scratch.arena, "no row shows %S %S", uishell_automation_string(in->entity_kind), uishell_automation_string(in->entity_id));
+        why = error ? push_str8_copy(scratch.arena, str8_cstring(error)) :
+                      push_str8f(scratch.arena, "no row shows %S %S", uishell_automation_string(in->entity_kind), uishell_automation_string(in->entity_id));
       }
       else if(wheelhouse_apply_intent(state->core, &intent, request, &error) == WHEELHOUSE_INTENT_ACCEPTED)
       {
