@@ -768,13 +768,19 @@ pub struct LevelMenuItemView {
 /// gave; empty: the top level), and return how many items it has: Show
 /// filters, then orders, then Reset (sidebar-rules.md, decision 10). Its
 /// items stay readable, and choosable, until the next call; read it again
-/// as a menu opens, since a choice is what the item said when read.
+/// as a menu opens, since a choice is what the item said when read. Asked
+/// again with nothing changed, it allocates nothing.
 #[no_mangle]
 pub unsafe extern "C" fn wheelhouse_level_menu(h: *mut WheelhouseCore, key: Text, error_out: *mut *mut c_char) -> usize {
     run(h, error_out, |h| {
-        let text = key.read()?;
-        let key = if text.is_empty() { PlacementKey::default() } else { decode_key(&text)? };
+        let text = key.borrow()?;
+        let revision = h.sidebar.revision();
+        if h.level_menu_at.as_ref().is_some_and(|(at, seen)| at == text && *seen == revision) {
+            return Ok(h.level_menu.len());
+        }
+        let key = if text.is_empty() { PlacementKey::default() } else { decode_key(text)? };
         h.level_menu = h.sidebar.level_menu(&key);
+        h.level_menu_at = Some((text.to_owned(), revision));
         Ok(h.level_menu.len())
     })
     .unwrap_or(0)

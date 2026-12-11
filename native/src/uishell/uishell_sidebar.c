@@ -3096,6 +3096,21 @@ uishell_sidebar_level_menu_read(UIShell_SidebarState *state, UIShell_SidebarNode
   return count;
 }
 
+// A row menu's width with its level's view items in it, each as drawn.
+internal F32
+uishell_sidebar_level_menu_width(UIShell_SidebarState *state, UIShell_SidebarNode node, F32 row_width)
+{
+  String8 labels[16];
+  U64 count = Min(uishell_sidebar_level_menu_read(state, node), ArrayCount(labels));
+  for(U64 i = 0; i < count; i++)
+  {
+    WheelhouseLevelMenuItem item = {0};
+    wheelhouse_level_menu_item(state->core, i, &item);
+    labels[i] = push_str8f(ui_build_arena(), "\xe2\x9c\x93 %S", uishell_sidebar_string(item.label));
+  }
+  return Max(row_width, uishell_sidebar_menu_width(labels, count));
+}
+
 internal void
 uishell_sidebar_level_menu_buttons(UIShell_SidebarState *state, UIShell_SidebarNode node)
 {
@@ -3201,7 +3216,7 @@ uishell_sidebar_entry_signal(UIShell_SidebarState *state, RD_WindowState *ws,
     // reordered. New workspace is the header's +.
     UI_Key menu_key = ui_key_from_stringf(sig.box->key, "project_menu");
     String8 items_loop = uishell_sidebar_project_items_loop(state, node_index);
-    UIShell_SidebarMenu(menu_key, uishell_sidebar_row_menu_width(node, close_kind))
+    UIShell_SidebarMenu(menu_key, uishell_sidebar_level_menu_width(state, node, uishell_sidebar_row_menu_width(node, close_kind)))
     {
       if(close_kind != UIShell_SidebarCloseKind_None && ui_clicked(ui_button(uishell_sidebar_close_label(close_kind))))
       { uishell_sidebar_close_workspace(ws, node, close_kind); ui_ctx_menu_close(); }
@@ -3218,7 +3233,7 @@ uishell_sidebar_entry_signal(UIShell_SidebarState *state, RD_WindowState *ws,
   else if(subject)
   {
     UI_Key menu_key = ui_key_from_stringf(sig.box->key, "subject_menu");
-    UIShell_SidebarMenu(menu_key, uishell_sidebar_row_menu_width(node, close_kind))
+    UIShell_SidebarMenu(menu_key, uishell_sidebar_level_menu_width(state, node, uishell_sidebar_row_menu_width(node, close_kind)))
     {
       // As a workspace row's, it leads with the close the core chooses.
       if(close_kind != UIShell_SidebarCloseKind_None && ui_clicked(ui_button(uishell_sidebar_close_label(close_kind))))
@@ -5318,11 +5333,12 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
             }
             UIShell_SidebarCloseKind close = uishell_sidebar_close_kind(node);
             // A header's menu is a right-click on it, or ⋯ in its status slot
-            // as a row's is: a group's, or a project's workspace's while that
-            // has an item (uishell_sidebar_entry_signal builds them).
+            // as a row's is: a group's, or a project's (its workspace's items
+            // and its level's view; uishell_sidebar_entry_signal builds them).
+            // Whether a project's has items is asked only as ⋯ is clicked, so
+            // an idle frame asks the core nothing.
             String8 items_loop = project_header ? uishell_sidebar_project_items_loop(state, i) : str8_zero();
-            B32 header_menu = local_header ||
-              (project_header && (close != UIShell_SidebarCloseKind_None || (items_loop.size && uishell_sidebar_order_saved(state, items_loop))));
+            B32 header_menu = local_header || project_header;
             UI_Key menu_key = ui_key_from_stringf(r.row->key, local_header ? "group_menu" : project_header ? "project_menu" :
                                                   uishell_sidebar_is_subject(node) ? "subject_menu" : "workspace_menu");
             r.menu = project ? header_menu : (close != UIShell_SidebarCloseKind_None || uishell_sidebar_is_subject(node));
@@ -5350,8 +5366,12 @@ uishell_sidebar_render(Rng2F32 rect, UIShell_ControlledSplit *split, UIShell_Sid
               CFG_Node *window = cfg_node_from_id(ws->cfg_id);
               UIShell_LocalGroup *group = local_header ? uishell_sidebar_local_group(window, uishell_sidebar_string(node.entity.id)) : 0;
               F32 width = local_header ? uishell_sidebar_local_menu_width(state, window, 0, group) : uishell_sidebar_row_menu_width(node, close);
+              if(project_header || uishell_sidebar_is_subject(node)) { width = uishell_sidebar_level_menu_width(state, node, width); }
+              // An empty menu doesn't open.
+              B32 items = !project_header || close != UIShell_SidebarCloseKind_None ||
+                (items_loop.size && uishell_sidebar_order_saved(state, items_loop)) || uishell_sidebar_level_menu_read(state, node);
               state->confirm_delete = 0;
-              ui_ctx_menu_open(menu_key, r.more.box->key, v2f32(dim_2f32(r.more.box->rect).x-width, dim_2f32(r.more.box->rect).y));
+              if(items) { ui_ctx_menu_open(menu_key, r.more.box->key, v2f32(dim_2f32(r.more.box->rect).x-width, dim_2f32(r.more.box->rect).y)); }
             }
             // Project cards already stop short of the margin.
             ui_spacer(ui_px(4.f+(owner == WHEELHOUSE_NONE ? side_margin : 0), 1));
