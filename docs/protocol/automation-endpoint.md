@@ -350,9 +350,12 @@ reads about to where it is on screen, and interpret a screenshot.
   what has been typed into it. Its visible items aren't placed yet.
 - **The overview,** while it shows, is a `tile` per workspace, with
   `props.workspace` and its bounds after the camera, the current one
-  `selected`; its workspaces' panels aren't placed. While the camera is in
-  a flight, a window is reported as it was before it, so neither bounds
-  nor the generation move until the camera settles.
+  `selected`; its workspaces' panels aren't placed.
+- **Camera flights.** While a window's camera is in a flight, the window is
+  reported with its last still placement, bounds included, and the
+  generation holds until the camera settles. A window not yet seen still
+  is reported without bounds. Actions name their targets by ID, not
+  pixels, so bounds that lag a flight don't affect them.
 
 ```json
 {
