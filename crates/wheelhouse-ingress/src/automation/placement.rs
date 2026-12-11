@@ -11,7 +11,7 @@
 use wheelhouse_core::{
     automation::{
         placement::{nest, strip_bounds, tab_strip_id, Placed},
-        Bounds, Kind, Node, PanelAddress, Point, State, ViewAddress, ViewOwner,
+        Bounds, Kind, Node, PanelAddress, Placeholder, Point, State, ViewAddress, ViewOwner,
     },
     presentation::Role,
     EntityRef, WorkspaceId,
@@ -19,7 +19,7 @@ use wheelhouse_core::{
 
 use crate::{
     text, PlacementNode, PlacementProps, Text, AUTOMATION_OWNER_WINDOW, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ACTIVE, PLACEMENT_FOCUSED,
-    PLACEMENT_ROOT, PLACEMENT_SELECTED, PLACEMENT_VISIBLE,
+    PLACEMENT_ROOT, PLACEMENT_SELECTED, PLACEMENT_SENSITIVE, PLACEMENT_VISIBLE,
 };
 
 pub const PLACEMENT_WINDOW: u32 = 1;
@@ -33,11 +33,12 @@ pub const PLACEMENT_CARD: u32 = 8;
 pub const PLACEMENT_OVERLAY: u32 = 9;
 pub const PLACEMENT_TILE: u32 = 10;
 
-const STATES: [(u32, State); 4] = [
+const STATES: [(u32, State); 5] = [
     (PLACEMENT_VISIBLE, State::Visible),
     (PLACEMENT_ACTIVE, State::Active),
     (PLACEMENT_FOCUSED, State::Focused),
     (PLACEMENT_SELECTED, State::Selected),
+    (PLACEMENT_SENSITIVE, State::Sensitive),
 ];
 
 /// The node kind a `PLACEMENT_*` code names.
@@ -268,6 +269,8 @@ unsafe fn put_props(p: &PlacementProps, out: &mut Vec<u8>) -> Option<()> {
     for v in [p.screen_x, p.screen_y, p.scale] {
         out.extend_from_slice(&v.to_ne_bytes());
     }
+    put_str(out, str_of(&p.placeholder)?)?;
+    put_u32(out, p.placeholder_color);
     Some(())
 }
 
@@ -383,6 +386,10 @@ fn records(bytes: &[u8]) -> Option<Vec<Placed>> {
                 node.props.screen_origin = Some(Point { x: f64::from(x), y: f64::from(y) });
                 node.props.scale = Some(f64::from(scale));
             }
+            let (label, color) = (r.str()?, r.u32()?);
+            if node.state.contains(&State::Sensitive) {
+                node.props.placeholder = Some(Placeholder { label: label.to_owned(), color: color.to_be_bytes() });
+            }
         }
         placed.push(Placed { node, parent: (parent != u32::MAX).then_some(parent as usize) });
     }
@@ -455,16 +462,32 @@ impl Frames {
     /// The last frame's tree, each window a root; `None` for bytes that
     /// don't read back, which [`Walks`] never holds.
     pub fn decode(&self) -> Option<Vec<Node>> {
-        let mut r = Reader(&self.last);
-        let mut windows = Vec::new();
-        while !r.0.is_empty() {
-            let (_, bounded, body) = r.segment()?;
-            let mut nested = nest(records(body)?).ok()?;
-            if !bounded {
-                nested.iter_mut().for_each(strip_bounds);
-            }
-            windows.extend(nested);
-        }
-        Some(windows)
+        decode(&self.last)
     }
+}
+
+/// [`Walks`]' bytes as nodes, each walk's roots in turn.
+fn decode(bytes: &[u8]) -> Option<Vec<Node>> {
+    let mut r = Reader(bytes);
+    let mut roots = Vec::new();
+    while !r.0.is_empty() {
+        let (_, bounded, body) = r.segment()?;
+        let mut nested = nest(records(body)?).ok()?;
+        if !bounded {
+            nested.iter_mut().for_each(strip_bounds);
+        }
+        roots.extend(nested);
+    }
+    Some(roots)
+}
+
+/// One walk's records as nodes, read as [`Walks::push`] reads them: for a
+/// walk wanted now, not kept across frames.
+///
+/// # Safety
+/// As [`Walks::push`].
+pub unsafe fn nodes(records: &[PlacementNode]) -> Vec<Node> {
+    let mut walk = Walks::default();
+    walk.push(records, true);
+    decode(walk.bytes()).unwrap_or_default()
 }

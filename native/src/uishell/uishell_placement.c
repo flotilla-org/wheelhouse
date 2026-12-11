@@ -59,15 +59,6 @@ uishell_placement_annotate(UI_Box *box, WheelhouseIngressPlacementNode *node, UI
   ui_box_equip_annotation(box, &annotation);
 }
 
-// Nothing under `box` is placed: a workspace built only for its preview.
-internal void
-uishell_placement_hide(UI_Box *box)
-{
-  if(!uishell_placement_annotating || ui_box_is_nil(box)) { return; }
-  UI_Annotation annotation = {.flags = UI_AnnotationFlag_Hidden};
-  ui_box_equip_annotation(box, &annotation);
-}
-
 internal UIShell_WindowId
 uishell_placement_window_id(RD_WindowState *ws)
 {
@@ -91,6 +82,9 @@ uishell_placement_annotate_window(UI_Box *box, RD_WindowState *ws)
   uishell_placement_annotate(box, node, wm_window_is_focused(ws->os) ? UI_AnnotationFlag_Active : 0);
 }
 
+// A workspace; with UI_AnnotationFlag_Hidden, one built only for its
+// preview, so nothing under it is placed, though an image of it walks it
+// (ui_annotated_nodes_from_subtree).
 internal void
 uishell_placement_annotate_workspace(UI_Box *box, CFG_Node *workspace, UI_AnnotationFlags flags)
 {
@@ -127,6 +121,49 @@ uishell_placement_annotate_tab_strip(UI_Box *box, RD_PanelAddress panel)
   uishell_placement_annotate_panel_part(box, WHEELHOUSE_PLACEMENT_TAB_STRIP, panel, 0);
 }
 
+internal B32 uishell_automation_terminal_text(void);
+
+// Whether an image blanks a View of this Renderer (#882): terminals, unless
+// `automation_terminal_text: screen` lets their screens be read, and
+// content from other processes (Jackstay surfaces, porthole and web pages).
+// Another Renderer is sensitive by being named here.
+internal B32
+uishell_placement_view_sensitive(String8 renderer)
+{
+  if(str8_match(renderer, str8_lit("terminal"), 0) || str8_match(renderer, str8_lit("terminal_fixture"), 0))
+  { return !uishell_automation_terminal_text(); }
+  return str8_match(renderer, str8_lit("jackstay"), 0) || str8_match(renderer, str8_lit("web"), 0);
+}
+
+// A terminal View's size once drawn (uishell_views.c, after this file).
+internal B32 uishell_terminal_view_size(RD_ViewState *vs, U32 *cols, U32 *rows);
+
+// What an image draws over a sensitive View: its kind and name, and a
+// terminal's size once drawn, on the theme's panel background.
+internal void
+uishell_placement_placeholder(WheelhouseIngressPlacementProps *props, RD_ViewAddress view, CFG_Node *cfg)
+{
+  Arena *arena = ui_build_arena();
+  String8 name = rd_view_label_from_cfg(cfg);
+  if(name.size == 0) { name = cfg_node_child_from_string(cfg, str8_lit("cwd"))->first->string; }
+  String8 label = name.size ? push_str8f(arena, "%S \xc2\xb7 %S", cfg->string, name) : push_str8_copy(arena, cfg->string);
+  RD_ViewState *vs = rd_view_state_from_view(view, 0);
+  U32 cols = 0, rows = 0;
+  if(str8_match(cfg->string, str8_lit("terminal"), 0) && uishell_terminal_view_size(vs, &cols, &rows))
+  { label = push_str8f(arena, "%S \xc2\xb7 %u\xc3\x97%u", label, cols, rows); }
+  props->placeholder = uishell_placement_text(label);
+  props->placeholder_color = u32_from_rgba(ui_color_from_name(str8_lit("background")));
+}
+
+// A View drawn where no node places it (a floating View, one dragged, one
+// its address can't name): an image of the window blanks `box` whole if
+// the View's Renderer is sensitive.
+internal void
+uishell_placement_mark_sensitive(UI_Box *box, CFG_Node *view)
+{
+  if(!ui_box_is_nil(box) && view != &cfg_nil_node && uishell_placement_view_sensitive(view->string)) { box->flags |= UI_BoxFlag_Sensitive; }
+}
+
 // A View, `@previous` included; one on a transient host isn't durable, and
 // one its address can't name (a Dashboard's) isn't placed.
 internal void
@@ -136,11 +173,20 @@ uishell_placement_annotate_view(UI_Box *box, RD_ViewAddress view, UI_AnnotationF
   U32 owner = (view.owner == RD_ViewOwnerKind_Workspace ? WHEELHOUSE_AUTOMATION_OWNER_WORKSPACE :
                view.owner == RD_ViewOwnerKind_Window ? WHEELHOUSE_AUTOMATION_OWNER_WINDOW : WHEELHOUSE_AUTOMATION_OWNER_NONE);
   CFG_Node *cfg = rd_cfg_from_view(view);
-  if(owner == WHEELHOUSE_AUTOMATION_OWNER_NONE || cfg == &cfg_nil_node) { return; }
+  if(owner == WHEELHOUSE_AUTOMATION_OWNER_NONE || cfg == &cfg_nil_node)
+  {
+    uishell_placement_mark_sensitive(box, cfg);
+    return;
+  }
   WheelhouseIngressPlacementNode *node = uishell_placement_node(WHEELHOUSE_PLACEMENT_VIEW, owner, view.id);
   node->id.view.key = uishell_placement_copy(rd_view_key_from_cfg(cfg, 0));
   node->id.view.previous = (view.instance == RD_ViewInstance_Previous);
-  uishell_placement_props(node, !uishell_workspace_id_is_zero(view.id));
+  WheelhouseIngressPlacementProps *props = uishell_placement_props(node, !uishell_workspace_id_is_zero(view.id));
+  if(uishell_placement_view_sensitive(cfg->string))
+  {
+    flags |= UI_AnnotationFlag_Sensitive;
+    uishell_placement_placeholder(props, view, cfg);
+  }
   uishell_placement_annotate(box, node, flags);
 }
 
@@ -228,4 +274,32 @@ uishell_placement_annotate_section(UI_Box *box, RD_WindowState *ws, String8 regi
   node->id.view.key = uishell_placement_copy(region);
   node->name = uishell_placement_copy(title);
   uishell_placement_annotate(box, node, 0);
+}
+
+// A walk's records, as Rust takes them: each annotated box's record with
+// its parent, rect in points (the UI lays out in points times `layout`)
+// and state.
+internal WheelhouseIngressPlacementNode *
+uishell_placement_records(Arena *arena, UI_AnnotatedNodeArray walked, F32 layout)
+{
+  WheelhouseIngressPlacementNode *nodes = push_array(arena, WheelhouseIngressPlacementNode, walked.count);
+  layout = layout > 0 ? layout : 1.f;
+  for(U64 i = 0; i < walked.count; i++)
+  {
+    UI_AnnotatedNode *n = &walked.v[i];
+    UI_Annotation *a = n->annotation;
+    WheelhouseIngressPlacementNode *node = &nodes[i];
+    *node = *(WheelhouseIngressPlacementNode *)a->user;
+    node->parent = n->parent == max_U64 ? WHEELHOUSE_PLACEMENT_ROOT : (size_t)n->parent;
+    node->x0 = n->rect.x0/layout;
+    node->y0 = n->rect.y0/layout;
+    node->x1 = n->rect.x1/layout;
+    node->y1 = n->rect.y1/layout;
+    node->state = ((n->visible ? WHEELHOUSE_PLACEMENT_VISIBLE : 0)|
+                   (a->flags & UI_AnnotationFlag_Active ? WHEELHOUSE_PLACEMENT_ACTIVE : 0)|
+                   (a->flags & UI_AnnotationFlag_Focused ? WHEELHOUSE_PLACEMENT_FOCUSED : 0)|
+                   (a->flags & UI_AnnotationFlag_Selected ? WHEELHOUSE_PLACEMENT_SELECTED : 0)|
+                   (a->flags & UI_AnnotationFlag_Sensitive ? WHEELHOUSE_PLACEMENT_SENSITIVE : 0));
+  }
+  return nodes;
 }

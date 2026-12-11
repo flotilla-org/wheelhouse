@@ -470,6 +470,9 @@ r_hook void              r_window_end_frame(WM_Window window, R_Handle window_eq
 //- rjf: render pass submission
 r_hook void              r_window_submit(WM_Window window, R_Handle window_equip, R_PassList *passes);
 r_hook R_Readback        r_pass_list_readback(Arena *arena, Vec2S32 size, R_PassList *passes);
+// The same at `backing_scale` pixels per pass unit, as a window with that
+// backing scale presents them: `size` is in pixels.
+r_hook R_Readback        r_pass_list_readback_scaled(Arena *arena, Vec2S32 size, F32 backing_scale, R_PassList *passes);
 
 //- adapter identity and frames shared by other processes
 // The adapter is chosen once, at r_init (D3D11: --render_adapter:<LUID hex>,

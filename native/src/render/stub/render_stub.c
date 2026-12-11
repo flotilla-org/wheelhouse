@@ -146,6 +146,13 @@ r_pass_list_readback(Arena *arena, Vec2S32 size, R_PassList *passes)
   return result;
 }
 
+r_hook R_Readback
+r_pass_list_readback_scaled(Arena *arena, Vec2S32 size, F32 backing_scale, R_PassList *passes)
+{
+  R_Readback result = {0};
+  return result;
+}
+
 //- adapter identity and frames shared by other processes
 // No device: nothing is shared.
 
