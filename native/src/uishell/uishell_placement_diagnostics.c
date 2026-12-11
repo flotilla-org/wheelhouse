@@ -347,14 +347,24 @@ uishell_placement_overlay_diagnostics(RD_WindowState *ws, Arena *arena)
   String8 a = push_str8f(scratch.arena, "%S/a.txt", folder), b = push_str8f(scratch.arena, "%S/b.txt", folder);
   write_data_to_file_path(a, str8_lit("a"));
   write_data_to_file_path(b, str8_lit("b"));
-  String8Array files = uishell_placement_diagnostic_items(ws, scratch.arena, push_str8f(scratch.arena, "folder:\"%S/\"", folder), 400);
+  // A Windows path's backslashes are escapes in an expression's string.
+  String8 list = push_str8f(scratch.arena, "folder:\"%S/\"", escaped_from_raw_str8(scratch.arena, folder));
+  String8Array files = uishell_placement_diagnostic_items(ws, scratch.arena, list, 400);
   B32 has_a = 0, has_b = 0;
+  StringMatchFlags same_path = StringMatchFlag_SlashInsensitive|StringMatchFlag_CaseInsensitive;
+  String8 want_a = path_normalized_from_string(scratch.arena, a), want_b = path_normalized_from_string(scratch.arena, b);
   for(U64 i = 0; i < files.count; i++)
   {
-    has_a |= str8_match(files.v[i], push_str8f(scratch.arena, "file/%S", a), StringMatchFlag_SlashInsensitive);
-    has_b |= str8_match(files.v[i], push_str8f(scratch.arena, "file/%S", b), StringMatchFlag_SlashInsensitive);
+    String8 path = path_normalized_from_string(scratch.arena, str8_skip(files.v[i], 5));
+    has_a |= str8_match(path, want_a, same_path);
+    has_b |= str8_match(path, want_b, same_path);
   }
   PlacementCheck(uishell_placement_diagnostic_keys_are(files, str8_lit("file/")) && has_a && has_b, "a file row's item is file/ and its path");
+  if(!(has_a && has_b))
+  {
+    fprintf(stderr, "  listed %.*s: %llu items\n", str8_varg(list), (unsigned long long)files.count);
+    for(U64 i = 0; i < files.count; i++) { fprintf(stderr, "    %.*s\n", str8_varg(files.v[i])); }
+  }
   // The window's settings are neither commands nor files.
   String8Array settings = uishell_placement_diagnostic_items(ws, scratch.arena, push_str8f(scratch.arena, "query:config.$%I64x", ws->cfg_id), 400);
   PlacementCheck(uishell_placement_diagnostic_keys_are(settings, str8_lit("expr/")), "any other row's item is expr/ and its expression, one per row");
