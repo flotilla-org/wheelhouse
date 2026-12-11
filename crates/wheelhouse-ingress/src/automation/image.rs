@@ -1,9 +1,5 @@
-//! The pixels of `GET /v1/observed/image` (#882;
-//! docs/protocol/automation-endpoint.md, "Images"): planning an image's size,
-//! mapping bounds between logical and image pixels, scaling, marks and
-//! encoding. None of it runs on the UI thread, which only copies the pixels
-//! it read back. Nothing is blanked here: the capture walk never draws
-//! what a placeholder stands for.
+//! An image's size, its marks and its encoding, off the UI thread
+//! (docs/protocol/automation-endpoint.md, "Images").
 use std::fmt;
 
 use image_webp::{ColorType as WebpColorType, WebPEncoder};
@@ -49,21 +45,6 @@ pub struct Pixels {
 }
 
 impl Pixels {
-    /// `width`×`height` of `fill`, in `data`'s room.
-    pub fn filled(width: u32, height: u32, fill: [u8; 4], mut data: Vec<u8>) -> Pixels {
-        data.clear();
-        data.resize(width as usize * height as usize * 4, 0);
-        if fill != [0; 4] {
-            data.as_chunks_mut::<4>().0.iter_mut().for_each(|p| *p = fill);
-        }
-        Pixels { width, height, data }
-    }
-
-    pub fn get(&self, x: u32, y: u32) -> [u8; 4] {
-        let i = self.index(x, y);
-        [self.data[i], self.data[i + 1], self.data[i + 2], self.data[i + 3]]
-    }
-
     fn index(&self, x: u32, y: u32) -> usize {
         (y as usize * self.width as usize + x as usize) * 4
     }
@@ -131,53 +112,18 @@ pub fn in_image(node: &Node, origin: (i64, i64), scale: f64) -> Node {
     node
 }
 
-/// `label` at `at`, each font pixel `size` image pixels, drawn only inside
-/// `clip`.
-fn text(pixels: &mut Pixels, label: &str, (x, y): (i64, i64), size: u32, ink: [u8; 4], clip: Bounds) {
-    let size = i64::from(size);
-    let inside = |px: i64, py: i64| px >= clip.x && py >= clip.y && px < clip.x + clip.width && py < clip.y + clip.height;
+fn text(pixels: &mut Pixels, label: &str, (x, y): (i64, i64), ink: [u8; 4]) {
     for (i, c) in label.chars().enumerate() {
-        let left = x + i as i64 * i64::from(font::ADVANCE) * size;
+        let left = x + i as i64 * i64::from(font::ADVANCE);
         for (col, bits) in font::glyph(c).iter().enumerate() {
-            for row in 0..font::HEIGHT as i64 {
-                if bits & (1 << row) == 0 {
-                    continue;
-                }
-                for dy in 0..size {
-                    for dx in 0..size {
-                        let (px, py) = (left + col as i64 * size + dx, y + row * size + dy);
-                        if inside(px, py) && px >= 0 && py >= 0 {
-                            pixels.put(px as u32, py as u32, ink);
-                        }
-                    }
+            for row in (0..font::HEIGHT as i64).filter(|row| bits & (1 << row) != 0) {
+                let (px, py) = (left + col as i64, y + row);
+                if px >= 0 && py >= 0 {
+                    pixels.put(px as u32, py as u32, ink);
                 }
             }
         }
     }
-}
-
-/// `src` scaled to `width`×`height` into `out`'s room, each pixel the
-/// average of the source pixels it covers.
-pub fn scale(src: &Pixels, width: u32, height: u32, out: Vec<u8>) -> Pixels {
-    let mut out = Pixels::filled(width, height, [0; 4], out);
-    let (sw, sh) = (u64::from(src.width), u64::from(src.height));
-    let (w, h) = (u64::from(width), u64::from(height));
-    for y in 0..h {
-        let (y0, y1) = (y * sh / h, ((y + 1) * sh).div_ceil(h).max(y * sh / h + 1).min(sh));
-        for x in 0..w {
-            let (x0, x1) = (x * sw / w, ((x + 1) * sw).div_ceil(w).max(x * sw / w + 1).min(sw));
-            let mut sum = [0_u64; 4];
-            for sy in y0..y1 {
-                for sx in x0..x1 {
-                    let p = src.get(sx as u32, sy as u32);
-                    sum.iter_mut().zip(p).for_each(|(s, v)| *s += u64::from(v));
-                }
-            }
-            let n = ((y1 - y0) * (x1 - x0)).max(1);
-            out.put(x as u32, y as u32, sum.map(|s| ((s + n / 2) / n) as u8));
-        }
-    }
-    out
 }
 
 const OUTLINE: [u8; 4] = [0xff, 0x2d, 0x95, 0xff];
@@ -196,12 +142,11 @@ pub fn mark(pixels: &mut Pixels, nodes: &[Node]) {
         pixels.fill(b.x, b.y, b.x + 1, y1, OUTLINE);
         pixels.fill(x1 - 1, b.y, x1, y1, OUTLINE);
     }
-    let all = Bounds { x: 0, y: 0, width: i64::from(pixels.width), height: i64::from(pixels.height) };
     for (node, b) in &placed {
         let short = node.id.rsplit('/').next().unwrap_or(&node.id);
         let (w, h) = (i64::from(font::width(short)) + 2, i64::from(font::HEIGHT) + 2);
         pixels.fill(b.x, b.y, b.x + w, b.y + h, TAG);
-        text(pixels, short, (b.x + 1, b.y + 1), 1, TAG_INK, all);
+        text(pixels, short, (b.x + 1, b.y + 1), TAG_INK);
     }
 }
 

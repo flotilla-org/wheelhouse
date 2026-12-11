@@ -1,6 +1,5 @@
-//! A 5×7 bitmap font for the labels an image draws itself (marks, and the
-//! window path's placeholders), so no font crate is needed. Printable ASCII;
-//! `·` and `×` have glyphs of their own, and anything else is drawn as `?`.
+//! A 5×7 bitmap font for the marks' labels, so no font crate is needed.
+//! Printable ASCII; anything else is drawn as `?`.
 
 pub const WIDTH: u32 = 5;
 pub const HEIGHT: u32 = 7;
@@ -106,14 +105,9 @@ const ASCII: [[u8; 5]; 95] = [
     [0x08, 0x04, 0x08, 0x10, 0x08], // ~
 ];
 
-const MIDDLE_DOT: [u8; 5] = [0x00, 0x00, 0x08, 0x00, 0x00];
-const TIMES: [u8; 5] = [0x00, 0x14, 0x08, 0x14, 0x00];
-
 pub fn glyph(c: char) -> &'static [u8; 5] {
     match c {
         ' '..='~' => &ASCII[c as usize - ' ' as usize],
-        '·' => &MIDDLE_DOT,
-        '×' => &TIMES,
         _ => &ASCII['?' as usize - ' ' as usize],
     }
 }

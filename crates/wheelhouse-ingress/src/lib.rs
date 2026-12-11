@@ -108,9 +108,9 @@ pub struct Wait {
 /// durable, a row's role (the Core's index for it), depth and subject, the
 /// workspace of a row or tile, an overlay's query and visible items (their
 /// keys, which Rust puts under the overlay's Automation ID), a window's
-/// place on its screen and scale, and what an image draws over a sensitive
-/// node: its label and colour (0xRRGGBBAA). A `has_` field of 0 leaves its
-/// value out, as does empty text.
+/// place on its screen and scale, and a sensitive node's placeholder label
+/// and colour (0xRRGGBBAA), which only the native capture walk reads. A
+/// `has_` field of 0 leaves its value out, as does empty text.
 #[repr(C)]
 pub struct PlacementProps {
     pub durable: u32,
@@ -248,9 +248,7 @@ pub struct AutomationHost {
     pub capture: Option<AutomationCapture>,
 }
 
-/// An image's pixels as the host read them back (`R_Readback`): its size,
-/// `READBACK_*` pixel order, bytes (rows packed, top first), and what its
-/// walk blanked.
+/// Rows packed, top first, in `READBACK_*` order.
 #[repr(C)]
 pub struct Readback {
     pub width: u32,
@@ -258,15 +256,11 @@ pub struct Readback {
     pub format: u32,
     pub data: *const u8,
     pub len: usize,
-    /// The placed nodes drawn as placeholders, as the placement takes
-    /// them, each a root (its parent unread).
+    /// Each a root: its parent is unread.
     pub blanked: *const PlacementNode,
     pub blanked_count: usize,
-    /// Boxes blanked that no node places.
     pub covers: *const CaptureRect,
     pub cover_count: usize,
-    /// More were blanked than fit: the node asked for is listed as holding
-    /// them.
     pub overflowed: u32,
 }
 /// A rect in the walk's logical pixels.
@@ -279,17 +273,13 @@ pub struct CaptureRect {
 }
 pub const READBACK_RGBA8: u32 = 1;
 pub const READBACK_BGRA8: u32 = 2;
-/// What a frame walks for an image (`wheelhouse_ingress_capture_wanted`).
 pub const CAPTURE_WINDOW: u32 = 1;
 pub const CAPTURE_WORKSPACE: u32 = 2;
-/// Reads back what this frame rendered for an image into `out`, whose
-/// bytes need last only the call: [`CAPTURED`], or [`CAPTURE_NOT_NOW`]
-/// when it rendered nothing.
+/// `out`'s bytes need last only until the host's next call.
 pub type AutomationCapture = unsafe extern "C" fn(context: *mut c_void, out: *mut Readback) -> u32;
 pub const CAPTURE_NOT_NOW: u32 = 0;
 pub const CAPTURED: u32 = 1;
-/// What a frame renders for an image: the crop, in logical pixels in the
-/// walk's coordinates, and the image's size.
+/// The crop in the walk's logical pixels, and the image's size.
 #[repr(C)]
 #[derive(Default)]
 pub struct CaptureCrop {
@@ -1539,9 +1529,7 @@ pub unsafe extern "C" fn wheelhouse_ingress_automation(server: *mut Ingress, hos
     let _ = (server, host);
 }
 
-/// What the host's capture read back; a host without one reads nothing
-/// back, so its images time out. The pixels are the host's until its next
-/// call: `frame_end` copies them before it calls again.
+/// A host without a capture reads nothing back, so its images time out.
 #[cfg(any(unix, windows))]
 unsafe fn capture_from_host(host: &AutomationHost) -> Taken<'_> {
     let Some(take) = host.capture else { return Taken::NotNow };
@@ -1566,7 +1554,6 @@ unsafe fn capture_from_host(host: &AutomationHost) -> Taken<'_> {
         width: out.width,
         height: out.height,
         format: out.format,
-        // Borrowed for the frame's end: copied before the host's next call.
         data: slice::from_raw_parts(out.data, out.len),
         blanked: placement_nodes(blanked).into_iter().map(|node| node.id).collect(),
         covers: covers.iter().map(rounded_out).collect(),
@@ -1582,10 +1569,8 @@ fn rounded_out(r: &CaptureRect) -> Bounds {
     Bounds { x: x0, y: y0, width: (x1 - x0).max(0), height: (y1 - y0).max(0) }
 }
 
-/// What the first request waiting wants walked (`capture.rs`):
-/// [`CAPTURE_WINDOW`] or [`CAPTURE_WORKSPACE`] with its Window or
-/// Workspace ID in `id`, or 0 for none. Called each frame; allocates
-/// nothing while no image is wanted.
+/// [`CAPTURE_WINDOW`] or [`CAPTURE_WORKSPACE`] with its ID in `id`, or 0.
+/// Called each frame; allocates nothing while no image is wanted.
 ///
 /// # Safety
 /// `server` NULL or from `wheelhouse_ingress_start`; `id` NULL or
@@ -1611,12 +1596,9 @@ pub unsafe extern "C" fn wheelhouse_ingress_capture_wanted(server: *const Ingres
     0
 }
 
-/// The wanted window's or workspace's annotated boxes as this frame laid
-/// them out (records as `wheelhouse_ingress_automation_placement` takes
-/// them, the window's or workspace's own first; a workspace's in its own
-/// coordinates), and its device pixels per logical pixel. 1 with what to
-/// render in `crop`; 0 when nothing is to be rendered, the request answered
-/// (its node isn't among them, or its window shows none of it).
+/// The wanted walk's records, as the placement takes them, and its device
+/// pixels per logical pixel: 1 with what to render in `crop`, or 0 when the
+/// request was answered instead.
 ///
 /// # Safety
 /// `server` NULL or from `wheelhouse_ingress_start`; `nodes` valid for

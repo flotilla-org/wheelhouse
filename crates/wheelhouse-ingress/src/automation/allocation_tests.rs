@@ -488,47 +488,6 @@ fn a_frame_with_an_image_waiting_on_a_flight_allocates_nothing() {
     assert_eq!(n, 0);
 }
 
-// A frame that serves an image, from asking what to walk to its end: the
-// UI thread copies the render into the buffer kept for captures, so once
-// one capture has given its buffer back, what the frame allocates doesn't
-// grow with the image: only the located node and the shot's small parts
-// (its cursor, the node, what was blanked). The walk's records are the
-// host's, made before. The encoding, off the UI thread, is counted apart.
-#[test]
-fn a_frame_serving_an_image_copies_into_a_reused_buffer() {
-    let automation = automation(1, 1);
-    let mut counts = Vec::new();
-    for side in [64_i64, 64, 512, 512] {
-        let placement = image_window(side);
-        let data = vec![7_u8; (side * side * 4) as usize];
-        let mut answer = ask_image(&automation, IMAGE_WINDOW);
-        let walk = placement.clone();
-        let frame = allocations(|| {
-            assert!(capture::wanted(&automation).is_some());
-            assert!(capture::locate(&automation, walk, 1.0).is_some());
-            capture::frame_end(&automation, 1, Some(&placement), || {
-                Taken::Pixels(Readback {
-                    width: side as u32,
-                    height: side as u32,
-                    format: READBACK_RGBA8,
-                    data: &data,
-                    blanked: Vec::new(),
-                    covers: Vec::new(),
-                    overflowed: false,
-                })
-            })
-        });
-        let shot = answer.try_recv().unwrap().unwrap();
-        let finish = allocations(|| assert!(capture::finish(&automation, shot, false).is_some()));
-        eprintln!("image {side}x{side}: frame {frame} allocations, encode {finish}");
-        counts.push((frame, finish));
-    }
-    // The first capture sizes the buffer; the same size again allocates no
-    // pixels; a larger one grows it once, then reuses it.
-    assert!(counts[1].0 < counts[0].0, "{counts:?}");
-    assert_eq!(counts[3].0, counts[1].0, "{counts:?}");
-}
-
 // A frame serving an image of a window that shows a workspace of `panels`
 // panels, with the Semantic Tree published: the walk's panels are nested
 // under their splits, per image. The tree itself is shared, not copied.

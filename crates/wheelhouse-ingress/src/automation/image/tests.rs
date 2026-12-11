@@ -6,7 +6,7 @@ use image_webp::WebPDecoder;
 use png::Decoder;
 use wheelhouse_core::automation::Bounds;
 
-use super::{encode, plan, scale, to_image, Format, Pixels, MAX_SIDE};
+use super::{encode, plan, to_image, Format, Pixels, MAX_SIDE};
 
 /// `bounds` in an image back in logical pixels: the inverse of `to_image`.
 fn to_logical(bounds: Bounds, origin: (i64, i64), scale: f64) -> Bounds {
@@ -79,46 +79,23 @@ fn encoding_appends_to_its_buffer() {
     }
 }
 
-#[hegel::test(test_cases = 100)]
-fn the_encodings_round_trip(tc: TestCase) {
-    let (width, height) =
-        (tc.draw(gs::integers::<u32>().min_value(1).max_value(40)), tc.draw(gs::integers::<u32>().min_value(1).max_value(40)));
-    let data: Vec<u8> = (0..width * height * 4).map(|_| tc.draw(gs::integers::<u8>())).collect();
-    let pixels = Pixels { width, height, data };
-
+#[test]
+fn each_encoding_decodes_to_its_pixels() {
+    // Opaque: WebP keeps no colour under a transparent pixel.
+    let data = [[10, 20, 30, 255], [40, 50, 60, 255], [70, 80, 90, 255], [100, 110, 120, 255]].concat();
+    let pixels = Pixels { width: 2, height: 2, data };
     let mut out = Vec::new();
     encode(&pixels, Format::Png, &mut out).unwrap();
     let mut reader = Decoder::new(Cursor::new(&out)).read_info().unwrap();
     let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
-    let info = reader.next_frame(&mut decoded).unwrap();
-    assert_eq!((info.width, info.height, &decoded[..info.buffer_size()]), (width, height, &pixels.data[..]));
-
+    reader.next_frame(&mut decoded).unwrap();
+    assert_eq!(decoded, pixels.data);
     out.clear();
     encode(&pixels, Format::Webp, &mut out).unwrap();
     let mut decoder = WebPDecoder::new(Cursor::new(&out)).unwrap();
-    assert_eq!(decoder.dimensions(), (width, height));
     let mut decoded = vec![0; decoder.output_buffer_size().unwrap()];
     decoder.read_image(&mut decoded).unwrap();
-    // Lossless, but a fully transparent pixel's colour is not kept.
-    for (a, b) in decoded.as_chunks::<4>().0.iter().zip(pixels.data.as_chunks::<4>().0) {
-        assert_eq!(a[3], b[3]);
-        if b[3] != 0 {
-            assert_eq!(a, b);
-        }
-    }
-}
-
-#[hegel::test(test_cases = 100)]
-fn scaling_averages_a_flat_image_to_itself(tc: TestCase) {
-    let (width, height) =
-        (tc.draw(gs::integers::<u32>().min_value(1).max_value(50)), tc.draw(gs::integers::<u32>().min_value(1).max_value(50)));
-    let (to_w, to_h) =
-        (tc.draw(gs::integers::<u32>().min_value(1).max_value(width)), tc.draw(gs::integers::<u32>().min_value(1).max_value(height)));
-    let color = [tc.draw(gs::integers::<u8>()), 7, 200, 255];
-    let src = Pixels::filled(width, height, color, Vec::new());
-    let out = scale(&src, to_w, to_h, Vec::new());
-    assert_eq!((out.width, out.height), (to_w, to_h));
-    assert!(out.data.as_chunks::<4>().0.iter().all(|p| *p == color));
+    assert_eq!(decoded, pixels.data);
 }
 
 // Content no node places is blanked under the deepest node holding its

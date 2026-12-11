@@ -10817,12 +10817,8 @@ rd_window_frame(void)
     // its popup shows it: unclipped by the window, which it can lie past.
     UI_Box *capture_popup_box = &ui_nil_box;
     Vec2F32 popup_origin = {0};
-    // The walk draws the window; then, for an image, the window or a
-    // workspace's wrapper again (uishell_capture_begin), into a texture of
-    // its own: `capture`. That walk draws a preview by walking its source
-    // in its place: `nest` is where to come back to. `rec` is the preview
-    // box's own, kept there, so its pops run once the source's subtree
-    // ends, as if the source had been its children.
+    // A preview's `rec` is kept in `nest`, so its pops run once its
+    // source's subtree ends, as if the source had been its children.
     UI_Box *walk_root = ui_root_from_state(ws->ui);
     B32 capture = 0;
     struct { UI_Box *box; UI_BoxRec rec; UI_Box *root; } nest[UISHELL_CAPTURE_NEST];
@@ -10887,9 +10883,6 @@ rd_window_frame(void)
         rd_request_frame();
       }
 
-      // An image never draws what a sensitive box holds: its placeholder
-      // stands in for the box and all under it. A workspace built only for
-      // its previews isn't drawn where it was built.
       B32 blanked = (capture && uishell_capture_blanks(box, nest_count));
       skipped = (blanked || (capture && uishell_capture_skips(ws, box, walk_root)));
       if(blanked) { uishell_capture_placeholder(box); }
@@ -11234,8 +11227,7 @@ rd_window_frame(void)
       // rjf: call custom draw callback
       if(box->custom_draw != 0)
       {
-        // An image walks a preview's source in its place, never sampling
-        // its texture, which holds what no placeholder stood in for.
+        // Never the preview's texture: no placeholder stood in for its content.
         UI_Box *source = capture ? uishell_capture_nest_begin(ws, box, nest_count) : &ui_nil_box;
         if(!ui_box_is_nil(source))
         {
@@ -11253,8 +11245,6 @@ rd_window_frame(void)
         }
         else
         {
-          // Its source has no rect to draw from, or uishell_capture_blanks
-          // saw one this call can't walk: blanked, and listed, either way.
           uishell_capture_placeholder(box);
         }
       }

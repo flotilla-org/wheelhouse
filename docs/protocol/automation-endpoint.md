@@ -415,13 +415,8 @@ reads about to where it is on screen, and interpret a screenshot.
 - **Sensitive nodes** have the `sensitive` state. Terminal Views are
   sensitive unless `automation_terminal_text` is `screen`, and foreign
   content (Jackstay, porthole and web Views) always is. Chrome, the
-  sidebar, tab strips, headers, cards and overlays are not. A View's
-  Renderer says what its box draws (`UI_BoxFlag_TerminalContent`,
-  `UI_BoxFlag_ForeignContent`, uishell_placement_content), and one
-  predicate (`uishell_sensitive`) says whether that is sensitive, as
-  images do; the annotation then carries the placeholder's label and
-  colour in its props. Another kind of View is sensitive by being named
-  there.
+  sidebar, tab strips, headers, cards and overlays are not. Images blank
+  exactly these nodes.
 - **Camera flights.** While a window's camera is in a flight, the window is
   reported with its last still placement, bounds included, and the
   generation holds until the camera settles. A window not yet seen still
@@ -557,11 +552,10 @@ A queued image asks for frames as a waiting tree read does, so an idle
 window, which builds no frame of its own accord, builds the one that
 serves it.
 
-**One walk.** Every image is a render of its own: the next frame draws
-the window, or the workspace, again offscreen, for the image only, at the
-size `max` asks for, framing the node: the capture walk. The window's own
-frame is unchanged. Which one is walked depends on the owner the ID starts
-with:
+**What is drawn.** The next frame draws the window, or the workspace,
+again offscreen for the image only, at the size `max` asks for, framing
+the node; the window's own frame is unchanged. Which one depends on the
+owner the ID starts with:
 
 - **Workspaces** (`workspace/…`, its panels and Views): the workspace,
   in its own coordinates, where the camera doesn't apply, so a request
@@ -576,23 +570,16 @@ with:
   they open. A Detached Card is never cropped to the window: one in the
   window is kept inside it anyway, and one floated into a popup window
   of its own is placed where the popup shows it, which can be past the
-  window's edge. Its image is the card whole, drawn by the same walk as
-  the popup draws it, on the window's background where the popup would
-  show the desktop.
+  window's edge. Its image is the card whole, on the window's background
+  where the popup would show the desktop.
 
-**What is blanked** is decided by one predicate the walk asks of every
-box: whether it is sensitive, given what the image may read. Terminals are
-sensitive unless `automation_terminal_text: screen` lets an image read
-their screens; content from another process (Jackstay surfaces, porthole,
-web pages) always is. The same predicate gives the Placement Tree's
-`sensitive` state. A sensitive box is drawn as its placeholder, and what
-it holds is never drawn: there is nothing to fill in afterwards, and
-anything drawn over it (an overlay, a card) is drawn as it is.
+**What is blanked:** every node with the `sensitive` state. It is drawn
+as its placeholder and what it holds is never drawn; anything drawn over
+it (an overlay, a card) is drawn as it is.
 
 **Previews** (an overview tile, a hover card's workspace, a View being
-dragged) are drawn by walking what they show in their place, scaled to
-them, with the same predicate, never by sampling the texture the screen
-shows. A preview whose workspace this frame didn't build, or the cover
+dragged) are drawn from what they show, blanked the same way, never
+copied from the screen. A preview whose workspace this frame didn't build, or the cover
 flow's 3D cards, is a placeholder whole, labelled `workspace preview`.
 
 **`redacted`'s IDs:** a placed node drawn as its placeholder is listed by
@@ -611,7 +598,7 @@ image shows them.
 
 **A placeholder** is the theme's background colour with one centred line,
 what it is and where: `terminal · ~/dev/wheelhouse · 120×40`. It is never a
-blur, and is drawn in the UI's font, scaled with what holds it. The label
+blur. The label
 itself is not blanked: it names what the View is and where, as the trees'
 `terminal` prop already does (`process`, `cwd`, `cols` and `rows`); only a
 terminal's screen is kept from images.
@@ -628,19 +615,9 @@ terminal's screen is kept from images.
   never settles), or more than 8 requests are waiting. A request that
   waits holds up none behind it; a frame serves one image.
 
-Memory is bounded by those limits: an image holds at most two copies of
-its pixels, each at most 4096² RGBA, about 64 MB, and at most 8 wait at
-once. Encoding adds its output, near one more copy at worst (PNG or WebP
-of pixels that don't compress), so an image being encoded peaks near
-192 MB.
-
-Nothing is walked, read back or encoded until an image is asked for. A
-frame walking a window builds every workspace its previews show in full,
-as one the preview scheduler admitted. An image of a workspace asks for it
-as a preview, so its wrapper surface stays allocated, like any preview's,
-until the surface cache evicts it. The capture's own render target is
-released when the frame ends, read back or not. Encoding and scaling run
-off the UI thread.
+Nothing is drawn or encoded until an image is asked for, and encoding
+runs off the UI thread. An image of a workspace keeps it rendered as a
+preview is, until the preview cache evicts it.
 
 ### Example: the Caller Context
 

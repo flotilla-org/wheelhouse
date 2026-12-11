@@ -1,14 +1,5 @@
-//! `GET /v1/observed/image` (#882; docs/protocol/automation-endpoint.md,
-//! "Images"). A request waits in [`Automation::captures`] for the UI
-//! thread. A frame renders the first one waiting again, offscreen, at the
-//! image's size, through the capture walk, which draws a placeholder for
-//! each sensitive box (uishell_capture.c): [`wanted`] says the window or
-//! the workspace to walk, by the owner the node's ID starts with, and
-//! [`locate`] finds the node in that walk and says what to render. What the
-//! walk blanked comes back with the pixels.
-//!
-//! The UI thread copies the pixels once, into a buffer reused from one
-//! capture to the next; scaling, marks and encoding run on a blocking task.
+//! `GET /v1/observed/image`: requests waiting for a frame to render them
+//! (docs/protocol/automation-endpoint.md, "Images").
 use std::{
     collections::VecDeque,
     mem, slice,
@@ -28,7 +19,7 @@ use wheelhouse_core::automation::{Bounds, Kind, Node, ViewOwner};
 
 use super::{
     cbor_wanted, encode, find,
-    image::{encode as encode_image, in_image, mark, plan, scale, Format, Pixels, Plan, MAX_SIDE},
+    image::{encode as encode_image, in_image, mark, plan, Format, Pixels, Plan, MAX_SIDE},
     nest_workspaces, Automation, Held, FRAME_WAIT, SCHEMA,
 };
 use crate::AUTOMATION_OFF;
@@ -36,10 +27,6 @@ use crate::AUTOMATION_OFF;
 /// The most requests waiting at once; more get 503.
 pub const MAX_WAITING: usize = 8;
 
-/// The largest pixel buffer kept between captures, 2048² RGBA.
-const KEPT_BYTES: usize = 2048 * 2048 * 4;
-
-/// What `image` takes.
 #[derive(Debug, Default, Deserialize)]
 pub struct Params {
     pub id: Option<String>,
@@ -69,7 +56,6 @@ impl Route {
     }
 }
 
-/// An image asked for.
 #[derive(Clone, Debug)]
 pub struct Asked {
     pub id: String,
@@ -80,7 +66,6 @@ pub struct Asked {
 }
 
 impl Asked {
-    /// The request `params` make; a status for one that can't be served.
     pub fn from_params(params: Params) -> Result<Asked, (StatusCode, &'static str)> {
         let id = params.id.filter(|id| !id.is_empty()).ok_or((StatusCode::BAD_REQUEST, "id is required"))?;
         let max = match params.max {
@@ -109,7 +94,6 @@ pub struct Waiting {
     reply: oneshot::Sender<Result<Shot, StatusCode>>,
 }
 
-/// Where a frame is with a request.
 enum Locating {
     /// Not looked for yet, or looked for in a frame that rendered nothing.
     Not,
@@ -118,7 +102,6 @@ enum Locating {
     Asked,
     /// Not drawn in the walk: the frame's end says 409 or 404 by its trees.
     Missing,
-    /// Found, and rendered this frame.
     Found(Box<Located>),
 }
 
@@ -128,21 +111,18 @@ struct Located {
     subtree: Node,
 }
 
-/// What the UI thread gives a request: the pixels it read back, copied,
-/// still in the readback's order.
+/// The pixels read back, still in the readback's order.
 pub struct Shot {
     asked: Asked,
     pixels: Pixels,
     readback_format: u32,
     cursor: String,
     plan: Plan,
-    /// The crop: its top left is the image's, in logical pixels.
     crop: Bounds,
     subtree: Node,
     redacted: Vec<String>,
 }
 
-/// The image's JSON or CBOR part.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Metadata {
     pub schema: u32,
@@ -178,7 +158,6 @@ pub struct Readback<'a> {
     pub overflowed: bool,
 }
 
-/// What the host's capture gave.
 pub enum Taken<'a> {
     Pixels(Readback<'a>),
     /// This frame rendered nothing.
@@ -186,7 +165,6 @@ pub enum Taken<'a> {
 }
 
 pub async fn image(State(automation): State<Arc<Automation>>, Query(params): Query<Params>, headers: HeaderMap) -> Response {
-    // Off, the route isn't there at all: 404 before the query is read.
     if automation.mode.load(SeqCst) == AUTOMATION_OFF {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -206,8 +184,7 @@ pub async fn image(State(automation): State<Arc<Automation>>, Query(params): Que
         Ok(Ok(Err(status))) => return status.into_response(),
         _ => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
-    let finishing = automation.clone();
-    match task::spawn_blocking(move || finish(&finishing, shot, cbor)).await {
+    match task::spawn_blocking(move || finish(shot, cbor)).await {
         Ok(Some((body, recorded))) => {
             let content_type = format!("multipart/mixed; boundary={BOUNDARY}");
             let mut response =
@@ -239,27 +216,17 @@ pub fn queue(automation: &Automation, asked: Asked) -> Option<oneshot::Receiver<
 /// a client reading by length doesn't depend on that.
 pub const BOUNDARY: &str = "wheelhouse-image-7f3c9a";
 
-/// The shot redacted, scaled, marked and encoded: the response's body and
-/// what is recorded of it. Its pixel buffer goes back for the next capture.
-pub(super) fn finish(automation: &Automation, shot: Shot, cbor: bool) -> Option<(Vec<u8>, Recorded)> {
-    let Shot { asked, mut pixels, readback_format, cursor, plan, crop, subtree, redacted } = shot;
+/// The response's body, and what is recorded of it.
+pub(super) fn finish(shot: Shot, cbor: bool) -> Option<(Vec<u8>, Recorded)> {
+    let Shot { asked, pixels: mut image, readback_format, cursor, plan, crop, subtree, redacted } = shot;
     let origin = (crop.x, crop.y);
-    pixels.make_rgba(readback_format);
-    let mut image = if (pixels.width, pixels.height) == (plan.width, plan.height) {
-        pixels
-    } else {
-        let scaled = scale(&pixels, plan.width, plan.height, Vec::new());
-        give_back(automation, pixels.data);
-        scaled
-    };
+    image.make_rgba(readback_format);
     let subtree = in_image(&subtree, origin, plan.scale);
     if asked.marks {
         mark(&mut image, slice::from_ref(&subtree));
     }
     let mut encoded = Vec::new();
-    let done = encode_image(&image, asked.format, &mut encoded);
-    give_back(automation, image.data);
-    if let Err(error) = done {
+    if let Err(error) = encode_image(&image, asked.format, &mut encoded) {
         eprintln!("wheelhouse ingress: an image of {} couldn't be encoded: {error}", asked.id);
         return None;
     }
@@ -296,16 +263,6 @@ fn holder<'n>(node: &'n Node, cover: &Bounds) -> &'n Node {
     node.children.iter().rev().find(holds).map_or(node, |child| holder(child, cover))
 }
 
-/// The buffer kept for the next capture: the roomier one.
-fn give_back(automation: &Automation, data: Vec<u8>) {
-    let mut kept = automation.pixels.lock().unwrap_or_else(|e| e.into_inner());
-    // One rare huge capture shouldn't pin its buffer for the process's life.
-    if data.capacity() > kept.capacity() && data.capacity() <= KEPT_BYTES {
-        *kept = data;
-    }
-}
-
-/// `multipart/mixed`: the image, then its metadata.
 pub fn multipart(image_type: &str, image: &[u8], meta_type: &str, meta: &[u8]) -> Vec<u8> {
     let mut body = Vec::with_capacity(image.len() + meta.len() + 256);
     for (kind, bytes) in [(image_type, image), (meta_type, meta)] {
@@ -317,15 +274,13 @@ pub fn multipart(image_type: &str, image: &[u8], meta_type: &str, meta: &[u8]) -
     body
 }
 
-/// Answers request `index` with `status` and takes it off.
 fn refuse(queue: &mut VecDeque<Waiting>, index: usize, status: StatusCode) {
     if let Some(waiting) = queue.remove(index) {
         let _ = waiting.reply.send(Err(status));
     }
 }
 
-/// What this frame walks for an image: the first request's window or
-/// workspace; `None` when none waits. Allocates nothing.
+/// Allocates nothing.
 pub fn wanted(automation: &Automation) -> Option<Route> {
     if automation.capturing.load(SeqCst) == 0 {
         return None;
@@ -336,15 +291,10 @@ pub fn wanted(automation: &Automation) -> Option<Route> {
     Some(waiting.asked.route)
 }
 
-/// In the draw walk: the [`wanted`] request's node in `walk`, the annotated
-/// boxes of the window or workspace as this frame laid them out (a
-/// workspace's in its own coordinates, before the camera), whose pixels
-/// have `finest` device pixels per logical pixel. A window's node is
-/// cropped to what the window shows (`walk`'s first root), but for a
-/// Detached Card: kept within the window there, it is whole either way,
-/// and one in a popup window shows past the window's edge. Gives the crop,
-/// in logical pixels, and the image's size, for the frame to render;
-/// `None` when there is nothing to render, and the frame's end answers it.
+/// The crop and the image's size for the [`wanted`] request's node in
+/// `walk`; `None` leaves the request for the frame's end to answer. A
+/// Detached Card isn't cropped to its window: one in a popup is placed
+/// past the window's edge.
 pub fn locate(automation: &Automation, mut walk: Vec<Node>, finest: f64) -> Option<(Bounds, Plan)> {
     let mut queue = automation.captures.lock().unwrap_or_else(|e| e.into_inner());
     let waiting = queue.iter_mut().find(|w| matches!(w.located, Locating::Asked))?;
@@ -374,14 +324,10 @@ pub fn locate(automation: &Automation, mut walk: Vec<Node>, finest: f64) -> Opti
     Some((crop, plan))
 }
 
-/// At a frame's end: the requests waiting, each served if this frame
-/// rendered it (`take` gives the host's pixels; one image a frame, as one
-/// is located a frame), answered if it can't be, or left for a later
-/// frame without holding up the rest.
-/// `placement` is the Placement Tree this frame built, with its Semantic
-/// Tree just published; `None` when it built none, as its boxes weren't
-/// annotated, and then nothing is served from it. Allocates nothing while
-/// none waits.
+/// Serves, answers or leaves each request waiting; one without its frame
+/// yet holds up none behind it. `placement` is `None` when this frame
+/// built no trees: its boxes weren't annotated, so nothing is served from
+/// it. Allocates nothing while none waits.
 pub fn frame_end<'a>(automation: &Automation, generation: u64, placement: Option<&[Node]>, mut take: impl FnMut() -> Taken<'a>) {
     if automation.capturing.load(SeqCst) == 0 {
         return;
@@ -435,13 +381,10 @@ pub fn frame_end<'a>(automation: &Automation, generation: u64, placement: Option
             // no longer.
             Locating::Found(located) => match take() {
                 Taken::Pixels(readback) => {
-                    let whole = Bounds { x: 0, y: 0, width: i64::from(readback.width), height: i64::from(readback.height) };
                     let Located { plan, crop, subtree } = *located;
                     // The walk drew at the plan's size: a readback of another
                     // size, or short of its own, isn't that drawing.
-                    let pixels = ((readback.width, readback.height) == (plan.width, plan.height))
-                        .then(|| copy(automation, &readback, whole))
-                        .flatten();
+                    let pixels = ((readback.width, readback.height) == (plan.width, plan.height)).then(|| copy(&readback)).flatten();
                     let Some(pixels) = pixels else {
                         refuse(&mut queue, index, StatusCode::INTERNAL_SERVER_ERROR);
                         continue;
@@ -471,10 +414,7 @@ pub fn frame_end<'a>(automation: &Automation, generation: u64, placement: Option
         };
         shot.cursor = automation.cursor(generation);
         if let Some(waiting) = queue.remove(index) {
-            // Its client gone: the buffer goes back for the next capture.
-            if let Err(Ok(shot)) = waiting.reply.send(Ok(shot)) {
-                give_back(automation, shot.pixels.data);
-            }
+            let _ = waiting.reply.send(Ok(shot));
         }
     }
     if let Some(waiting) = yielded.and_then(|index| queue.remove(index)) {
@@ -494,27 +434,15 @@ fn intersect(a: Bounds, b: Bounds) -> Option<Bounds> {
     (x1 > x0 && y1 > y0).then_some(Bounds { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
 }
 
-/// The pixels of `readback` inside `rect` (in its own pixels), copied once
-/// into the buffer kept for captures. `None` for a readback shorter than
-/// its size says, or nothing inside: refused, not served part blank.
-fn copy(automation: &Automation, readback: &Readback, rect: Bounds) -> Option<Pixels> {
-    let whole = Bounds { x: 0, y: 0, width: i64::from(readback.width), height: i64::from(readback.height) };
-    let rect = intersect(rect, whole)?;
-    let stride = readback.width as usize * 4;
-    if readback.data.len() < stride * readback.height as usize {
+/// `readback`'s pixels, copied; `None` for one shorter than its size says
+/// or empty, refused rather than served part blank.
+fn copy(readback: &Readback) -> Option<Pixels> {
+    let len = readback.width as usize * readback.height as usize * 4;
+    let Some(data) = readback.data.get(..len).filter(|data| !data.is_empty()) else {
         eprintln!("wheelhouse ingress: a readback of {}×{} came with {} bytes", readback.width, readback.height, readback.data.len());
         return None;
-    }
-    let (width, height) = (rect.width as u32, rect.height as u32);
-    let row = width as usize * 4;
-    let mut data = mem::take(&mut *automation.pixels.lock().unwrap_or_else(|e| e.into_inner()));
-    data.clear();
-    data.reserve(row * height as usize);
-    for y in 0..height as usize {
-        let from = (rect.y as usize + y) * stride + rect.x as usize * 4;
-        data.extend_from_slice(&readback.data[from..from + row]);
-    }
-    Some(Pixels { width, height, data })
+    };
+    Some(Pixels { width: readback.width, height: readback.height, data: data.to_vec() })
 }
 
 #[cfg(test)]

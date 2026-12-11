@@ -123,9 +123,7 @@ uishell_placement_annotate_tab_strip(UI_Box *box, RD_PanelAddress panel)
 
 internal B32 uishell_automation_terminal_text(void);
 
-// What a View of this Renderer draws that an image may not show (#882): a
-// terminal's screen, or another process's pixels (Jackstay surfaces,
-// porthole and web pages). Another Renderer is sensitive by being named.
+// A Renderer not named here is never sensitive.
 internal UI_BoxFlags
 uishell_placement_content(String8 renderer)
 {
@@ -150,8 +148,8 @@ uishell_access(void)
   return uishell_automation_terminal_text() ? UIShell_Access_Screens : UIShell_Access_Placeholders;
 }
 
-// The one place that says whether an image blanks a box: the Placement
-// Tree's `sensitive` state and the capture walk both ask it.
+// The Placement Tree's `sensitive` state and the capture walk both ask
+// this, so they can't disagree.
 internal B32
 uishell_sensitive(UI_BoxFlags content, UIShell_Access access)
 {
@@ -162,8 +160,6 @@ uishell_sensitive(UI_BoxFlags content, UIShell_Access access)
 // A terminal View's size once drawn (uishell_views.c, after this file).
 internal B32 uishell_terminal_view_size(RD_ViewState *vs, U32 *cols, U32 *rows);
 
-// What an image draws over a sensitive View: its kind and name, and a
-// terminal's size once drawn, on the theme's panel background.
 internal void
 uishell_placement_placeholder(WheelhouseIngressPlacementProps *props, RD_ViewAddress view, CFG_Node *cfg)
 {
@@ -179,8 +175,7 @@ uishell_placement_placeholder(WheelhouseIngressPlacementProps *props, RD_ViewAdd
   props->placeholder_color = u32_from_rgba(ui_color_from_name(str8_lit("background")));
 }
 
-// What `box` draws of `view`, for the capture walk: a View no node
-// places too (a floating View, one dragged, one its address can't name).
+// Also for a View no node places (floating, dragged, unaddressable).
 internal void
 uishell_placement_mark_content(UI_Box *box, CFG_Node *view)
 {
@@ -296,9 +291,7 @@ uishell_placement_annotate_section(UI_Box *box, RD_WindowState *ws, String8 regi
   uishell_placement_annotate(box, node, 0);
 }
 
-// A walk's records, as Rust takes them: each annotated box's record with
-// its parent, rect in points (the UI lays out in points times `layout`)
-// and state.
+// Rects in points: the UI lays out in points times `layout`.
 internal WheelhouseIngressPlacementNode *
 uishell_placement_records(Arena *arena, UI_AnnotatedNodeArray walked, F32 layout)
 {

@@ -13,7 +13,7 @@ use std::slice::from_raw_parts;
 use wheelhouse_core::{
     automation::{
         placement::{nest, strip_bounds, tab_strip_id, Placed},
-        Bounds, Kind, Node, PanelAddress, Placeholder, Point, State, ViewAddress, ViewOwner,
+        Bounds, Kind, Node, PanelAddress, Point, State, ViewAddress, ViewOwner,
     },
     presentation::Role,
     EntityRef, WorkspaceId,
@@ -267,8 +267,6 @@ unsafe fn put_props(p: &PlacementProps, out: &mut Vec<u8>) -> Option<()> {
     for v in [p.screen_x, p.screen_y, p.scale] {
         out.extend_from_slice(&v.to_ne_bytes());
     }
-    put_str(out, str_of(&p.placeholder)?)?;
-    put_u32(out, p.placeholder_color);
     Some(())
 }
 
@@ -407,10 +405,6 @@ fn records(bytes: &[u8]) -> Option<Vec<Placed>> {
             if has_screen {
                 node.props.screen_origin = Some(Point { x: f64::from(x), y: f64::from(y) });
                 node.props.scale = Some(f64::from(scale));
-            }
-            let (label, color) = (r.str()?, r.u32()?);
-            if node.state.contains(&State::Sensitive) {
-                node.props.placeholder = Some(Placeholder { label: label.to_owned(), color: color.to_be_bytes() });
             }
         }
         placed.push(Placed { node, parent: (parent != u32::MAX).then_some(parent as usize) });

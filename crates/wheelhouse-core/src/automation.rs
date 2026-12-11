@@ -167,60 +167,11 @@ pub struct Props {
     /// An overlay's visible items, as Automation IDs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<String>,
-    /// Placement: what an image draws over a `sensitive` node. Only images
-    /// use it; the trees never carry it.
-    #[serde(skip)]
-    pub placeholder: Option<Placeholder>,
-}
-
-/// A sensitive node's stand-in in an image: its kind and name on one line,
-/// on its theme's panel background, as RGBA.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Placeholder {
-    pub label: String,
-    pub color: [u8; 4],
 }
 
 impl Props {
-    /// Nothing the trees carry: a placeholder is never published.
     fn is_empty(&self) -> bool {
-        let Props {
-            subject,
-            home,
-            mood,
-            split,
-            weights,
-            slot,
-            content,
-            role,
-            terminal,
-            wait,
-            screen_origin,
-            scale,
-            depth,
-            entity,
-            workspace,
-            query,
-            items,
-            placeholder: _,
-        } = self;
-        subject.is_none()
-            && home.is_none()
-            && mood.is_none()
-            && split.is_none()
-            && weights.is_empty()
-            && slot.is_none()
-            && content.is_none()
-            && role.is_none()
-            && terminal.is_none()
-            && wait.is_none()
-            && screen_origin.is_none()
-            && scale.is_none()
-            && depth.is_none()
-            && entity.is_none()
-            && workspace.is_none()
-            && query.is_none()
-            && items.is_empty()
+        *self == Props::default()
     }
 }
 

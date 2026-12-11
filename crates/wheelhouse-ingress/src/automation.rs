@@ -188,8 +188,6 @@ pub struct Automation {
     pub captures: Mutex<VecDeque<capture::Waiting>>,
     /// How many wait: read each frame without the lock.
     pub capturing: AtomicUsize,
-    /// The pixels of the last capture, kept for the next one's.
-    pub pixels: Mutex<Vec<u8>>,
 }
 
 impl Automation {
@@ -207,7 +205,6 @@ impl Automation {
             queued: Mutex::new(Vec::new()),
             captures: Mutex::new(VecDeque::new()),
             capturing: AtomicUsize::new(0),
-            pixels: Mutex::new(Vec::new()),
         }
     }
 

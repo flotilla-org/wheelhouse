@@ -136,7 +136,7 @@ fn a_windows_node_is_located_in_its_walk_and_rendered() {
     frame_end(&automation, 2, Some(&placement), || rendered(&data, &blanked, &[at(2, 2, 6, 6), at(9, 2, 6, 6)]));
     assert!(!automation.read_pending());
     let shot = answer.try_recv().unwrap().unwrap();
-    let (body, recorded) = finish(&automation, shot, false).unwrap();
+    let (body, recorded) = finish(shot, false).unwrap();
     let ((width, height, pixels), meta) = decode(&body);
     assert_eq!((width, height, meta.width, meta.height, meta.scale), (80, 60, 80, 60, 2.0));
     assert!(meta.cursor.ends_with(":2"));
@@ -166,7 +166,7 @@ fn a_windows_node_is_located_in_its_walk_and_rendered() {
             overflowed: false,
         })
     });
-    let (_, meta) = decode(&finish(&automation, card.try_recv().unwrap().unwrap(), false).unwrap().0);
+    let (_, meta) = decode(&finish(card.try_recv().unwrap().unwrap(), false).unwrap().0);
     assert_eq!(meta.redacted, [format!("{WINDOW}/card/a")]);
     // More blanked than the host could list: the node asked for stands for
     // the rest.
@@ -184,7 +184,7 @@ fn a_windows_node_is_located_in_its_walk_and_rendered() {
             overflowed: true,
         })
     });
-    let (_, meta) = decode(&finish(&automation, full.try_recv().unwrap().unwrap(), false).unwrap().0);
+    let (_, meta) = decode(&finish(full.try_recv().unwrap().unwrap(), false).unwrap().0);
     assert_eq!(meta.redacted, [WINDOW]);
 }
 
@@ -266,7 +266,7 @@ fn a_workspaces_node_is_located_in_its_walk_and_rendered() {
             overflowed: false,
         })
     });
-    let ((width, height, pixels), meta) = decode(&finish(&automation, answer.try_recv().unwrap().unwrap(), false).unwrap().0);
+    let ((width, height, pixels), meta) = decode(&finish(answer.try_recv().unwrap().unwrap(), false).unwrap().0);
     assert_eq!((width, height), (400, 200));
     assert_eq!(meta.redacted, blanked);
     assert!(pixels.iter().all(|&b| b == 9));
