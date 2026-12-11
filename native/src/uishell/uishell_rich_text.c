@@ -16,6 +16,14 @@ global FNT_Tag *uishell_rt_font_tags = 0;
 global B32 *uishell_rt_font_known = 0;
 global U32 uishell_rt_font_cap = 0;
 
+// PROTOTYPE (#910): the glass pill the shell's box draw gives a lens.
+global UI_Key uishell_rt_glass_key = {0};
+global F32 uishell_rt_glass_lens = 0;
+global F32 uishell_rt_glass_bezel = 0;
+global Vec4F32 uishell_rt_glass_tint = {0};
+global Vec4F32 uishell_rt_glass_rim = {0};
+global Vec4F32 uishell_rt_glass_tone = {0};
+
 internal WheelhouseText
 uishell_rt_wt(String8 s)
 {
@@ -6737,6 +6745,78 @@ WH_VIEW_UI_FUNCTION_DEF(rich_text)
       wheelhouse_rich_text_scroll_to_end(s->doc, s->sub, &error);
       uishell_rt_error(&error);
       pl = uishell_rt_place(scratch.arena, s, content_x, content_width);
+    }
+  }
+  //- PROTOTYPE (#910): a floating pill of View actions in four glass levels,
+  // built before the content so it draws over it. Pressing the level's name
+  // cycles off, tint, blur and liquid; WH_GLASS picks the first.
+  {
+    local_persist S32 level = -1;
+    local_persist B32 clear = -1;
+    if(clear < 0) { clear = getenv("WH_GLASS_CLEAR") != 0; }
+    char *names[] = {"off", "tint", "blur", "liquid"};
+    if(level < 0)
+    {
+      char *env = getenv("WH_GLASS");
+      level = 3;
+      for(S32 i = 0; env != 0 && i < 4; i += 1) { if(strcmp(env, names[i]) == 0) { level = i; } }
+    }
+    F32 em = ui_top_font_size(), h = floor_f32(line*1.8f), slot = h;
+    String8 label = level == 3 ? str8_lit(clear ? "clear" : "regular") : str8_cstring(names[level]);
+    F32 label_w = floor_f32(fnt_dim_from_tag_size_string(ui_top_font(), em, 0, 0, label).x + em*1.4f);
+    F32 pad = floor_f32(h*0.2f), w = pad*2 + label_w + slot*4;
+    F32 x1 = region.viewport.x1 - line*1.4f, y0 = region.viewport.y0 + floor_f32(line*0.6f);
+    if(getenv("WH_GLASS_OVER_TEXT")) { x1 = content_x + w + line*0.4f; y0 = region.viewport.y0 + floor_f32(line*0.9f); }
+    Vec4F32 bg = ui_color_from_name(str8_lit("background"));
+    F32 alphas[] = {1.f, 0.78f, 0.42f, 0.f};
+    bg.w = alphas[level];
+    Vec4F32 border = level == 3 ? v4f32(0, 0, 0, 0) : level == 2 ? v4f32(1, 1, 1, 0.10f) : ui_color_from_name(str8_lit("border"));
+    UI_BoxFlags flags = UI_BoxFlag_Floating|UI_BoxFlag_DrawBackground|UI_BoxFlag_DrawBorder|UI_BoxFlag_DrawDropShadow;
+    if(level >= 2) { flags |= UI_BoxFlag_DrawBackgroundBlur; }
+    UI_Box *glass = &ui_nil_box;
+    UI_Parent(root) UI_Rect(r2f32p(x1 - w, y0, x1, y0 + h)) UI_ChildLayoutAxis(Axis2_X) UI_CornerRadius(h/2)
+      UI_BackgroundColor(bg) DeferLoop(ui_push_border_color(border), ui_pop_border_color()) UI_BlurSize(level == 3 ? (clear ? 5.f : 10.f) : floor_f32(line*0.9f))
+    {
+      glass = ui_build_box_from_stringf(flags, "###rt_glass_pill");
+    }
+    uishell_rt_glass_key = level == 3 ? glass->key : ui_key_zero();
+    // Fitted to Apple's `regular` glass on a 64 pt capsule (#910); the lens
+    // and its band scale with the pill's height, the blur doesn't.
+    B32 dark = (0.2126f*bg.x + 0.7152f*bg.y + 0.0722f*bg.z) < 0.5f;
+    F32 k = h/64.f;
+    if(!clear)
+    {
+      uishell_rt_glass_lens = (dark ? 42.7f : 55.8f)*k;
+      uishell_rt_glass_bezel = 20.4f*k;
+      uishell_rt_glass_tint = dark ? v4f32(0.153f, 0.703f, 0.006f, 0.331f) : v4f32(0.557f, 0.090f, 0.874f, 0.588f);
+      uishell_rt_glass_rim = v4f32(dark ? 0.47f : 0.70f, 1.6f, -2.18f, 0);
+      uishell_rt_glass_tone = v4f32(1, 1, 0, 0);
+    }
+    else
+    {
+      uishell_rt_glass_lens = (dark ? 55.7f : 54.0f)*k;
+      uishell_rt_glass_bezel = 18.0f*k;
+      uishell_rt_glass_tint = dark ? v4f32(0, 0, 0, 0) : v4f32(0.066f, 0.231f, 0.336f, 0.199f);
+      uishell_rt_glass_rim = v4f32(dark ? 0.24f : 0.71f, 1.5f, -2.19f, 0);
+      uishell_rt_glass_tone = v4f32(dark ? 1.24f : 1.27f, dark ? 0.85f : 0.95f, 0, 0);
+    }
+    UI_Parent(glass) UI_PrefHeight(ui_px(h, 1)) UI_TextAlignment(UI_TextAlign_Center)
+    {
+      ui_spacer(ui_px(pad, 1));
+      UI_Box *name = &ui_nil_box;
+      UI_PrefWidth(ui_px(label_w, 1)) UI_TagF("weak")
+        name = ui_build_box_from_stringf(UI_BoxFlag_DrawText|UI_BoxFlag_Clickable|UI_BoxFlag_DrawHotEffects, "%S###rt_glass_level", label);
+      if(ui_clicked(ui_signal_from_box(name))) { level = (level + 1) % 4; rd_request_frame(); }
+      RD_IconKind icons[] = {RD_IconKind_Find, RD_IconKind_List, RD_IconKind_Null, RD_IconKind_Person};
+      for(S32 i = 0; i < 4; i += 1)
+      {
+        UI_PrefWidth(ui_px(slot, 1)) RD_Font(icons[i] == RD_IconKind_Null ? RD_FontSlot_Main : RD_FontSlot_Icons)
+        {
+          String8 glyph = icons[i] == RD_IconKind_Null ? str8_lit("\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2") : rd_icon_kind_text_table[icons[i]];
+          UI_Box *action = ui_build_box_from_stringf(UI_BoxFlag_DrawText|UI_BoxFlag_Clickable|UI_BoxFlag_DrawHotEffects, "%S###rt_glass_action_%d", glyph, i);
+          if(i == 3 && ui_clicked(ui_signal_from_box(action))) { clear = !clear; rd_request_frame(); }
+        }
+      }
     }
   }
   UI_ScrollRegionThumbSignal bars = ui_scroll_region_build_thumbs(root, content_key, &region, axes, UI_BoxFlag_Floating);

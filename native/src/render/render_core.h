@@ -224,6 +224,13 @@ struct R_PassParams_Blur
   Rng2F32 clip;
   F32 blur_size;
   F32 corner_radii[Corner_COUNT];
+  // PROTOTYPE (#910): liquid glass. lens is how far, in points, the edge band
+  // pulls the backdrop inwards; 0 is a plain blur. lens_bezel is that band's width.
+  F32 lens;
+  F32 lens_bezel;
+  Vec4F32 glass_tint; // alpha, alpha per unit of mean luminance, grey, grey per unit of mean luminance
+  Vec4F32 glass_rim;  // strength, width in points, light angle in radians
+  Vec4F32 glass_tone; // brightness gain, saturation
 };
 
 typedef struct R_PassParams_Geo3D R_PassParams_Geo3D;
@@ -334,10 +341,14 @@ struct R_CoreBlurUniforms
   Vec2F32 viewport_size;
   U32 blur_count;
   F32 texcoord_flip_y;                  // 1 where the stage is stored bottom-up (OpenGL)
-  F32 _padding0_[2];
+  F32 lens;                             // PROTOTYPE (#910)
+  F32 lens_bezel;
   Vec4F32 kernel[32];
+  Vec4F32 glass_tint;                   // PROTOTYPE (#910)
+  Vec4F32 glass_rim;
+  Vec4F32 glass_tone;
 };
-StaticAssert(sizeof(R_CoreBlurUniforms) == 576, r_core_blur_uniforms_size);
+StaticAssert(sizeof(R_CoreBlurUniforms) == 624, r_core_blur_uniforms_size);
 
 typedef struct R_CoreMeshUniforms R_CoreMeshUniforms;
 struct R_CoreMeshUniforms

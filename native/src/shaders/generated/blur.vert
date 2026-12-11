@@ -16,7 +16,12 @@ layout(std140) uniform BlurUniforms_std140
     vec2 viewport_size;
     uint blur_count;
     float texcoord_flip_y;
+    float lens;
+    float lens_bezel;
     _Array_std140_vector_float_4_32 kernel;
+    vec4 glass_tint;
+    vec4 glass_rim;
+    vec4 glass_tone;
 } u;
 
 #ifdef GL_ARB_shader_draw_parameters

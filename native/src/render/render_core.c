@@ -211,6 +211,11 @@ r_core_blur_uniforms(R_PassParams_Blur *params, Vec2F32 viewport_dim, F32 blur_s
                               params->corner_radii[Corner_10], params->corner_radii[Corner_11]);
   result.viewport_size = viewport_dim;
   result.texcoord_flip_y = texcoord_flip_y ? 1.f : 0.f;
+  result.lens = params->lens;
+  result.lens_bezel = params->lens_bezel;
+  result.glass_tint = params->glass_tint;
+  result.glass_rim = params->glass_rim;
+  result.glass_tone = params->glass_tone;
   F32 weights[ArrayCount(result.kernel)*2] = {0};
   // One kernel slot holds the centre weight; the rest hold pairs.
   F32 blur_size = Clamp(0.f, blur_size_texels, (F32)(ArrayCount(weights)-1));
@@ -271,6 +276,9 @@ r_core_blur_pass(R_CoreBlurUniforms *uniforms, R_PassParams_Blur *params, Axis2 
     uniforms->rect.x1 += pixel_w;
     uniforms->rect.y0 -= (ceil_f32(sample_radius)+1.f)*pixel_h;
     uniforms->rect.y1 += (ceil_f32(sample_radius)+1.f)*pixel_h;
+    // PROTOTYPE (#910): a lens pulling outwards reads up to |lens| points past the rect.
+    F32 reach = abs_f32(params->lens);
+    uniforms->rect = pad_2f32(uniforms->rect, reach);
     uniforms->direction = v2f32(1.f/(F32)Max(pixel_dim.x, 1), 0);
   }
   else

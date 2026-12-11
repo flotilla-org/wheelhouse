@@ -1366,7 +1366,19 @@ r_window_submit(WM_Window window, R_Handle window_equip, R_PassList *passes)
       //
       case R_PassKind_Blur:
       {
+        // PROTOTYPE (#910): WH_GLASS_BENCH times each blur pass to completion.
+        local_persist B32 bench = -1;
+        if(bench < 0) { bench = getenv("WH_GLASS_BENCH") != 0; }
+        U64 t0 = 0;
+        if(bench) { glFinish(); t0 = now_time_us(); }
         r_ogl_blur(pass->params_blur, backing_scale, viewport_dim, pixel_dim, &w->stage_target, &w->stage_scratch_target);
+        if(bench)
+        {
+          glFinish();
+          local_persist U64 sum_us = 0, count = 0;
+          sum_us += now_time_us() - t0; count += 1;
+          if(count == 300) { fprintf(stderr, "glass-blur %.3f ms per pass, lens %.0f\n", sum_us/1000.0/count, pass->params_blur->lens); sum_us = 0; count = 0; }
+        }
       }break;
       
       

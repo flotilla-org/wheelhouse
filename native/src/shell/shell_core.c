@@ -10848,6 +10848,14 @@ rd_window_frame(void)
       {
         R_PassParams_Blur *params = dr_blur(pad_2f32(box->rect, 1.f), box->blur_size*(1-box->transparency), 0);
         MemoryCopyArray(params->corner_radii, box_corner_radii);
+        if(!ui_key_match(box->key, ui_key_zero()) && ui_key_match(box->key, uishell_rt_glass_key))
+        {
+          params->lens = uishell_rt_glass_lens;
+          params->lens_bezel = uishell_rt_glass_bezel;
+          params->glass_tint = uishell_rt_glass_tint;
+          params->glass_rim = uishell_rt_glass_rim;
+          params->glass_tone = uishell_rt_glass_tone;
+        }
       }
 
       // begin offscreen surface -> this box & its subtree draw into a cached
@@ -14426,6 +14434,14 @@ rd_frame(void)
   U64 end_time_us = now_time_us();
   U64 frame_time_us = end_time_us-begin_time_us;
   rd_state->frame_time_us_history[rd_state->frame_index%ArrayCount(rd_state->frame_time_us_history)] = frame_time_us;
+  // PROTOTYPE (#910): WH_GLASS_BENCH draws continuously and logs the mean frame time.
+  if(getenv("WH_GLASS_BENCH"))
+  {
+    local_persist U64 sum_us = 0, count = 0;
+    sum_us += frame_time_us; count += 1;
+    if(count == 300) { fprintf(stderr, "glass-bench %s %.3f ms\n", getenv("WH_GLASS") ? getenv("WH_GLASS") : "liquid", sum_us/1000.0/count); sum_us = 0; count = 0; }
+    rd_request_frame();
+  }
   
   //////////////////////////////
   //- rjf: [windows] clear pages from working set shortly after startup, many of which will not be needed
