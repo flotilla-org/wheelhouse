@@ -15,7 +15,11 @@ use super::*;
 use crate::{
     wheelhouse_ingress_automation_placement, wheelhouse_ingress_automation_wait, wheelhouse_ingress_automation_workspaces, AutomationIdParts, PlacementNode, PlacementProps, Text, View, Wait, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ROOT, PLACEMENT_VISIBLE, SLOT_WAIT_NONE, SLOT_WAIT_UNAVAILABLE, wheelhouse_ingress_automation_stamp, AutomationInputs, AutomationWindowInputs,
 };
-use wheelhouse_core::{automation::to_json, Sidebar};
+use wheelhouse_core::{
+    automation::to_json,
+    sidebar::{self, IntentReceipt},
+    Sidebar,
+};
 
 struct Counting;
 
@@ -348,7 +352,8 @@ fn a_changed_semantic_frame_allocates_no_more_as_frames_go_by() {
     let first = WorkspaceId::from_bytes([1; 16]);
     let mut counts = Vec::new();
     for f in 0..200 {
-        sidebar.set_workspace_name(first, Some(format!("W{}", f % 2))).unwrap();
+        let rename = sidebar::Intent::RenameWorkspace { workspace: first, name: Some(format!("W{}", f % 2)) };
+        assert!(matches!(sidebar.apply_intent(rename), IntentReceipt::Accepted { .. }));
         let before = generation.generation;
         counts.push(allocations(|| frame(&automation, &mut generation, &sidebar)));
         assert_eq!(generation.generation, before + 1, "the rename wasn't a change");
