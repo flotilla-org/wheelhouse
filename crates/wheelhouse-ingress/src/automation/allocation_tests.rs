@@ -8,6 +8,10 @@ use std::{
     cell::Cell,
 };
 
+use axum::http::StatusCode;
+use tokio::sync::oneshot::Receiver;
+
+use super::capture::{Asked, Readback, Shot, Taken};
 use super::commands::{Host, Invocation, Refusal, Running};
 use super::intents::{Applied, Intent};
 use super::placement::{PLACEMENT_OVERLAY, PLACEMENT_PANEL, PLACEMENT_WINDOW};
@@ -15,10 +19,10 @@ use super::*;
 use crate::{
     wheelhouse_ingress_automation_placement, wheelhouse_ingress_automation_stamp, wheelhouse_ingress_automation_wait,
     wheelhouse_ingress_automation_workspaces, AutomationIdParts, AutomationInputs, AutomationWindowInputs, PlacementNode, PlacementProps,
-    Text, View, Wait, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ROOT, PLACEMENT_VISIBLE, SLOT_WAIT_NONE, SLOT_WAIT_UNAVAILABLE,
+    Text, View, Wait, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ROOT, PLACEMENT_VISIBLE, READBACK_RGBA8, SLOT_WAIT_NONE, SLOT_WAIT_UNAVAILABLE,
 };
 use wheelhouse_core::{
-    automation::to_json,
+    automation::{to_json, Bounds, Kind},
     sidebar::{self, IntentReceipt},
     Sidebar,
 };
@@ -104,6 +108,8 @@ fn walk(out: &mut Build, windows: u8, panels: usize, x: f32) {
             screen_x: 0.0,
             screen_y: 0.0,
             scale: 0.0,
+            placeholder: none(),
+            placeholder_color: 0,
         };
         let parts = |owner, number| AutomationIdParts {
             view: View { owner, id: [w + 1; 16], key: none(), previous: 0 },
@@ -223,7 +229,7 @@ fn an_unchanged_placement_frame_allocates_nothing() {
                 walk(out, 3, 40, 0.0);
                 true
             },
-        )
+        );
     };
     // Warming up: the first frames publish and size the buffers.
     allocations(|| (0..3).for_each(|_| frame(&mut generation)));
@@ -254,7 +260,7 @@ fn a_changed_frame_allocates_no_more_as_frames_go_by() {
                     walk(out, 3, 40, (f % 7) as f32);
                     true
                 },
-            )
+            );
         });
         counts.push(n);
     }
@@ -312,7 +318,7 @@ fn frame(automation: &Automation, generation: &mut Generation, sidebar: &Sidebar
             walk(out, 3, 40, 0.0);
             true
         },
-    )
+    );
 }
 
 // With a stream open and nothing changing, a frame allocates nothing: the
@@ -414,7 +420,7 @@ fn an_idle_frame_with_waits_allocates_no_more_as_frames_go_by() {
                 }
                 true
             },
-        )
+        );
     };
     let mut without = Generation::default();
     allocations(|| (0..3).for_each(|_| frame(&mut without, false)));
@@ -427,4 +433,89 @@ fn an_idle_frame_with_waits_allocates_no_more_as_frames_go_by() {
     eprintln!("allocations over 100 idle frames, 3 workspaces of 2 Views: {bare} without waits; {first}, then {second}, with them");
     assert_eq!(generation.generation, before, "the generation moved without a change");
     assert!(second <= first, "{first} then {second}");
+}
+
+/// Queues an image of `id`, as `GET /v1/observed/image` does.
+fn ask_image(automation: &Automation, id: &str) -> Receiver<Result<Shot, StatusCode>> {
+    let params = capture::Params { id: Some(id.to_owned()), ..capture::Params::default() };
+    capture::queue(automation, Asked::from_params(params).unwrap()).unwrap()
+}
+
+const IMAGE_WINDOW: &str = "window/01a26286-0118-7346-8498-3f6dbbae3a97";
+
+fn image_window(side: i64) -> Vec<Node> {
+    let mut window = Node::new(IMAGE_WINDOW.to_owned(), Kind::Window);
+    window.bounds = Some(Bounds { x: 0, y: 0, width: side, height: side });
+    vec![window]
+}
+
+// An idle frame's image side: nothing waits, so asking whether a read wants
+// a frame, which workspace to render, and ending the frame allocate nothing.
+// The pump asks the first on every pass, idle or not.
+#[test]
+fn a_frame_with_no_image_waiting_allocates_nothing() {
+    let automation = automation(1, 1);
+    let placement = image_window(100);
+    let n = allocations(|| {
+        for _ in 0..100 {
+            assert!(!automation.read_pending());
+            assert_eq!(capture::wanted(&automation), None);
+            capture::frame_end(&automation, 1, Some(&placement), |_| unreachable!());
+        }
+    });
+    assert_eq!(n, 0);
+}
+
+// A frame with an image waiting that can't be served yet (its window's
+// camera in a flight): asked again each frame, it allocates nothing.
+#[test]
+fn a_frame_with_an_image_waiting_on_a_flight_allocates_nothing() {
+    let automation = automation(1, 1);
+    let placement = image_window(100);
+    let _waiting = ask_image(&automation, IMAGE_WINDOW);
+    capture::frame_end(&automation, 1, Some(&placement), |_| Taken::NotNow);
+    let n = allocations(|| {
+        for _ in 0..100 {
+            assert!(automation.read_pending());
+            capture::frame_end(&automation, 1, Some(&placement), |_| Taken::NotNow);
+        }
+    });
+    eprintln!("allocations over 100 frames with an image waiting on a flight: {n}");
+    assert_eq!(n, 0);
+}
+
+// A frame that serves an image: the UI thread copies the readback into the
+// buffer kept for captures, so once one capture has given its buffer back,
+// what the frame allocates doesn't grow with the image: only the shot's
+// small parts (its cursor, the node). The encoding, off the UI thread, is
+// counted apart.
+#[test]
+fn a_frame_serving_an_image_copies_into_a_reused_buffer() {
+    let automation = automation(1, 1);
+    let mut counts = Vec::new();
+    for side in [64_i64, 64, 512, 512] {
+        let placement = image_window(side);
+        let data = vec![7_u8; (side * side * 4) as usize];
+        let mut answer = ask_image(&automation, IMAGE_WINDOW);
+        let frame = allocations(|| {
+            capture::frame_end(&automation, 1, Some(&placement), |_| {
+                Taken::Pixels(Readback {
+                    width: side as u32,
+                    height: side as u32,
+                    format: READBACK_RGBA8,
+                    data: &data,
+                    scale: 1.0,
+                    covers: Vec::new(),
+                })
+            })
+        });
+        let shot = answer.try_recv().unwrap().unwrap();
+        let finish = allocations(|| assert!(capture::finish(&automation, shot, false).is_some()));
+        eprintln!("image {side}x{side}: frame {frame} allocations, encode {finish}");
+        counts.push((frame, finish));
+    }
+    // The first capture sizes the buffer; the same size again allocates no
+    // pixels; a larger one grows it once, then reuses it.
+    assert!(counts[1].0 < counts[0].0, "{counts:?}");
+    assert_eq!(counts[3].0, counts[1].0, "{counts:?}");
 }

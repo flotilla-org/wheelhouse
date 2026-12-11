@@ -1787,6 +1787,12 @@ internal UIShell_WorkspaceMount uishell_workspace_mount_from_window(Arena *arena
 internal UIShell_WorkspaceMount uishell_workspace_mount_from_cfg(Arena *arena, CFG_Node *cfg);
 internal UIShell_WorkspaceMount uishell_workspace_mount_from_current_regs(Arena *arena);
 internal UIShell_ControlledSplit uishell_root_controlled_split_from_window(Arena *arena, CFG_Node *window);
+// An image's offscreen render of a workspace (uishell_capture.c).
+internal B32 uishell_capture_renders(U64 workspace);
+internal UI_Box *uishell_capture_begin(RD_WindowState *ws, Vec4F32 background);
+internal void uishell_capture_end(void);
+internal void uishell_capture_placeholder(UI_Box *box);
+internal void uishell_capture_cover(RD_WindowState *ws, Rng2F32 rect);
 internal void rd_window_save_presentation(RD_WindowState *ws);
 internal void rd_window_restore_presentation(RD_WindowState *ws);
 internal void rd_save_presentation(void);

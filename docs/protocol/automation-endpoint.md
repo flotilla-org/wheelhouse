@@ -124,8 +124,9 @@ All responses are `Cache-Control: no-store`.
 | `GET /v1/observed/placement` | the Placement Tree, once |
 | `GET /v1/observed/events?since=<cursor>` | the Semantic Tree, held open: a snapshot first and after every change; with `include=placement`, the Placement Tree too |
 | `GET /v1/observed/self?session=<cleat-session-id>` | the Caller Context: the views in this process showing that session |
+| `GET /v1/observed/image?id=<automation-id>` | an image of a window or a placed node, its sensitive content blanked ([Images](#images)) |
 
-Each takes:
+Each tree route takes:
 
 - `root=<automation-id>`: only that node and what is under it; 404 when no
   node has the ID. Percent-encode the slashes or not: both work, but a `+`
@@ -246,8 +247,9 @@ Empty fields are left out, and the Semantic Tree has no `bounds`.
   View keys go to in its window: the Selected View of the focused panel of
   the workspace the window shows. A window with no focused panel has none.
   In the Placement Tree, `visible` is a node some of which is drawn inside
-  every clip above it, and `active` a window with the keyboard or a
-  workspace's focused panel.
+  every clip above it, `active` a window with the keyboard or a
+  workspace's focused panel, and `sensitive` a node whose content an image
+  never shows ([Images](#images)).
 - **workspace:** `name` is the user's name for it, else its subject's.
   `props.mood` is the theme code name the user gave it, when there is one.
   `props.subject` is its Workspace Subject, `{provider, kind, id}`; a
@@ -410,6 +412,13 @@ reads about to where it is on screen, and interpret a screenshot.
 - **The overview,** while it shows, is a `tile` per workspace, with
   `props.workspace` and its bounds after the camera, the current one
   `selected`; its workspaces' panels aren't placed.
+- **Sensitive nodes** have the `sensitive` state. Terminal Views are
+  sensitive unless `automation_terminal_text` is `screen`, and foreign
+  content (Jackstay, porthole and web Views) always is. Chrome, the
+  sidebar, tab strips, headers, cards and overlays are not. The shell sets
+  it where it annotates a box (`UI_AnnotationFlag_Sensitive`, with the
+  placeholder's label and colour in its props); another kind of View can
+  set it where it is built.
 - **Camera flights.** While a window's camera is in a flight, the window is
   reported with its last still placement, bounds included, and the
   generation holds until the camera settles. A window not yet seen still
@@ -513,6 +522,96 @@ reads about to where it is on screen, and interpret a screenshot.
   ]
 }
 ```
+
+### Images
+
+`GET /v1/observed/image?id=<automation-id>` draws a window, or a node the
+Placement Tree places, as an image. It is served under `observe` and `full`.
+
+- `id`: the node. Required.
+- `max`: the longest side, in image pixels; default and limit 4096. The
+  image keeps the node's aspect and is never finer than the pixels its
+  source has.
+- `format`: `png` (default) or `webp` (lossless).
+- `marks=1`: each node drawn with a 1px outline and its short ID (the last
+  segment of its Automation ID) at its top left.
+
+**The response** is `multipart/mixed`: the image first, then its metadata
+as JSON (CBOR with `Accept: application/cbor`). Each part has its
+`Content-Type` and `Content-Length`. The metadata:
+
+- `cursor`: `<instance-uuid>:<generation>`, as a tree's. The image and its
+  bounds come from the same frame, whose trees a waiting image builds as a
+  read does; they match `/v1/observed/placement` at that generation.
+- `scale`: image pixels per logical pixel. `width` and `height`: the
+  image's size.
+- `nodes`: the node and its subtree, as the Placement Tree has them, with
+  bounds in image pixels (the node at `0,0`).
+- `redacted`: the IDs of the nodes the image blanked, each once, in the
+  order blanked: sensitive nodes, then the nodes holding previews blanked
+  whole (see below).
+
+A queued image asks for frames as a waiting tree read does, so an idle
+window, which builds no frame of its own accord, builds the one that
+serves it.
+
+**Two paths,** by the owner the ID starts with:
+
+- **Workspaces** (`workspace/…`, its panels and Views): the next frame
+  renders the workspace again offscreen, for the image only, at the size
+  `max` asks for, not at full size and then scaled down. Bounds are in the
+  workspace's own coordinates, and the camera doesn't apply, so a request
+  never waits for a camera flight. Any workspace open in a window can be
+  drawn, shown or not. A sensitive View is drawn as its placeholder, and
+  what it holds isn't drawn. The window's own frame is unchanged. A
+  workspace's own image spans its whole region, the window's size,
+  including what the window draws over it there (the sidebar, the title
+  bar), which the offscreen render leaves as the theme's background.
+- **Windows** (`window/…`, the sidebar, the overview's tiles, cards and
+  overlays): the window's next frame is read back once, after a camera
+  flight ends, at the window's device pixels, and cropped to what the
+  window shows of the node. Sensitive rects are filled with their
+  placeholders before encoding, each covering every pixel it touches. This
+  is conservative: anything drawn over a sensitive rect, an overlay or a
+  card, is blanked too.
+
+**Previews,** for now, are blanked whole on the window path: an overview
+tile, a hover card's workspace preview, the zoom view, a View being
+dragged, and a floating View whose Renderer is sensitive. A preview is a
+texture drawn earlier, with no placeholders in it, so its content can't be
+told apart. Each is listed under the node holding it (a tile, a card, or
+the window) and labelled `workspace preview · <name>`. A frame that draws
+more than 128 of them blanks the whole window.
+
+**A placeholder** is the theme's background colour with one centred line,
+what it is and where: `terminal · ~/dev/wheelhouse · 120×40`. It is never a
+blur. The workspace path draws the label in the UI's font, the window path
+in a small bitmap font; neither is meant to be read by matching pixels.
+The label itself is not blanked: it names what the View is and where, as
+the trees' `terminal` prop already does (`process`, `cwd`, `cols` and
+`rows`); only a terminal's screen is kept from images. `automation_terminal_text: screen` makes terminals not sensitive, so
+an image shows their screens; foreign content stays blanked.
+
+**Statuses:**
+
+- **404:** automation is off (before the query is read), no node has the
+  ID, or a window closes before its frame.
+- **400:** a missing `id` or a malformed parameter.
+- **409:** the node has no pixels: a View its panel doesn't show (a
+  background tab, `@previous` while hidden), or a node its window shows
+  none of.
+- **503:** no frame could draw it within 5 seconds (a window whose camera
+  never settles), or more than 8 requests are waiting. A request that
+  waits holds up none behind it; a frame serves one image.
+
+Memory is bounded by those limits: an image holds at most two copies of
+its pixels (the crop and its scaled image), each at most 4096² RGBA,
+about 64 MB, and at most 8 wait at once. Encoding adds its output, near
+one more copy at worst (PNG or WebP of pixels that don't compress), so
+an image being encoded peaks near 192 MB.
+
+Nothing is read back or encoded until an image is asked for. Encoding,
+scaling and the window path's blanking run off the UI thread.
 
 ### Example: the Caller Context
 
@@ -772,4 +871,5 @@ outside this process. Use `view`.
 `--ingress_record` captures these requests with the others, as
 `pm-connect.md` describes: for a read or a stream, its method, path (without
 the query) and status; for an invocation or an intent, its body too, so a
-recorded agent session can be replayed as a test.
+recorded agent session can be replayed as a test. An image's record has its
+metadata as `response`; its pixels are never recorded.
