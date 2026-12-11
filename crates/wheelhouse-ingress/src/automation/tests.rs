@@ -794,6 +794,35 @@ fn reads_answer_from_the_next_frame() {
     assert_eq!(endpoint.read("/v1/observed/semantic?root=workspace/none", "").0, 404);
 }
 
+// A frame whose build failed recorded no stamp, so the next frame builds
+// again at the same stamp, and only a successful build lets one go by.
+#[test]
+fn a_failed_build_is_retried_at_the_same_stamp() {
+    extern "C" fn wake() {}
+    let automation = Automation::new(wake);
+    automation.streams.store(1, SeqCst);
+    let mut generation = Generation::default();
+    let mut frame = |succeeds: bool| {
+        let mut asked_semantic = false;
+        frame_end(
+            &automation,
+            &mut generation,
+            AUTOMATION_FULL,
+            false,
+            || 7,
+            |asked, out| {
+                asked_semantic = asked.semantic;
+                *out = build(nodes(), asked.screens);
+                succeeds
+            },
+        );
+        asked_semantic
+    };
+    assert!(frame(false));
+    assert!(frame(true), "the failed build's stamp was kept");
+    assert!(!frame(true), "built again at an unchanged stamp");
+}
+
 // A setting the ingress doesn't know is taken as off.
 #[test]
 fn an_unknown_mode_is_off() {
