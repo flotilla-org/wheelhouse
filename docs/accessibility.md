@@ -89,6 +89,11 @@ over the Automation Endpoint. An item runs only while its palette is open
 and the item is in the tree last sent, so only one the window shows.
 `accessibility: off` takes all of it away.
 
+It is a permission of its own, apart from `automation`: `automation: off`
+or `observe` limits clients of the Automation Endpoint, not assistive
+tools. A screen reader's user who turns automation off still needs their
+tool to act.
+
 ## Platforms
 
 - **Linux:** AccessKit's unix adapter, on AT-SPI, under X11 and Wayland.

@@ -181,8 +181,11 @@ uishell_accesskit_frame_end(B32 annotated)
 {
   if(!uishell_accessibility_enabled())
   {
-    wheelhouse_accesskit_free(uishell_accesskit);
-    uishell_accesskit = 0;
+    if(uishell_accesskit != 0)
+    {
+      wheelhouse_accesskit_free(uishell_accesskit);
+      uishell_accesskit = 0;
+    }
     return;
   }
   if(uishell_accesskit == 0) { uishell_accesskit = wheelhouse_accesskit_new(uishell_accesskit_wake); }

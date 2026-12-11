@@ -220,3 +220,21 @@ fn an_idle_frame_allocates_nothing() {
     let back = allocations(|| unsafe { ak.0.update(1, &walk.records) });
     assert_eq!(back, busy, "a changed frame's allocations don't grow from frame to frame");
 }
+
+// A tool that comes before any walk waits for one frame, not for ever: the
+// next frame's update serves it even when its walk has no window, so
+// pending() doesn't keep requesting frames.
+#[test]
+fn a_waiting_tool_asks_for_one_frame() {
+    let window = crate::fixture::example();
+    let mut ak = WheelhouseAccessKit(Shim::new(Some(no_wake)));
+    ak.0.open_headless(1, &window.id_string());
+    assert!(ak.0.activate(1).is_none(), "no tree before a walk");
+    assert!(ak.0.pending());
+    unsafe { ak.0.update(1, &[]) };
+    assert!(!ak.0.pending(), "a frame without the window's walk still serves the wait");
+    // The tool then gets the whole tree with the first walk.
+    let walk = Walk::of(&window);
+    unsafe { ak.0.update(1, &walk.records) };
+    assert!(!ak.0.pending());
+}

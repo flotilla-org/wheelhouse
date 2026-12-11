@@ -235,6 +235,13 @@ impl Shim {
         }
     }
 
+    /// Activates the window as its adapter would when a tool comes.
+    #[cfg(test)]
+    pub fn activate(&self, key: u64) -> Option<TreeUpdate> {
+        let w = self.windows.iter().find(|w| w.key == key)?;
+        Activation { shared: Arc::clone(&w.shared), queue: Arc::clone(&self.queue), at_once: false }.request_initial_tree()
+    }
+
     /// Asks for `action` on `node`, as the window's adapter would.
     #[cfg(test)]
     pub fn ask(&self, window: u64, node: NodeId, action: Action) {
