@@ -136,10 +136,14 @@ impl Shim {
         self.windows.iter_mut().find(|w| w.key == key)
     }
 
+    pub fn has(&self, key: u64) -> bool {
+        self.windows.iter().any(|w| w.key == key)
+    }
+
     /// Gives the window `key`, whose Automation ID is `id`, an adapter, once.
     /// Without one for its platform it has a tree but no tool reads it.
     pub fn open(&mut self, key: u64, id: &str, native: Native) {
-        if self.window(key).is_some() {
+        if self.has(key) {
             return;
         }
         let shared = self.shared_for(id);
@@ -160,8 +164,9 @@ impl Shim {
         self.windows.push(Window { key, shared, adapter: None, place: None });
     }
 
-    pub fn close(&mut self, key: u64) {
-        self.windows.retain(|w| w.key != key);
+    /// Closes every window but `keys`, dropping their adapters.
+    pub fn keep(&mut self, keys: &[u64]) {
+        self.windows.retain(|w| keys.contains(&w.key));
     }
 
     /// Whether some tool wants a tree, so frames should walk.

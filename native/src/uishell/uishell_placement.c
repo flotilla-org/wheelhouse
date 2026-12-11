@@ -352,3 +352,34 @@ uishell_placement_records(Arena *arena, UI_AnnotatedNodeArray walked, F32 layout
   }
   return nodes;
 }
+
+// This frame's walk of each window, made once for whoever reads it: the
+// Placement Tree's clients and AccessKit (#948). On the frame arena, and
+// forgotten when the next frame begins.
+typedef struct UIShell_PlacementWalk UIShell_PlacementWalk;
+struct UIShell_PlacementWalk
+{
+  UIShell_PlacementWalk *next;
+  RD_WindowState *ws;
+  WheelhouseIngressPlacementNode *nodes;
+  U64 count;
+};
+global UIShell_PlacementWalk *uishell_placement_walks = 0;
+
+internal WheelhouseIngressPlacementNode *
+uishell_placement_walk(RD_WindowState *ws, U64 *count)
+{
+  for(UIShell_PlacementWalk *w = uishell_placement_walks; w != 0; w = w->next)
+  {
+    if(w->ws == ws) { *count = w->count; return w->nodes; }
+  }
+  Arena *arena = rd_frame_arena();
+  UI_AnnotatedNodeArray walked = ui_annotated_nodes_from_root(arena, ui_root_from_state(ws->ui));
+  UIShell_PlacementWalk *w = push_array(arena, UIShell_PlacementWalk, 1);
+  w->ws = ws;
+  w->nodes = uishell_placement_records(arena, walked, wm_layout_scale_from_window(ws->os));
+  w->count = walked.count;
+  SLLStackPush(uishell_placement_walks, w);
+  *count = w->count;
+  return w->nodes;
+}

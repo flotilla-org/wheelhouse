@@ -91,6 +91,10 @@ pub unsafe extern "C" fn wheelhouse_accesskit_free(ak: *mut WheelhouseAccessKit)
 #[no_mangle]
 pub unsafe extern "C" fn wheelhouse_accesskit_open(ak: *mut WheelhouseAccessKit, spec: *const WindowSpec) {
     let (Some(ak), Some(spec)) = (ak.as_mut(), spec.as_ref()) else { return };
+    // Every frame opens every window: one already open costs nothing.
+    if ak.0.has(spec.key) {
+        return;
+    }
     let mut id = String::new();
     let window = Parts { id: spec.id, ..Parts::default() };
     if window.write_id(records::WINDOW, &mut id).is_ok() {
@@ -99,12 +103,11 @@ pub unsafe extern "C" fn wheelhouse_accesskit_open(ak: *mut WheelhouseAccessKit,
 }
 
 /// # Safety
-/// A live handle.
+/// A live handle, and `count` keys valid for the call.
 #[no_mangle]
-pub unsafe extern "C" fn wheelhouse_accesskit_close(ak: *mut WheelhouseAccessKit, key: u64) {
-    if let Some(ak) = ak.as_mut() {
-        ak.0.close(key);
-    }
+pub unsafe extern "C" fn wheelhouse_accesskit_keep(ak: *mut WheelhouseAccessKit, keys: *const u64, count: usize) {
+    let Some(ak) = ak.as_mut() else { return };
+    ak.0.keep(if keys.is_null() || count == 0 { &[] } else { from_raw_parts(keys, count) });
 }
 
 /// # Safety

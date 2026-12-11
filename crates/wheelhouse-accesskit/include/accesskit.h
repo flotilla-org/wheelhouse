@@ -15,14 +15,15 @@ typedef struct WheelhouseAccessKit WheelhouseAccessKit;
 extern WheelhouseAccessKit *wheelhouse_accesskit_new(void (*wake)(void));
 extern void wheelhouse_accesskit_free(WheelhouseAccessKit *);
 // A window: the host's key for it, its Window ID, and its native handle
-// (unused on Linux). Opening one already open does nothing.
+// (unused on Linux). Opening one already open does nothing; keep closes
+// every window but those named.
 typedef struct {
   uint64_t key;
   uint8_t id[16];
   void *handle;
 } WheelhouseAccessKitWindow;
 extern void wheelhouse_accesskit_open(WheelhouseAccessKit *, const WheelhouseAccessKitWindow *);
-extern void wheelhouse_accesskit_close(WheelhouseAccessKit *, uint64_t key);
+extern void wheelhouse_accesskit_keep(WheelhouseAccessKit *, const uint64_t *keys, size_t count);
 // Whether a tool wants a tree, so frames annotate and walk; and whether a
 // frame should run, for a tool waiting for its tree or actions queued.
 extern uint32_t wheelhouse_accesskit_active(const WheelhouseAccessKit *);
