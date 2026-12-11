@@ -344,7 +344,9 @@ fn summary_node(
     summary: &LevelSummary,
     seat: Seat,
 ) -> Rc<PlacementNode> {
-    let entity = EntityRef::local(SUMMARY_KIND, format!("{}/{}", parent.entity.action_target(), summary.name));
+    // Named by its parent's kind and id, not its provider, which a recording
+    // and its replay don't share.
+    let entity = EntityRef::local(SUMMARY_KIND, format!("{}:{}/{}", parent.entity.kind, parent.entity.id, summary.name));
     let mut node = PlacementNode {
         key: PlacementKey::Summary { parent: parent.entity.clone(), name: summary.name.clone() },
         loop_key: PlacementLoopKey { region: region.name.clone(), parent: parent_key.clone(), binding: SUMMARY_KIND.into() },
