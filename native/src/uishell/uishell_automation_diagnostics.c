@@ -42,6 +42,7 @@ struct UIShell_AutomationDiagnostic
   // The action under way, and the events and builds before it.
   U32 action;
   U64 events_before, builds_before;
+  B32 skipped;
   CFG_ID owners[20];
   CFG_Node *terminal, *other;
   RD_PanelAddress leaf;
@@ -228,7 +229,11 @@ uishell_automation_diagnostics(RD_WindowState *ws)
     case UIShell_AutomationStep_Act:
     {
       if(!uishell_automation_diagnostic_quiet(d)) { break; }
-      if(d->action != max_U32 && uishell_automation_actions[d->action] != 0)
+      if(d->action != max_U32 && uishell_automation_actions[d->action] != 0 && d->skipped)
+      {
+        fprintf(stderr, "SKIP automation: %s: the terminal has no session to size (a build without a VT engine)\n", uishell_automation_actions[d->action]);
+      }
+      else if(d->action != max_U32 && uishell_automation_actions[d->action] != 0)
       {
         char *name = uishell_automation_actions[d->action];
         fprintf(stderr, "%s: %llu events, %llu builds\n", name, (unsigned long long)(d->events-d->events_before),
@@ -243,6 +248,10 @@ uishell_automation_diagnostics(RD_WindowState *ws)
       if(d->action == ArrayCount(uishell_automation_actions)) { d->step = UIShell_AutomationStep_Done; break; }
       d->events_before = d->events;
       d->builds_before = uishell_automation_semantic_builds;
+      // A terminal is sized only once its session is ready, which a build
+      // without a VT engine never makes: there is no size to change.
+      UIShell_TerminalViewState *tv = rd_view_state_from_view(rd_view_address_from_cfg(d->terminal), 0)->user_data;
+      d->skipped = d->action == 4 && (tv == 0 || tv->cols == 0);
       uishell_automation_diagnostic_act(d, ws);
       d->quiet = 0;
     } break;
