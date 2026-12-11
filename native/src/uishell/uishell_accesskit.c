@@ -196,11 +196,15 @@ uishell_accesskit_get_object(HWND hwnd, WPARAM wparam, LPARAM lparam, LRESULT *r
 }
 #endif
 
-// At a frame's start, ahead of the events it pumps: an adapter for each
-// window while the setting is on, none once it is off. Opened here, a window
-// made last frame has its adapter before any message (Windows'
-// WM_GETOBJECT) can reach it. Then actions waiting are routed, and a frame
-// runs while a tool waits. Whether this frame's build annotates for a tool.
+// At a frame's start, before the frame pumps its events. Returns whether
+// this frame's build annotates for a tool.
+//
+// Each window gets an adapter while the setting is on, and none once it is
+// off. Opening them here means a window made last frame has its adapter
+// before any message, such as Windows' WM_GETOBJECT, can reach it.
+//
+// Then waiting actions are routed, and a frame is asked for while a tool
+// waits for its tree.
 internal B32
 uishell_accesskit_frame_begin(void)
 {
