@@ -1,5 +1,6 @@
 //! Wheelhouse's HTTP ingress. UI state stays on the C host's main thread.
 use std::ffi::c_void;
+use std::slice::from_raw_parts;
 
 #[cfg(any(unix, windows))]
 mod address;
@@ -1061,11 +1062,11 @@ pub unsafe extern "C" fn wheelhouse_ingress_start_recorded(
     let result = if path.is_null() || len == 0 {
         Err("socket path must not be null or empty".into())
     } else {
-        std::str::from_utf8(std::slice::from_raw_parts(path, len)).map_err(|e| e.to_string()).and_then(|p| {
+        std::str::from_utf8(from_raw_parts(path, len)).map_err(|e| e.to_string()).and_then(|p| {
             let recording = if recording_path.is_null() {
                 None
             } else {
-                let path = std::str::from_utf8(std::slice::from_raw_parts(recording_path, recording_len)).map_err(|e| e.to_string())?;
+                let path = std::str::from_utf8(from_raw_parts(recording_path, recording_len)).map_err(|e| e.to_string())?;
                 Some((path.into(), bytes, files))
             };
             Ingress::start(p.into(), wake, recording)
@@ -1113,7 +1114,7 @@ pub unsafe extern "C" fn wheelhouse_ingress_write_address_file(path: Text, addre
         if t.len == 0 {
             return Ok("");
         }
-        std::str::from_utf8(std::slice::from_raw_parts(t.data, t.len)).map_err(|e| e.to_string())
+        std::str::from_utf8(from_raw_parts(t.data, t.len)).map_err(|e| e.to_string())
     };
     #[cfg(any(unix, windows))]
     let result = text(&path).and_then(|path| {
@@ -1194,13 +1195,13 @@ pub unsafe extern "C" fn wheelhouse_connector_start(
         if t.len == 0 {
             return Ok(String::new());
         }
-        std::str::from_utf8(std::slice::from_raw_parts(t.data, t.len)).map(str::to_owned).map_err(|e| e.to_string())
+        std::str::from_utf8(from_raw_parts(t.data, t.len)).map(str::to_owned).map_err(|e| e.to_string())
     }
     unsafe fn list(items: *const Text, count: usize) -> Result<Vec<String>, String> {
         if count == 0 {
             return Ok(Vec::new());
         }
-        std::slice::from_raw_parts(items, count).iter().map(|t| text(t)).collect()
+        from_raw_parts(items, count).iter().map(|t| text(t)).collect()
     }
     #[cfg(any(unix, windows))]
     let result = (|| {
@@ -1791,7 +1792,7 @@ pub unsafe extern "C" fn wheelhouse_ingress_automation_terminal(out: *mut Automa
     #[cfg(any(unix, windows))]
     if let (Some(out), Some(t)) = (out.as_mut(), terminal.as_ref()) {
         use wheelhouse_core::automation::{Cursor, Terminal};
-        let screen = (!t.screen.is_null()).then(|| std::slice::from_raw_parts(t.screen, t.screen_rows));
+        let screen = (!t.screen.is_null()).then(|| from_raw_parts(t.screen, t.screen_rows));
         let rows: Option<Result<Vec<String>, _>> =
             screen.map(|rows| rows.iter().map(|row| text(row).map(|row| row.unwrap_or_default().to_owned())).collect());
         let (Ok(session), Ok(rows)) = (text(&t.session), rows.transpose()) else {
@@ -1858,11 +1859,8 @@ pub unsafe extern "C" fn wheelhouse_ingress_automation_wait(out: *mut Automation
 #[no_mangle]
 pub unsafe extern "C" fn wheelhouse_ingress_automation_stamp(inputs: *const AutomationInputs) -> u64 {
     let Some(inputs) = inputs.as_ref() else { return 0 };
-    let windows = if inputs.window_count == 0 || inputs.windows.is_null() {
-        &[][..]
-    } else {
-        std::slice::from_raw_parts(inputs.windows, inputs.window_count)
-    };
+    let windows =
+        if inputs.window_count == 0 || inputs.windows.is_null() { &[][..] } else { from_raw_parts(inputs.windows, inputs.window_count) };
     automation::stamp(inputs.config, inputs.arrangements, inputs.terminals, windows)
 }
 
@@ -1917,7 +1915,7 @@ pub unsafe extern "C" fn wheelhouse_ingress_automation_placement(
 ) {
     #[cfg(any(unix, windows))]
     if let Some(out) = out.as_mut() {
-        let records = if count == 0 || nodes.is_null() { &[][..] } else { std::slice::from_raw_parts(nodes, count) };
+        let records = if count == 0 || nodes.is_null() { &[][..] } else { from_raw_parts(nodes, count) };
         out.placement.push(records, settled != 0);
     }
     #[cfg(not(any(unix, windows)))]
@@ -1929,7 +1927,7 @@ unsafe fn text(t: &Text) -> Result<Option<&str>, std::str::Utf8Error> {
     if t.len == 0 || t.data.is_null() {
         return Ok(None);
     }
-    std::str::from_utf8(std::slice::from_raw_parts(t.data, t.len)).map(Some)
+    std::str::from_utf8(from_raw_parts(t.data, t.len)).map(Some)
 }
 
 impl View {

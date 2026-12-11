@@ -179,7 +179,8 @@ uishell_automation_stamp(void *unused)
   Temp scratch = scratch_begin(0, 0);
   U64 count = 0;
   for(RD_WindowState *ws = rd_state->first_window_state; ws != &rd_nil_window_state; ws = ws->order_next) { count += 1; }
-  WheelhouseIngressAutomationWindowInputs *windows = push_array(scratch.arena, WheelhouseIngressAutomationWindowInputs, count);
+  WheelhouseIngressAutomationWindowInputs few[16] = {0};
+  WheelhouseIngressAutomationWindowInputs *windows = count <= ArrayCount(few) ? few : push_array(scratch.arena, WheelhouseIngressAutomationWindowInputs, count);
   U64 i = 0;
   for(RD_WindowState *ws = rd_state->first_window_state; ws != &rd_nil_window_state; ws = ws->order_next, i += 1)
   {
