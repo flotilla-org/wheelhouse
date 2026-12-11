@@ -198,12 +198,10 @@ uishell_accesskit_frame_end(B32 annotated)
   for(RD_WindowState *ws = rd_state->first_window_state; ws != &rd_nil_window_state; ws = ws->order_next, i += 1)
   {
     keys[i] = ws->cfg_id;
-    WM_NativeSurface native = wm_native_surface(ws->os);
+    // Linux's adapter needs no handle: it speaks AT-SPI over D-Bus.
     WheelhouseAccessKitWindow spec = {.key = ws->cfg_id};
     UIShell_WindowId id = uishell_placement_window_id(ws);
     MemoryCopy(spec.id, id.v, sizeof(spec.id));
-    spec.handle = (native.kind == WM_NativeSurfaceKind_Win32 ? native.win32.hwnd :
-                   native.kind == WM_NativeSurfaceKind_Cocoa ? native.cocoa.view : 0);
     wheelhouse_accesskit_open(uishell_accesskit, &spec);
     // Placed even with no tool, so one that comes finds the window where it
     // is; only a change reaches the adapter.
