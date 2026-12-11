@@ -943,6 +943,7 @@ rd_immediate_cfg_mark_hot(CFG_Node *immediate)
     if(rd_state->hot_immediates[i] == immediate->id) { return; }
   }
   if(count < ArrayCount(rd_state->hot_immediates)) { rd_state->hot_immediates[count] = immediate->id; }
+  else { log_infof("more than %u immediate trees used in a frame: none are released this frame", (U32)ArrayCount(rd_state->hot_immediates)); }
   rd_state->hot_immediates_count = count + 1;
 }
 
