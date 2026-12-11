@@ -208,6 +208,7 @@ impl Model {
 
     /// Forgets the tree: an assistive tool that left takes nothing with
     /// it, and the next to come is sent the whole tree.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn clear(&mut self) {
         self.last.clear();
         self.changed.clear();

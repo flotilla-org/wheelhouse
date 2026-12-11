@@ -57,6 +57,11 @@ typedef struct {
   WheelhouseIngressAutomationId panel;
   WheelhouseIngressText item;
 } WheelhouseAccessKitAction;
+#if defined(_WIN32)
+// WM_GETOBJECT for the window key, from its window procedure: 1 and the
+// result in out when answered, else 0, for DefWindowProc.
+extern uint32_t wheelhouse_accesskit_get_object(WheelhouseAccessKit *, uint64_t key, uintptr_t wparam, intptr_t lparam, intptr_t *out);
+#endif
 // route runs with the window's tree locked: it must not call
 // wheelhouse_accesskit_* for that window.
 extern void wheelhouse_accesskit_drain(WheelhouseAccessKit *, void (*route)(void *, const WheelhouseAccessKitAction *), void *);

@@ -162,6 +162,40 @@ uishell_accesskit_route(void *unused, const WheelhouseAccessKitAction *a)
   scratch_end(scratch);
 }
 
+// The handle a window's adapter needs: its content view on macOS, its HWND
+// on Windows; none on Linux, whose adapter speaks AT-SPI over D-Bus.
+internal void *
+uishell_accesskit_handle(RD_WindowState *ws)
+{
+#if OS_MAC && !WM_STUB
+  return mac_wm_content_view(ws->os);
+#elif OS_WINDOWS && !WM_STUB
+  W32_WM_Window *window = w32_wm_window_from_handle(ws->os);
+  return window != 0 ? (void *)w32_wm_hwnd_from_window(window) : 0;
+#else
+  return 0;
+#endif
+}
+
+#if OS_WINDOWS && !WM_STUB
+// WM_GETOBJECT, from a window's procedure: its adapter answers, with a tree
+// even before a frame has walked it (the window alone).
+internal B32
+uishell_accesskit_get_object(HWND hwnd, WPARAM wparam, LPARAM lparam, LRESULT *result)
+{
+  if(uishell_accesskit == 0) { return 0; }
+  for(RD_WindowState *ws = rd_state->first_window_state; ws != &rd_nil_window_state; ws = ws->order_next)
+  {
+    if(uishell_accesskit_handle(ws) != (void *)hwnd) { continue; }
+    intptr_t answer = 0;
+    if(!wheelhouse_accesskit_get_object(uishell_accesskit, ws->cfg_id, (uintptr_t)wparam, (intptr_t)lparam, &answer)) { return 0; }
+    *result = (LRESULT)answer;
+    return 1;
+  }
+  return 0;
+}
+#endif
+
 // At a frame's start: actions waiting are routed, and a frame runs while a
 // tool waits. Whether this frame's build annotates for a tool.
 internal B32
@@ -188,7 +222,13 @@ uishell_accesskit_frame_end(B32 annotated)
     }
     return;
   }
-  if(uishell_accesskit == 0) { uishell_accesskit = wheelhouse_accesskit_new(uishell_accesskit_wake); }
+  if(uishell_accesskit == 0)
+  {
+    uishell_accesskit = wheelhouse_accesskit_new(uishell_accesskit_wake);
+#if OS_WINDOWS && !WM_STUB
+    w32_wm_get_object_hook = uishell_accesskit_get_object;
+#endif
+  }
   Temp scratch = scratch_begin(0, 0);
   U64 count = 0;
   for(RD_WindowState *ws = rd_state->first_window_state; ws != &rd_nil_window_state; ws = ws->order_next) { count += 1; }
@@ -198,8 +238,7 @@ uishell_accesskit_frame_end(B32 annotated)
   for(RD_WindowState *ws = rd_state->first_window_state; ws != &rd_nil_window_state; ws = ws->order_next, i += 1)
   {
     keys[i] = ws->cfg_id;
-    // Linux's adapter needs no handle: it speaks AT-SPI over D-Bus.
-    WheelhouseAccessKitWindow spec = {.key = ws->cfg_id};
+    WheelhouseAccessKitWindow spec = {.key = ws->cfg_id, .handle = uishell_accesskit_handle(ws)};
     UIShell_WindowId id = uishell_placement_window_id(ws);
     MemoryCopy(spec.id, id.v, sizeof(spec.id));
     wheelhouse_accesskit_open(uishell_accesskit, &spec);

@@ -1,8 +1,8 @@
 //! An adapter per native window, its tree, and the actions its assistive
 //! tool asks for, queued until the UI thread drains them
 //! (docs/accessibility.md).
-// Only Linux has an adapter to give the handlers to, so far (#948).
-#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+// Platforms without an adapter never give the handlers to one.
+#![cfg_attr(not(any(target_os = "linux", target_os = "macos", target_os = "windows")), allow(dead_code))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -67,9 +67,11 @@ impl ActivationHandler for Activation {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
         self.shared.active.store(true, Ordering::Release);
         let mut model = self.shared.model();
+        // No frame has walked the window since a tool last came: one must.
+        let waits = model.is_empty();
         let tree = model.initial().or_else(|| self.at_once.then(|| model.update()));
         drop(model);
-        if tree.is_none() {
+        if waits {
             self.shared.awaiting.store(true, Ordering::Release);
         }
         self.queue.wake();
@@ -77,6 +79,8 @@ impl ActivationHandler for Activation {
     }
 }
 
+// Only AT-SPI says when a tool has left; AppKit and UI Automation don't.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub struct Deactivation(pub Arc<Shared>);
 
 impl DeactivationHandler for Deactivation {
@@ -235,11 +239,19 @@ impl Shim {
         }
     }
 
+    /// The window's answer to `WM_GETOBJECT`, if AccessKit gives one. The
+    /// shim is no longer borrowed when the caller turns it into an
+    /// `LRESULT`, which may send the window another.
+    #[cfg(target_os = "windows")]
+    pub fn get_object(&mut self, key: u64, wparam: usize, lparam: isize) -> Option<impl Into<accesskit_windows::LRESULT> + use<>> {
+        self.window(key)?.adapter.as_mut()?.get_object(wparam, lparam)
+    }
+
     /// Activates the window as its adapter would when a tool comes.
     #[cfg(test)]
-    pub fn activate(&self, key: u64) -> Option<TreeUpdate> {
+    pub fn activate(&self, key: u64, at_once: bool) -> Option<TreeUpdate> {
         let w = self.windows.iter().find(|w| w.key == key)?;
-        Activation { shared: Arc::clone(&w.shared), queue: Arc::clone(&self.queue), at_once: false }.request_initial_tree()
+        Activation { shared: Arc::clone(&w.shared), queue: Arc::clone(&self.queue), at_once }.request_initial_tree()
     }
 
     /// Asks for `action` on `node`, as the window's adapter would.
