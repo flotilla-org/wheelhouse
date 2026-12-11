@@ -59,20 +59,27 @@ pub(crate) struct LevelSummary {
 struct Summaries<'a> {
     entries: &'a [ChildEntry],
     view: Option<&'a LevelView>,
-    /// By filter, in the order the level declares them, with whether the
-    /// entry declaring it first draws chips: how many it hides, and how many
-    /// it shows.
-    counts: Vec<(&'a HideFilter, bool, usize, usize)>,
+    /// By filter, in the order the level declares them.
+    counts: Vec<FilterCount<'a>>,
+}
+
+/// What one Show filter does at a level.
+struct FilterCount<'a> {
+    hide: &'a HideFilter,
+    /// The entry declaring it first draws chips.
+    inline: bool,
+    hidden: usize,
+    shown: usize,
 }
 
 impl<'a> Summaries<'a> {
     fn new(entries: &'a [ChildEntry], view: Option<&'a LevelView>) -> Self {
-        let mut counts: Vec<(&HideFilter, bool, usize, usize)> = vec![];
+        let mut counts: Vec<FilterCount> = vec![];
         for entry in entries {
             let inline = entry.inline || entry.role == Some(RuleRole::Chip);
             for hide in &entry.hides {
-                if !counts.iter().any(|(other, ..)| other.name == hide.name) {
-                    counts.push((hide, inline, 0, 0));
+                if !counts.iter().any(|count| count.hide.name == hide.name) {
+                    counts.push(FilterCount { hide, inline, hidden: 0, shown: 0 });
                 }
             }
         }
@@ -118,8 +125,8 @@ impl<'a> Summaries<'a> {
     }
 
     fn count(&mut self, hide: &HideFilter, hidden: bool) {
-        if let Some((_, _, hides, shows)) = self.counts.iter_mut().find(|(other, ..)| other.name == hide.name) {
-            *if hidden { hides } else { shows } += 1;
+        if let Some(count) = self.counts.iter_mut().find(|count| count.hide.name == hide.name) {
+            *if hidden { &mut count.hidden } else { &mut count.shown } += 1;
         }
     }
 
@@ -130,7 +137,7 @@ impl<'a> Summaries<'a> {
             _ => hide.name.clone(),
         };
         let mut summaries = vec![];
-        for (hide, inline, hidden, shown) in self.counts {
+        for FilterCount { hide, inline, hidden, shown } in self.counts {
             if hidden > 0 {
                 // A chip adds to the chips before it.
                 let label = format!("{}{hidden} {}", if inline { "+" } else { "" }, noun(hide, hidden));

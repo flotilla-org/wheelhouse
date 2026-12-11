@@ -933,6 +933,16 @@ fn a_level_ends_with_a_summary_of_what_it_hides() {
     assert_eq!(summaries(&homes(&hidden, &p)[0]), [("2 finished".to_owned(), Role::Row)]);
     let quiet = twin.step("Show issues off for a", Step::Show(a.clone(), "issues", false));
     assert_eq!(summaries(&child(&homes(&quiet, &p)[0], &a)), [("+1 issue".to_owned(), Role::Chip)], "one issue, as the template words it");
+    // A child's own facts move it between shown and hidden with nothing
+    // else at its level changing.
+    let three = twin.feed("a lands", 150, [landed("a", p.clone())]);
+    assert_eq!(summaries(&homes(&three, &p)[0]), [("3 finished".to_owned(), Role::Row)]);
+    let more = twin.feed("another lands", 160, [landed("late", p.clone())]);
+    assert_eq!(summaries(&homes(&more, &p)[0]), [("4 finished".to_owned(), Role::Row)]);
+    let mut gone = patch(entity("convoy", "late"), &[]);
+    gone.unset = vec!["entity.kind".into(), "entity.id".into(), "display.label".into(), "subject.parent".into(), "subject.state".into()];
+    let back = twin.feed("a runs again, and late is gone", 170, [convoy("a", p.clone()), gone]);
+    assert_eq!(summaries(&homes(&back, &p)[0]), [("2 finished".to_owned(), Role::Row)]);
     twin.feed("a landed convoy's workspace", 200, [bind(1, &entity("convoy", "done"))]);
     let opened = twin.step("open", Step::Observe(vec![Workspace { selected: true, ..workspace(1, "w") }]));
     assert_eq!(summaries(&homes(&opened, &p)[0]), [("1 finished".to_owned(), Role::Row)], "the open one shows, and isn't counted");
