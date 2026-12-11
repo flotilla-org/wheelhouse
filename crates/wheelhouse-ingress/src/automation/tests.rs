@@ -376,7 +376,7 @@ fn a_views_wait_joins_it_and_moves_the_generation_when_it_changes(tc: TestCase) 
     let states = [WaitState::None, WaitState::Unavailable, WaitState::Held, WaitState::Failed];
     let mut generation = Generation::default();
     let mut last = None;
-    for _ in 0..tc.draw(gs::integers::<usize>().max_value(10)) {
+    for frame in 0..tc.draw(gs::integers::<usize>().max_value(10)) {
         let waits: Vec<Option<Wait>> = ids
             .iter()
             .map(|_| {
@@ -390,11 +390,19 @@ fn a_views_wait_joins_it_and_moves_the_generation_when_it_changes(tc: TestCase) 
             })
             .collect();
         let before = generation.generation;
-        frame_end(&automation, &mut generation, AUTOMATION_FULL, false, |_, out| {
-            *out = build(nodes(), false);
-            out.waits.extend(ids.iter().zip(&waits).filter_map(|(id, wait)| Some((id.clone(), wait.clone()?))));
-            true
-        });
+        // A changed wait moves the UI's input stamp (#922).
+        frame_end(
+            &automation,
+            &mut generation,
+            AUTOMATION_FULL,
+            false,
+            || frame as u64 + 1,
+            |_, out| {
+                *out = build(nodes(), false);
+                out.waits.extend(ids.iter().zip(&waits).filter_map(|(id, wait)| Some((id.clone(), wait.clone()?))));
+                true
+            },
+        );
         let tree = automation.published.borrow().tree.clone().unwrap();
         let shown: Vec<_> = ids
             .iter()

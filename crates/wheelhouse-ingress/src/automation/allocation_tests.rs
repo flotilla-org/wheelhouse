@@ -13,7 +13,9 @@ use super::intents::{Applied, Intent};
 use super::placement::{PLACEMENT_OVERLAY, PLACEMENT_PANEL, PLACEMENT_WINDOW};
 use super::*;
 use crate::{
-    wheelhouse_ingress_automation_placement, wheelhouse_ingress_automation_wait, wheelhouse_ingress_automation_workspaces, AutomationIdParts, PlacementNode, PlacementProps, Text, View, Wait, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ROOT, PLACEMENT_VISIBLE, SLOT_WAIT_NONE, SLOT_WAIT_UNAVAILABLE, wheelhouse_ingress_automation_stamp, AutomationInputs, AutomationWindowInputs,
+    wheelhouse_ingress_automation_placement, wheelhouse_ingress_automation_stamp, wheelhouse_ingress_automation_wait,
+    wheelhouse_ingress_automation_workspaces, AutomationIdParts, AutomationInputs, AutomationWindowInputs, PlacementNode, PlacementProps,
+    Text, View, Wait, AUTOMATION_OWNER_WORKSPACE, PLACEMENT_ROOT, PLACEMENT_VISIBLE, SLOT_WAIT_NONE, SLOT_WAIT_UNAVAILABLE,
 };
 use wheelhouse_core::{
     automation::to_json,
@@ -370,7 +372,7 @@ fn asking_whether_a_read_waits_allocates_nothing() {
     let idle = allocations(|| assert!(!automation.read_pending()));
     automation.requested.fetch_add(1, SeqCst);
     let waiting = allocations(|| assert!(automation.read_pending()));
-    frame_end(&automation, &mut Generation::default(), AUTOMATION_FULL, false, |_, _| true);
+    frame_end(&automation, &mut Generation::default(), AUTOMATION_FULL, false, || 0, |_, _| true);
     assert!(!automation.read_pending(), "a frame serves the ticket");
     eprintln!("allocations asking whether a read waits: {idle} idle, {waiting} waiting");
     assert_eq!((idle, waiting), (0, 0));
@@ -386,23 +388,33 @@ fn an_idle_frame_with_waits_allocates_no_more_as_frames_go_by() {
     let automation = automation(1, 1);
     let sidebar = core(3);
     let keys = ["u:1", "u:2"];
+    // The stamp moves every frame, so every frame builds (#922).
+    let stamp = Cell::new(0);
     let frame = |generation: &mut Generation, waits: bool| {
-        frame_end(&automation, generation, AUTOMATION_FULL, false, |_, out| {
-            let json = to_json(&sidebar.semantic_workspaces());
-            unsafe { wheelhouse_ingress_automation_workspaces(out, Text { data: json.as_ptr(), len: json.len() }) };
-            for w in 0..3u8 {
-                for (i, key) in keys.iter().enumerate().filter(|_| waits) {
-                    let wait = Wait {
-                        view: View { owner: AUTOMATION_OWNER_WORKSPACE, id: [w + 1; 16], key: text(key), previous: 0 },
-                        state: if i == 0 { SLOT_WAIT_NONE } else { SLOT_WAIT_UNAVAILABLE },
-                        title: text(if i == 0 { "" } else { "This terminal can't attach yet" }),
-                        detail: text(if i == 0 { "" } else { "It connects on its own once it does." }),
-                    };
-                    unsafe { wheelhouse_ingress_automation_wait(out, &wait) };
+        stamp.set(stamp.get() + 1);
+        frame_end(
+            &automation,
+            generation,
+            AUTOMATION_FULL,
+            false,
+            || stamp.get(),
+            |_, out| {
+                let json = to_json(&sidebar.semantic_workspaces());
+                unsafe { wheelhouse_ingress_automation_workspaces(out, Text { data: json.as_ptr(), len: json.len() }) };
+                for w in 0..3u8 {
+                    for (i, key) in keys.iter().enumerate().filter(|_| waits) {
+                        let wait = Wait {
+                            view: View { owner: AUTOMATION_OWNER_WORKSPACE, id: [w + 1; 16], key: text(key), previous: 0 },
+                            state: if i == 0 { SLOT_WAIT_NONE } else { SLOT_WAIT_UNAVAILABLE },
+                            title: text(if i == 0 { "" } else { "This terminal can't attach yet" }),
+                            detail: text(if i == 0 { "" } else { "It connects on its own once it does." }),
+                        };
+                        unsafe { wheelhouse_ingress_automation_wait(out, &wait) };
+                    }
                 }
-            }
-            true
-        })
+                true
+            },
+        )
     };
     let mut without = Generation::default();
     allocations(|| (0..3).for_each(|_| frame(&mut without, false)));
