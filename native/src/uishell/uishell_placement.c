@@ -79,7 +79,9 @@ uishell_placement_annotate_window(UI_Box *box, RD_WindowState *ws)
   props->screen_x = screen.x0/layout;
   props->screen_y = screen.y0/layout;
   props->scale = layout*wm_backing_scale_from_window(ws->os);
-  node->name = uishell_placement_copy(rd_state->last_window_title);
+  // Made afresh, not rd_state->last_window_title: that is on a frame arena
+  // a nested frame (Windows paints inside its message pump) may have cleared.
+  node->name = uishell_placement_text(rd_push_window_title(ui_build_arena()));
   uishell_placement_annotate(box, node, wm_window_is_focused(ws->os) ? UI_AnnotationFlag_Active : 0);
 }
 
