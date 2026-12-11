@@ -63,6 +63,8 @@ struct World {
     next_id: u64,
     now: u64,
     groups: Vec<String>,
+    /// The group that is the default.
+    default: String,
     /// The subjects the host's provider ended.
     ended: BTreeSet<usize>,
     reference: Option<reference::Window>,
@@ -101,6 +103,7 @@ impl World {
             next_id: 1,
             now: 1,
             groups: vec![DEFAULT_GROUP.into()],
+            default: DEFAULT_GROUP.into(),
             ended: BTreeSet::new(),
             reference,
         };
@@ -363,7 +366,11 @@ impl World {
                 if self.groups.len() < 2 {
                     return;
                 }
-                let group = self.groups.remove(1 + pick(self.groups.len() - 1));
+                let index = 1 + pick(self.groups.len() - 1);
+                if self.groups[index] == self.default {
+                    return;
+                }
+                let group = self.groups.remove(index);
                 let homed: BTreeSet<WorkspaceId> =
                     self.registered().filter(|id| self.life(*id).0.home.group.as_deref() == Some(group.as_str())).collect();
                 let before: BTreeMap<WorkspaceId, _> = self.registered().map(|id| (id, self.life(id))).collect();
@@ -376,7 +383,7 @@ impl World {
                         assert_eq!(after.home.group, None);
                         assert_eq!(after.home.project, life.home.project);
                         if life.home.project.is_none() {
-                            assert_eq!(home_after, Some(EffectiveHome::Group(DEFAULT_GROUP.into())));
+                            assert_eq!(home_after, Some(EffectiveHome::Group(self.default.clone())));
                         }
                     } else {
                         assert_eq!((after, home_after), (life, home), "{id} wasn't in {group}");
@@ -488,9 +495,9 @@ impl World {
             5 => {
                 // Another group becomes the default, where workspaces whose
                 // group is gone live: only the local facts change.
-                let default = &self.groups[pick(self.groups.len())];
+                self.default = self.groups[pick(self.groups.len())].clone();
                 for (position, group) in self.groups.iter().enumerate() {
-                    self.sidebar.set_local(local(system::GROUP, group), group_facts(position, group == default)).unwrap();
+                    self.sidebar.set_local(local(system::GROUP, group), group_facts(position, *group == self.default)).unwrap();
                 }
             }
             6 => {
