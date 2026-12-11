@@ -417,7 +417,7 @@ uishell_cleat_attachment_attach(UIShell_CleatAttachment *attachment)
   attachment->session = cleat_session_attach(provider, &desc);
   attachment->attaches++;
   // Every View on it now reads this session (uishell_terminal_session).
-  uishell_terminal_automation_generation += 1;
+  uishell_terminal_automation_touch();
   for(UIShell_CleatViewRef *ref = attachment->first_ref; ref != 0; ref = ref->next) { uishell_cleat_view_open(ref); }
 }
 
@@ -432,7 +432,7 @@ uishell_cleat_attachment_detach(UIShell_CleatAttachment *attachment)
   {
     cleat_session_destroy(attachment->session);
     attachment->session = 0;
-    uishell_terminal_automation_generation += 1;
+    uishell_terminal_automation_touch();
   }
 }
 
