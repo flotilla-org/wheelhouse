@@ -1,8 +1,9 @@
 // The Automation Endpoint's input stamp (#922, uishell_automation.c): with
 // an event stream open on this instance's endpoint and nothing changing,
 // frames build no Semantic Tree; then splitting a panel, switching tabs,
-// renaming a workspace, resizing a terminal and switching the shown
-// workspace each send exactly one new event. A Slot's wait, a View's
+// renaming a workspace, focusing another panel, resizing a terminal and
+// switching the shown workspace each build it and send exactly one new
+// event. A Slot's wait, a View's
 // setting, moves the stamp. It also times frame_end, idle with the stream
 // open over 20 workspaces, stamped and building every frame, as the
 // endpoint did before the stamp. Unix only: the stream is read over the
@@ -55,6 +56,7 @@ read_only global char *uishell_automation_actions[] =
   "splitting a panel",
   "switching tabs",
   "renaming a workspace",
+  "focusing another panel",
   "resizing a terminal",
   0,
   "switching the shown workspace",
@@ -140,14 +142,15 @@ uishell_automation_diagnostic_act(UIShell_AutomationDiagnostic *d, RD_WindowStat
       String8 name = str8_lit("Renamed");
       rd_eval_space_write(space, name.str, r1u64(0, name.size));
     } break;
-    case 3:
+    case 3: rd_panel_focus_mark(d->leaf); break;
+    case 4:
     {
       // A bigger font: fewer rows and columns in the same panel.
       RD_ViewAddress terminal = rd_view_address_from_cfg(d->terminal);
       UIShell_RegsScope(.window = ws->cfg_id, .view = terminal, .tab = terminal) { uishell_dispatch_font_command(str8_lit("inc_view_font_size")); }
     } break;
-    case 4: ws->root_controlled_split_selected_workspace_id = d->owners[1]; break;
-    case 5: ws->root_controlled_split_selected_workspace_id = d->owners[2]; break;
+    case 5: ws->root_controlled_split_selected_workspace_id = d->owners[1]; break;
+    case 6: ws->root_controlled_split_selected_workspace_id = d->owners[2]; break;
   }
   // A command runs before the frame's UI, where the window commits its
   // arrangements to its Core; this runs after it, so it commits them now.
@@ -232,6 +235,9 @@ uishell_automation_diagnostics(RD_WindowState *ws)
                 (unsigned long long)(uishell_automation_semantic_builds-d->builds_before));
         String8 msg = push_str8f(rd_frame_arena(), "%s sends exactly one event", name);
         AutomationCheck(d->events == d->events_before + 1, (char *)msg.str);
+        // Each moves an input the stamp must see; a missed one builds nothing.
+        msg = push_str8f(rd_frame_arena(), "%s builds the Semantic Tree", name);
+        AutomationCheck(uishell_automation_semantic_builds > d->builds_before, (char *)msg.str);
       }
       d->action = d->action == max_U32 ? 0 : d->action + 1;
       if(d->action == ArrayCount(uishell_automation_actions)) { d->step = UIShell_AutomationStep_Done; break; }
