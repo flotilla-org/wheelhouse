@@ -612,7 +612,8 @@ impl Screens {
 }
 
 /// Hashed rather than summed so moves in two windows can't cancel; only a
-/// 64-bit collision misses a change.
+/// 64-bit collision misses a change. Only ever compared within one process,
+/// so DefaultHasher's unstable output across Rust releases doesn't matter.
 pub fn stamp(config: u64, arrangements: u64, terminals: u64, windows: &[AutomationWindowInputs]) -> u64 {
     let mut hasher = DefaultHasher::new();
     (config, arrangements, terminals, windows).hash(&mut hasher);
