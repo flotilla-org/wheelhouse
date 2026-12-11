@@ -3802,6 +3802,8 @@ uishell_sidebar_placement_row(UIShell_SidebarState *state, UIShell_SidebarRow *r
   props->role = n->role;
   props->has_depth = 1;
   props->depth = n->depth;
+  props->has_expanded = !!r->disclosure;
+  props->expanded = !!r->expanded;
   props->entity_provider = uishell_placement_copy(uishell_sidebar_string(n->entity.provider));
   props->entity_kind = uishell_placement_copy(uishell_sidebar_string(n->entity.kind));
   props->entity_id = uishell_placement_copy(uishell_sidebar_string(n->entity.id));
