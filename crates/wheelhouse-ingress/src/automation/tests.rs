@@ -189,6 +189,7 @@ fn window_id(n: u8) -> String {
 #[derive(Clone, Debug)]
 struct ModelWindow {
     id: u8,
+    identity: u64,
     core: u64,
     name: u8,
     shown: u8,
@@ -206,6 +207,7 @@ struct Inputs {
     terminals: u64,
     windows: Vec<ModelWindow>,
     next: u8,
+    cores: u64,
 }
 
 impl Inputs {
@@ -217,8 +219,9 @@ impl Inputs {
         let count = self.windows.len();
         if count == 0 || edit == 4 {
             self.next += 1;
-            let id = self.next;
-            self.windows.push(ModelWindow { id, core: 1, name: 0, shown: 0, panels: 1, cols: 80, focused: false });
+            self.cores += 1;
+            let (id, identity) = (self.next, self.cores);
+            self.windows.push(ModelWindow { id, identity, core: 1, name: 0, shown: 0, panels: 1, cols: 80, focused: false });
             self.config += 1;
             return;
         }
@@ -258,7 +261,14 @@ impl Inputs {
                 2 => self.terminals += 1,
                 _ => w.core += 1,
             },
-            _ => {}
+            // The window's Core made again: its clock starts again, so it
+            // may reach the stamp the last one had with another name.
+            _ => {
+                self.cores += 1;
+                w.identity = self.cores;
+                w.core = 1;
+                w.name = value;
+            }
         }
     }
 
@@ -266,7 +276,13 @@ impl Inputs {
         let windows: Vec<_> = self
             .windows
             .iter()
-            .map(|w| AutomationWindowInputs { window: u64::from(w.id), has_core: 1, core: w.core, shown: u64::from(w.shown) })
+            .map(|w| AutomationWindowInputs {
+                window: u64::from(w.id),
+                has_core: 1,
+                core_identity: w.identity,
+                core: w.core,
+                shown: u64::from(w.shown),
+            })
             .collect();
         stamp(self.config, self.arrangements, self.terminals, &windows)
     }

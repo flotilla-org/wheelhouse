@@ -186,13 +186,16 @@ pub use automation::Build as AutomationBuild;
 #[cfg(not(any(unix, windows)))]
 pub enum AutomationBuild {}
 /// What one window's Semantic Tree is built from beyond the frame-wide
-/// inputs: its config ID, its Core's `wheelhouse_semantic_stamp` (when
-/// `has_core`), and the config ID of the workspace it shows.
+/// inputs: its config ID, its Core's `wheelhouse_core_identity` and
+/// `wheelhouse_semantic_stamp` (when `has_core`), and the config ID of the
+/// workspace it shows. The identity keeps a recreated Core's clock, which
+/// starts again, from reaching the old one's stamp unseen.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct AutomationWindowInputs {
     pub window: u64,
     pub has_core: u32,
+    pub core_identity: u64,
     pub core: u64,
     pub shown: u64,
 }

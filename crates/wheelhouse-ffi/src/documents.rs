@@ -704,6 +704,14 @@ pub unsafe extern "C" fn wheelhouse_semantic_stamp(h: *mut WheelhouseCore) -> u6
     run(h, ptr::null_mut(), |h| Ok(h.sidebar.semantic_stamp())).unwrap_or(0)
 }
 
+/// This Core's identity, which no other Core in the process shares: a
+/// Core made again starts its stamp's clock again, so a host comparing
+/// stamps across frames compares this too. 0 for a NULL handle.
+#[no_mangle]
+pub unsafe extern "C" fn wheelhouse_core_identity(h: *mut WheelhouseCore) -> u64 {
+    run(h, ptr::null_mut(), |h| Ok(h.client)).unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -288,7 +288,7 @@ fn core(n: u8) -> Sidebar {
 /// showing `sidebar`'s first workspace: its Core's stamp and the UI's
 /// counters, through the FFI call.
 fn stamp(sidebar: &Sidebar) -> u64 {
-    let window = AutomationWindowInputs { window: 1, has_core: 1, core: sidebar.semantic_stamp(), shown: 2 };
+    let window = AutomationWindowInputs { window: 1, has_core: 1, core_identity: 1, core: sidebar.semantic_stamp(), shown: 2 };
     let inputs = AutomationInputs { config: 7, arrangements: 3, terminals: 5, windows: &window, window_count: 1 };
     unsafe { wheelhouse_ingress_automation_stamp(&inputs) }
 }

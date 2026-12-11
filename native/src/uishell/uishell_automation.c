@@ -187,7 +187,12 @@ uishell_automation_stamp(void *unused)
     w->window = ws->cfg_id;
     w->shown = ws->root_controlled_split_selected_workspace_id;
     UIShell_SidebarState *state = ws->sidebar;
-    if(state != 0 && state->core != 0) { w->has_core = 1; w->core = wheelhouse_semantic_stamp(state->core); }
+    if(state != 0 && state->core != 0)
+    {
+      w->has_core = 1;
+      w->core_identity = wheelhouse_core_identity(state->core);
+      w->core = wheelhouse_semantic_stamp(state->core);
+    }
   }
   WheelhouseIngressAutomationInputs inputs =
   {

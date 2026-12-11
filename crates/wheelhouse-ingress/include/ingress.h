@@ -120,13 +120,14 @@ extern uint32_t wheelhouse_ingress_automation_read_pending(const WheelhouseIngre
 // The input stamp (#922): what the Semantic Tree is built from, as counters.
 // config moves with any change to the config tree, arrangements with any
 // live arrangement set, terminals with any terminal's session or size; each
-// window gives its config ID, its Core's wheelhouse_semantic_stamp when
-// has_core, and the workspace it shows. wheelhouse_ingress_automation_stamp
+// window gives its config ID, its Core's wheelhouse_core_identity and
+// wheelhouse_semantic_stamp when has_core, and the workspace it shows. wheelhouse_ingress_automation_stamp
 // hashes them without allocating, for the host's stamp to return; windows
 // need last only for the call.
 typedef struct {
   uint64_t window;
   uint32_t has_core;
+  uint64_t core_identity;
   uint64_t core;
   uint64_t shown;
 } WheelhouseIngressAutomationWindowInputs;
