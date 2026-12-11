@@ -107,12 +107,13 @@
 #endif
 #include "uishell/uishell_terminal_glyph.c"
 #include "uishell/uishell_cleat_attachments.c"
+// Before the views: their lists name the items of the overlay they're in.
+#include "uishell/uishell_placement.c"
 #include "uishell/uishell_views.c"
 #include "uishell/uishell_table.c"
 #include "uishell/uishell_rich_text.c"
 #include "uishell/uishell_agent_documents.c"
 #include "uishell/uishell_jackstay.c"
-#include "uishell/uishell_placement.c"
 #include "shell/shell_inc.c"
 #include "uishell/uishell_automation.c"
 #include "uishell/uishell_jackstay_diagnostics.c"

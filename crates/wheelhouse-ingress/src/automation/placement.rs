@@ -331,6 +331,11 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// The Automation ID of the item `key` of the overlay `overlay`.
+fn item_id(overlay: &str, key: &str) -> String {
+    format!("{overlay}/item/{key}")
+}
+
 fn some(s: &str) -> Option<String> {
     (!s.is_empty()).then(|| s.to_owned())
 }
@@ -366,7 +371,7 @@ fn records(bytes: &[u8]) -> Option<Vec<Placed>> {
             let (has_query, query) = (r.flag()?, r.str()?);
             node.props.query = has_query.then(|| query.to_owned());
             let items = r.u32()?;
-            node.props.items = (0..items).map(|_| r.str().map(str::to_owned)).collect::<Option<_>>()?;
+            node.props.items = (0..items).map(|_| r.str().map(|key| item_id(&node.id, key))).collect::<Option<_>>()?;
             let (has_screen, x, y, scale) = (r.flag()?, r.f32()?, r.f32()?, r.f32()?);
             if has_screen {
                 node.props.screen_origin = Some(Point { x: f64::from(x), y: f64::from(y) });

@@ -140,7 +140,8 @@ fn give(records: &[PlacementNode]) -> Vec<Node> {
 
 // A window's walk becomes its nodes, nested by parent index, with rounded
 // bounds, its state flags and the props its record carries; a row's role,
-// given by the Core's index for it, is the Core's name for it.
+// given by the Core's index for it, is the Core's name for it, and an
+// overlay's items, given by their keys, are IDs under the overlay's.
 #[test]
 fn a_walk_becomes_the_windows_nodes() {
     let items = [borrow("command/open_url"), borrow("command/split_panel")];
@@ -177,7 +178,14 @@ fn a_walk_becomes_the_windows_nodes() {
     assert_eq!(o.id, format!("window/{id}/overlay/palette"));
     assert_eq!(
         (o.props.query.as_deref(), o.props.items.clone(), o.durable),
-        (Some("op"), vec!["command/open_url".to_owned(), "command/split_panel".to_owned()], false)
+        (
+            Some("op"),
+            vec![
+                format!("window/{id}/overlay/palette/item/command/open_url"),
+                format!("window/{id}/overlay/palette/item/command/split_panel")
+            ],
+            false
+        )
     );
 }
 

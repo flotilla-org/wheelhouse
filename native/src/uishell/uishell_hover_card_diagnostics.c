@@ -1459,8 +1459,11 @@ uishell_hover_card_diagnostics(RD_WindowState *ws)
       {
         floats[n-1] = uishell_sidebar_detached_copy(ws, original);
         floats[n-1]->placement = UIShell_CardPlacement_Float;
+        floats[n-1]->source_key = str8_lit("popup_row");
         for(U64 i = 0; i < n; i++) { floats[i]->rect = r2f32p(-3000, 100, -2600, 400); }
         UI_EventList popup_events = {0};
+        B32 annotating = uishell_placement_annotating;
+        uishell_placement_annotating = 1;
         ui_begin_build(ws->os, &popup_events, &icons, ws->theme, &animation, 1.f/60, 1.f/60);
         test->mouse = v2f32(-100, -100); test->hover_card_extra = 0; MemoryZeroArray(test->hover_card_keys);
         test->popup_bounds = r2f32p(-4000, -4000, 4000, 4000);
@@ -1472,12 +1475,33 @@ uishell_hover_card_diagnostics(RD_WindowState *ws)
         B32 inside = 1;
         for(U64 i = 0; i < n; i++) { inside = inside && floats[i]->rect.x0 >= client.x0; }
         ui_end_build();
+        uishell_placement_annotating = annotating;
         U64 open = n;
         for(U64 i = 0; i < ArrayCount(fixture.cards); i++) { open += !!fixture.cards[i].open; }
         B32 room = open <= ArrayCount(ws->popups)-2;
         CardCheck(room ? (parts > 0 && !inside) : (parts == 0 && inside),
                   room ? "cards the popup pool has room for go in popups, past the window"
                        : "with more cards open than the popup pool holds, all stay in the window");
+        // Each is placed where it shows, in its window's coordinates,
+        // in a popup or not.
+        Temp walk = scratch_begin(0, 0);
+        UI_AnnotatedNodeArray walked = ui_annotated_nodes_from_root(walk.arena, ui_root_from_state(test));
+        U64 placed = 0;
+        for(U64 k = 0; k < walked.count; k++)
+        {
+          if(walked.v[k].annotation->kind != WHEELHOUSE_PLACEMENT_CARD || !walked.v[k].visible) { continue; }
+          Rng2F32 r = walked.v[k].rect;
+          B32 shown = 0;
+          for(U64 i = 0; i < n; i++)
+          {
+            Rng2F32 want = floats[i]->rect;
+            shown |= abs_f32(r.x0-want.x0) < 1 && abs_f32(r.y0-want.y0) < 1 && abs_f32(r.x1-want.x1) < 1 && abs_f32(r.y1-want.y1) < 1;
+          }
+          placed += shown;
+        }
+        scratch_end(walk);
+        CardCheck(placed == n, room ? "each Detached Card in a popup is placed, visible, where the popup shows it"
+                                    : "each floating Detached Card in the window is placed, visible, where it shows");
       }
       for(U64 i = 0; i < ArrayCount(floats); i++) { uishell_sidebar_card_close(floats[i]); }
       test->popup_bounds = r2f32p(0, 0, 0, 0);

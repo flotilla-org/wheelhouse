@@ -9239,11 +9239,12 @@ rd_window_frame(void)
                                                   (UI_BoxFlag_SquishAnchored*!!is_anchored),
                                                   "floating_view_container_%I64x", rd_view_ui_key(rd_view_address_from_cfg(view)).u64[0]);
           }
+          WheelhouseIngressPlacementProps *overlay = 0;
           if(t == query_floating_view_task && uishell_placement_annotating)
           {
             RD_ViewState *query_vs = rd_view_state_from_view(rd_view_address_from_cfg(view), 0);
             String8 name = t->regs && t->regs->cmd_name.size ? t->regs->cmd_name : str8_lit("query");
-            uishell_placement_annotate_overlay(container, ws, name, str8(query_vs->query_buffer, query_vs->query_string_size));
+            overlay = uishell_placement_annotate_overlay(container, ws, name, str8(query_vs->query_buffer, query_vs->query_string_size));
           }
           
           // rjf: peek press inside/outside events
@@ -9283,7 +9284,9 @@ rd_window_frame(void)
             UI_Box *view_contents_container = ui_build_box_from_stringf(UI_BoxFlag_DrawBorder|UI_BoxFlag_Clip, "###view_contents_container");
             UI_Parent(view_contents_container) UI_WidthFill
             {
+              uishell_placement_items = overlay;
               rd_view_ui(rect);
+              uishell_placement_items = 0;
             }
           }
           

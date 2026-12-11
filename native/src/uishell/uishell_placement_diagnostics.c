@@ -6,7 +6,8 @@
 // panels with their bounds and tab strips, and the Selected View of each,
 // the focused one focused. The overview walks as a tile per workspace, the
 // current one selected, with no panels inside; its camera's flight is
-// noted for the Rust side, which holds the window still meanwhile.
+// noted for the Rust side, which holds the window still meanwhile. An
+// overlay's list names each row it builds as one of its items.
 
 #define PlacementCheck(cond, msg) do { if(!(cond)) { ok = 0; fprintf(stderr, "FAIL placement: %s\n", msg); } else { fprintf(stderr, "PASS placement: %s\n", msg); } } while(0)
 
@@ -274,6 +275,57 @@ uishell_placement_overview_diagnostics(RD_WindowState *ws, Arena *arena)
   return ok;
 }
 
+//- An overlay's items: each row its list builds is an item, by the key of
+// what the row stands for, never by what it displays.
+internal B32
+uishell_placement_overlay_diagnostics(RD_WindowState *ws, Arena *arena)
+{
+  B32 ok = 1;
+  Temp scratch = scratch_begin(&arena, 1);
+  CFG_Node *owner = cfg_node_new(rd_state->cfg, cfg_node_from_id(ws->cfg_id), str8_lit("workspace"));
+  CFG_Node *list = rd_fixture_view(rd_fixture_leaf(rd_fixture_owner(owner)), str8_lit("watch"), str8_lit("query:commands"), 1);
+  cfg_node_new(rd_state->cfg, list, str8_lit("lister"));
+  RD_ViewAddress address = rd_view_address_from_cfg(list);
+  UI_State *saved = ui_state, *test = ui_state_alloc();
+  ui_select_state(test);
+  UI_IconInfo icons = ws->ui->icon_info; UI_AnimationInfo animation = {0}; UI_EventList events = {0};
+  // The same list in a short overlay, then a tall one.
+  WheelhouseIngressPlacementProps *props = 0;
+  U64 counts[2] = {0};
+  for(U32 frame = 0; frame < 4; frame++)
+  {
+    Rng2F32 area = r2f32p(0, 0, 400, frame < 2 ? 200 : 400);
+    ui_begin_build(ws->os, &events, &icons, ws->theme, &animation, 1.f/60, 1.f/60);
+    UI_Box *box;
+    UI_Rect(area) box = ui_build_box_from_string(0, str8_lit("###overlay"));
+    props = uishell_placement_annotate_overlay(box, ws, str8_lit("query"), str8_zero());
+    UI_Parent(box) UIShell_RegsScope(.window = ws->cfg_id, .view = address, .tab = address)
+    UI_Font(rd_font_from_slot(RD_FontSlot_Main)) UI_FontSize(12)
+    {
+      uishell_placement_items = props;
+      wh_view_ui_direct(wh_renderer_from_name(str8_lit("watch")), address, area);
+      uishell_placement_items = 0;
+    }
+    ui_end_build();
+    counts[frame/2] = props ? props->item_count : 0;
+  }
+  PlacementCheck(counts[0] > 0 && counts[1] > counts[0], "an overlay's items are the rows its list shows: more show, more items");
+  B32 commands = props != 0, distinct = props != 0;
+  for(U64 i = 0; props && i < props->item_count; i++)
+  {
+    String8 key = str8((U8 *)props->items[i].data, props->items[i].len);
+    commands &= str8_match(str8_prefix(key, 8), str8_lit("command/"), 0) && key.size > 8;
+    for(U64 j = 0; j < i; j++) { distinct &= !str8_match(key, str8((U8 *)props->items[j].data, props->items[j].len), 0); }
+  }
+  PlacementCheck(commands && distinct, "a command row's item is its command's ID, one per row");
+  ui_select_state(saved);
+  ui_state_release(test);
+  cfg_node_release(rd_state->cfg, owner);
+  rd_arrangements_release_unowned();
+  scratch_end(scratch);
+  return ok;
+}
+
 // A client that comes to want the Placement Tree during a frame begun
 // without one gets nothing from that frame, which didn't annotate; another
 // frame is asked for, and a frame begun wanting it serves it. A frame no one
@@ -303,6 +355,7 @@ uishell_placement_diagnostics(RD_WindowState *ws)
   B32 ok = uishell_placement_walk_diagnostics(ws, scratch.arena);
   ok = uishell_placement_layout_diagnostics(ws, scratch.arena) && ok;
   ok = uishell_placement_overview_diagnostics(ws, scratch.arena) && ok;
+  ok = uishell_placement_overlay_diagnostics(ws, scratch.arena) && ok;
   ok = uishell_placement_handshake_diagnostics() && ok;
   uishell_placement_annotating = saved;
   scratch_end(scratch);
