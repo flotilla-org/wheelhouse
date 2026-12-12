@@ -18,11 +18,14 @@ def target_directory(manifest, *, cwd=None):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("usage: cargo_target.py MANIFEST | --cleat-bin")
     if sys.argv[1] == "--cleat-bin":
         root = Path(__file__).resolve().parents[1]
-        cleat = Path(os.environ.get("WHEELHOUSE_CLEAT_DIR") or root.parent / "cleat")
+        cleat = (root / (os.environ.get("WHEELHOUSE_CLEAT_DIR") or "../cleat")).resolve()
         override = os.environ.get("WHEELHOUSE_CLEAT_TARGET_DIR") or os.environ.get("CARGO_TARGET_DIR")
         target = (root / override).resolve() if override else target_directory(cleat / "crates/cleat/Cargo.toml", cwd=cleat)
-        print(target / "debug" / "cleat")
+        profile = "release" if "release" in os.environ else "debug"
+        print(target / profile / "cleat")
     else:
         print(target_directory(sys.argv[1], cwd=Path.cwd()))

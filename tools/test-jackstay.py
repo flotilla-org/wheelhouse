@@ -178,7 +178,7 @@ def build_navigation_producer():
         ["cargo", "build", "--manifest-path", str(JACKSTAY / "crates/jackstay-producer/Cargo.toml"),
          "-p", "jackstay-producer", "--example", "navigation", "--locked",
          "--target-dir", str(LIB.parent)],
-        check=True,
+        cwd=ROOT, check=True,
     )
     return LIB / "examples" / ("navigation.exe" if WINDOWS else "navigation")
 
@@ -237,7 +237,7 @@ def build_d3d11_source():
         ["cargo", "build", "--manifest-path", str(MANIFEST),
          "-p", "jackstay", "--features", "backend-windows", "--example",
          "d3d11_source", "--locked", "--target-dir", str(LIB.parent)],
-        check=True,
+        cwd=ROOT, check=True,
     )
     return LIB / "examples" / "d3d11_source.exe"
 
@@ -295,7 +295,7 @@ if args.macos_service and sys.platform != "darwin":
     parser.error("--macos-service requires macOS and a backend-macos Jackstay build")
 
 override = os.environ.get("WHEELHOUSE_JACKSTAY_TARGET_DIR")
-LIB = (Path(override).resolve() if override else target_directory(MANIFEST, cwd=ROOT)) / "debug"
+LIB = ((ROOT / override).resolve() if override else target_directory(MANIFEST, cwd=ROOT)) / "debug"
 
 with tempfile.TemporaryDirectory(prefix="wh-js-", dir=None if WINDOWS else "/tmp") as temporary:
     work = Path(temporary)

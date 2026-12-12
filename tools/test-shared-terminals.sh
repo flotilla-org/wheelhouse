@@ -6,6 +6,9 @@
 #
 #   tools/test-shared-terminals.sh WHEELHOUSE [CLEAT [-- RUNNER...]]
 #
+# Without CLEAT, use Cargo's debug binary, or its release binary when release
+# is exported. Pass CLEAT for builds made with a one-off profile argument.
+#
 # By default `ssh` is a PATH shim that runs the remote command here, so no
 # sshd is needed and killing its `cleat proxy` fails the transport.
 # WH_SHARED_HOST=<destination> uses the real ssh instead; that host must

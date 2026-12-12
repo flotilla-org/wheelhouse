@@ -87,11 +87,12 @@ if "%cleat%"=="1" (
   rem conpty.dll, OpenConsole.exe and the licence beside cleat.dll for the copy below.
   if not exist "!cleat_dir!\tools\prepare-conpty.ps1" (echo [ERROR] !cleat_dir! has no tools\prepare-conpty.ps1 ^(Wheelhouse needs cleat with the bundled ConPTY, cleat PR 235^) && exit /b 1)
   powershell -NoProfile -ExecutionPolicy Bypass -File "!cleat_dir!\tools\prepare-conpty.ps1" >nul || (echo [ERROR] preparing the bundled ConPTY failed && exit /b 1)
-  pushd "!cleat_dir!" || exit /b 1
   set "cleat_target_dir=%WHEELHOUSE_CLEAT_TARGET_DIR%"
+  if not defined cleat_target_dir set "cleat_target_dir=%CARGO_TARGET_DIR%"
+  if defined cleat_target_dir for %%i in ("!cleat_target_dir!") do set "cleat_target_dir=%%~fi"
+  pushd "!cleat_dir!" || exit /b 1
   if not defined cleat_target_dir for /f "delims=" %%i in ('python "%root%tools\cargo_target.py" "!cleat_manifest!"') do set "cleat_target_dir=%%i"
   if not defined cleat_target_dir exit /b 1
-  for %%i in ("!cleat_target_dir!") do set "cleat_target_dir=%%~fi"
   set "cleat_lib_dir=!cleat_target_dir!\!cargo_profile!"
   cargo build --manifest-path "!cleat_manifest!" -p cleat --target-dir "!cleat_target_dir!" --locked --no-default-features !cargo_profile_flags! !cleat_feature_flags! || exit /b 1
   popd
@@ -112,6 +113,7 @@ if "%wheelhouse%"=="1" (
   if not defined core_target_dir set "core_target_dir=%CARGO_TARGET_DIR%"
   if not defined core_target_dir for /f "delims=" %%i in ('python "%root%tools\cargo_target.py" "!core_manifest!"') do set "core_target_dir=%%i"
   if not defined core_target_dir exit /b 1
+  for %%i in ("!core_target_dir!") do set "core_target_dir=%%~fi"
   set core_lib_dir=!core_target_dir!\!core_target!\!cargo_profile!
   rem DAILY_DRIVER_WATCHER: daily-driver.py relies on this build including the native git watcher.
   cargo build --manifest-path "!core_manifest!" -p wheelhouse-ffi -p wheelhouse-ingress -p wheelhouse-git-watcher --locked --target !core_target! --target-dir "!core_target_dir!" !cargo_profile_flags! || exit /b 1
@@ -129,6 +131,7 @@ if "%wheelhouse%"=="1" (
   set "jackstay_target_dir=%WHEELHOUSE_JACKSTAY_TARGET_DIR%"
   if not defined jackstay_target_dir for /f "delims=" %%i in ('python "%root%tools\cargo_target.py" "!jackstay_manifest!"') do set "jackstay_target_dir=%%i"
   if not defined jackstay_target_dir exit /b 1
+  for %%i in ("!jackstay_target_dir!") do set "jackstay_target_dir=%%~fi"
   set jackstay_lib_dir=!jackstay_target_dir!\!cargo_profile!
   echo [jackstay: !jackstay_dir!]
   rem Jackstay views connect by Local Endpoint (ADR 0011): named pipes on Windows.

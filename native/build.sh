@@ -4,6 +4,13 @@ cd "$(dirname "$0")/.."
 repo_root="$(pwd)"
 core_manifest="$repo_root/crates/wheelhouse-ffi/Cargo.toml"
 
+absolute_target_dir() {
+  case "$1" in
+    /*) printf '%s\n' "$1" ;;
+    *) printf '%s/%s\n' "$repo_root" "$1" ;;
+  esac
+}
+
 # --- Unpack Arguments --------------------------------------------------------
 for arg in "$@"; do declare $arg='1'; done
 if [ -n "${bundle+x}" ]; then wheelhouse=1; fi
@@ -40,9 +47,8 @@ if [ "$needs_cleat" = "1" ]; then
   cleat_target_dir="${WHEELHOUSE_CLEAT_TARGET_DIR:-${CARGO_TARGET_DIR:-}}"
   if [ -z "$cleat_target_dir" ]; then
     cleat_target_dir=$(cd "$cleat_dir" && python3 "$repo_root/tools/cargo_target.py" "$cleat_manifest")
-  elif [[ "$cleat_target_dir" != /* ]]; then
-    cleat_target_dir="$repo_root/$cleat_target_dir"
   fi
+  cleat_target_dir=$(absolute_target_dir "$cleat_target_dir")
   cleat_lib_dir="$cleat_target_dir/$cargo_profile"
   echo "[cleat provider: $cleat_dir]"
   if [ -n "$cleat_features" ] && [ "$cleat_features" != "none" ]; then
@@ -62,6 +68,7 @@ if [ -n "${wheelhouse+x}" ]; then
   jackstay_dir="${WHEELHOUSE_JACKSTAY_DIR:-$repo_root/../jackstay}"
   jackstay_manifest="$jackstay_dir/crates/jackstay/Cargo.toml"
   jackstay_target_dir="${WHEELHOUSE_JACKSTAY_TARGET_DIR:-$(python3 tools/cargo_target.py "$jackstay_manifest")}"
+  jackstay_target_dir=$(absolute_target_dir "$jackstay_target_dir")
   jackstay_native_flags=()
   if [ "$(uname -s)" = Darwin ]; then jackstay_native_flags=(--features backend-macos); fi
   cargo build --manifest-path "$jackstay_manifest" -p jackstay --locked --target-dir "$jackstay_target_dir" $cargo_profile_flags "${jackstay_native_flags[@]}"
@@ -79,6 +86,7 @@ if [ -n "${wheelhouse+x}" ]; then
   core_target=$(rustc -vV | sed -n 's/^host: //p')
   # WHEELHOUSE_ANDAMENTO_TARGET_DIR stays a while as an alias for CARGO_TARGET_DIR.
   core_target_dir="${WHEELHOUSE_ANDAMENTO_TARGET_DIR:-${CARGO_TARGET_DIR:-$(python3 tools/cargo_target.py "$core_manifest")}}"
+  core_target_dir=$(absolute_target_dir "$core_target_dir")
   # DAILY_DRIVER_WATCHER: daily-driver.py relies on this build including the native git watcher.
   # AccessKit (#948) is on unless WHEELHOUSE_ACCESSKIT=0.
   accesskit_package=''

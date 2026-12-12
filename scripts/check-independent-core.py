@@ -32,9 +32,17 @@ while pending:
     if package not in reachable:
         reachable.add(package)
         pending.extend(dependencies[package])
-names = {packages[package]["name"] for package in reachable}
-forbidden = sorted(name for name in names if "zellij" in name
-                   or name.startswith("flotilla") and name != "flotilla-cbor")
+rigging = "git+https://github.com/flotilla-org/rigging"
+forbidden = []
+for package_id in reachable:
+    package = packages[package_id]
+    name = package["name"]
+    source = package["source"]
+    shared = (source is None and name == "flotilla-cbor") or (
+        source is not None and source.startswith((rigging + "?", rigging + "#")))
+    if "zellij" in name or (name.startswith("flotilla") and not shared):
+        forbidden.append(name)
+forbidden.sort()
 assert not forbidden, forbidden
 
 subprocess.run(["cargo", "check", "--manifest-path", str(manifest), "--no-default-features",
