@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 repo_root="$(pwd)"
+core_manifest="$repo_root/crates/wheelhouse-ffi/Cargo.toml"
 
 # --- Unpack Arguments --------------------------------------------------------
 for arg in "$@"; do declare $arg='1'; done
@@ -29,13 +30,19 @@ if [ -n "${cleat+x}" ]; then needs_cleat=1; fi
 if [ -n "${wheelhouse+x}" ] || [ -n "${bundle+x}" ]; then needs_cleat=1; fi
 
 if [ "$needs_cleat" = "1" ]; then
-  cleat_dir="${WHEELHOUSE_CLEAT_DIR:-$repo_root/../cleat}"
+  cleat_dir="$(cd "${WHEELHOUSE_CLEAT_DIR:-$repo_root/../cleat}" && pwd)"
   cleat_features="${WHEELHOUSE_CLEAT_FEATURES-ghostty-vt}"
   cleat_feature_flags=()
   if [ -n "$cleat_features" ] && [ "$cleat_features" != "none" ]; then
     cleat_feature_flags=(--features "$cleat_features")
   fi
-  cleat_target_dir="${WHEELHOUSE_CLEAT_TARGET_DIR:-${CARGO_TARGET_DIR:-$cleat_dir/target}}"
+  cleat_manifest="$cleat_dir/crates/cleat/Cargo.toml"
+  cleat_target_dir="${WHEELHOUSE_CLEAT_TARGET_DIR:-${CARGO_TARGET_DIR:-}}"
+  if [ -z "$cleat_target_dir" ]; then
+    cleat_target_dir=$(cd "$cleat_dir" && python3 "$repo_root/tools/cargo_target.py" "$cleat_manifest")
+  elif [[ "$cleat_target_dir" != /* ]]; then
+    cleat_target_dir="$repo_root/$cleat_target_dir"
+  fi
   cleat_lib_dir="$cleat_target_dir/$cargo_profile"
   echo "[cleat provider: $cleat_dir]"
   if [ -n "$cleat_features" ] && [ "$cleat_features" != "none" ]; then
@@ -43,7 +50,7 @@ if [ "$needs_cleat" = "1" ]; then
   else
     echo "[cleat features: none]"
   fi
-  (cd "$cleat_dir" && CARGO_TARGET_DIR="$cleat_target_dir" cargo build -p cleat --locked --no-default-features $cargo_profile_flags "${cleat_feature_flags[@]}")
+  (cd "$cleat_dir" && CARGO_TARGET_DIR="$cleat_target_dir" cargo build --manifest-path "$cleat_manifest" -p cleat --locked --no-default-features $cargo_profile_flags "${cleat_feature_flags[@]}")
   if [ -n "${cleat+x}" ]; then didbuild=1; fi
   auto_compile_flags="$auto_compile_flags -I$cleat_dir/crates/cleat/include"
   cleat_link="-L$cleat_lib_dir -lcleat -Wl,-rpath,$cleat_lib_dir"
@@ -53,10 +60,11 @@ fi
 jackstay_link=''
 if [ -n "${wheelhouse+x}" ]; then
   jackstay_dir="${WHEELHOUSE_JACKSTAY_DIR:-$repo_root/../jackstay}"
-  jackstay_target_dir="${WHEELHOUSE_JACKSTAY_TARGET_DIR:-$jackstay_dir/target}"
+  jackstay_manifest="$jackstay_dir/crates/jackstay/Cargo.toml"
+  jackstay_target_dir="${WHEELHOUSE_JACKSTAY_TARGET_DIR:-$(python3 tools/cargo_target.py "$jackstay_manifest")}"
   jackstay_native_flags=()
   if [ "$(uname -s)" = Darwin ]; then jackstay_native_flags=(--features backend-macos); fi
-  cargo build --manifest-path "$jackstay_dir/Cargo.toml" -p jackstay --locked --target-dir "$jackstay_target_dir" $cargo_profile_flags "${jackstay_native_flags[@]}"
+  cargo build --manifest-path "$jackstay_manifest" -p jackstay --locked --target-dir "$jackstay_target_dir" $cargo_profile_flags "${jackstay_native_flags[@]}"
   auto_compile_flags="$auto_compile_flags -DWHEELHOUSE_JACKSTAY=1 -I$jackstay_dir/crates/jackstay/include"
   jackstay_link="-L$jackstay_target_dir/$cargo_profile -ljackstay -Wl,-rpath,$jackstay_target_dir/$cargo_profile"
 fi
@@ -70,12 +78,12 @@ if [ -n "${wheelhouse+x}" ]; then
   fi
   core_target=$(rustc -vV | sed -n 's/^host: //p')
   # WHEELHOUSE_ANDAMENTO_TARGET_DIR stays a while as an alias for CARGO_TARGET_DIR.
-  core_target_dir="${WHEELHOUSE_ANDAMENTO_TARGET_DIR:-${CARGO_TARGET_DIR:-$repo_root/target}}"
+  core_target_dir="${WHEELHOUSE_ANDAMENTO_TARGET_DIR:-${CARGO_TARGET_DIR:-$(python3 tools/cargo_target.py "$core_manifest")}}"
   # DAILY_DRIVER_WATCHER: daily-driver.py relies on this build including the native git watcher.
   # AccessKit (#948) is on unless WHEELHOUSE_ACCESSKIT=0.
   accesskit_package=''
   if [ "${WHEELHOUSE_ACCESSKIT:-1}" != "0" ]; then accesskit_package='-p wheelhouse-accesskit'; fi
-  cargo build --manifest-path "$repo_root/Cargo.toml" -p wheelhouse-ffi -p wheelhouse-ingress $accesskit_package -p wheelhouse-git-watcher --locked --target "$core_target" --target-dir "$core_target_dir" $cargo_profile_flags
+  cargo build --manifest-path "$core_manifest" -p wheelhouse-ffi -p wheelhouse-ingress $accesskit_package -p wheelhouse-git-watcher --locked --target "$core_target" --target-dir "$core_target_dir" $cargo_profile_flags
   core_lib_dir="$core_target_dir/$core_target/$cargo_profile"
   # binnacle.h comes with the binnacle-ffi the core links (#506).
   binnacle_include=$(python3 "$repo_root/tools/binnacle-include.py")
@@ -191,7 +199,7 @@ then
     # fontique's font picks beside fontconfig's or CoreText's (#560): the tables
     # it prints are docs/research/fontique-parity.md's evidence. It uses no
     # Hegel, so HEGEL_C_LIB_DIR skips building Hegel's engine.
-    HEGEL_C_LIB_DIR="$core_target_dir" cargo test --manifest-path "$repo_root/Cargo.toml" -p wheelhouse-text --test parity --locked \
+    HEGEL_C_LIB_DIR="$core_target_dir" cargo test --manifest-path "$repo_root/crates/wheelhouse-text/Cargo.toml" -p wheelhouse-text --test parity --locked \
       --target "$core_target" --target-dir "$core_target_dir" $cargo_profile_flags -- --ignored --nocapture
     if [ "$host_os" = "Linux" ]; then
       CC="$compiler" python3 ../tools/test-docking-integration.py "$core_lib_dir" "$cleat_lib_dir" \
@@ -200,7 +208,7 @@ then
       CC="$compiler" python3 ../tools/test-state-behaviour.py "$core_lib_dir" "$cleat_lib_dir" \
         --core-include "$repo_root/crates/wheelhouse-ffi/include" --cleat-include "$cleat_dir/crates/cleat/include"
       # Ingress, its recorder, and connector supervision (crates/wheelhouse-ingress).
-      cargo test --manifest-path "$repo_root/Cargo.toml" -p wheelhouse-ingress --lib --locked \
+      cargo test --manifest-path "$repo_root/crates/wheelhouse-ingress/Cargo.toml" -p wheelhouse-ingress --lib --locked \
         --target "$core_target" --target-dir "$core_target_dir" $cargo_profile_flags
     fi
   fi

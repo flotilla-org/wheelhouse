@@ -17,19 +17,29 @@ import subprocess
 root = Path(__file__).resolve().parents[1]
 host = next(line.split(": ", 1)[1] for line in subprocess.check_output(
     ["rustc", "-vV"], text=True).splitlines() if line.startswith("host: "))
-target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
+manifest = root / "crates/wheelhouse-ffi/Cargo.toml"
 
 metadata = json.loads(subprocess.check_output(
-    ["cargo", "metadata", "--format-version=1", "--locked"], cwd=root, text=True))
-rigging = "git+https://github.com/flotilla-org/rigging"
-forbidden = [package["name"] for package in metadata["packages"]
-             if "zellij" in package["name"]
-             or package["name"].startswith("flotilla") and not (package["source"] or "").startswith((rigging + "?", rigging + "#"))]
+    ["cargo", "metadata", "--format-version=1", "--locked", "--manifest-path", str(manifest)], cwd=root, text=True))
+target = Path(metadata["target_directory"])
+packages = {package["id"]: package for package in metadata["packages"]}
+dependencies = {node["id"]: node["dependencies"] for node in metadata["resolve"]["nodes"]}
+pending = [member for member in metadata["workspace_members"]
+           if Path(packages[member]["manifest_path"]).is_relative_to(root / "crates")]
+reachable = set()
+while pending:
+    package = pending.pop()
+    if package not in reachable:
+        reachable.add(package)
+        pending.extend(dependencies[package])
+names = {packages[package]["name"] for package in reachable}
+forbidden = sorted(name for name in names if "zellij" in name
+                   or name.startswith("flotilla") and name != "flotilla-cbor")
 assert not forbidden, forbidden
 
-subprocess.run(["cargo", "check", "-p", "wheelhouse-ffi", "--no-default-features",
+subprocess.run(["cargo", "check", "--manifest-path", str(manifest), "--no-default-features",
                 "--locked", "--target", host], cwd=root, check=True)
-subprocess.run(["cargo", "build", "-p", "wheelhouse-ffi", "--locked", "--target", host],
+subprocess.run(["cargo", "build", "--manifest-path", str(manifest), "--locked", "--target", host],
                cwd=root, check=True)
 library = target / host / "debug"
 smoke = target / "ffi-smoke"

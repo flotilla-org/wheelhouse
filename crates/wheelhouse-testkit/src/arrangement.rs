@@ -11,7 +11,7 @@
 use hegel::generators as gs;
 use hegel::TestCase;
 
-use super::{apply, Arrangement, Dir, Edit, Outcome, PanelId};
+use wheelhouse_core::arrangement::{apply, Arrangement, Dir, Edit, Outcome, PanelId};
 
 pub type Tab = u64;
 
