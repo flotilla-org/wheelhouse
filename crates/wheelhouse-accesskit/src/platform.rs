@@ -6,6 +6,25 @@ use accesskit::{Rect, TreeUpdate};
 
 use crate::shim::{Queue, Shared};
 
+/// What an adapter has to tell its tool after a change, raised once nothing
+/// of the shim is borrowed: raising may pump messages, and on Windows a
+/// pumped `WM_GETOBJECT` comes back into the shim.
+#[cfg(target_os = "macos")]
+pub use accesskit_macos::QueuedEvents as Events;
+#[cfg(target_os = "windows")]
+pub use accesskit_windows::QueuedEvents as Events;
+
+/// AT-SPI raises its events on the adapter's own thread.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub enum Events {}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+impl Events {
+    pub fn raise(self) {
+        match self {}
+    }
+}
+
 /// The window's native handle: its content view on macOS, its HWND on
 /// Windows; unused on Linux, where the adapter speaks AT-SPI over D-Bus on a
 /// thread of its own.
@@ -28,8 +47,9 @@ mod unix {
             Some(Adapter(accesskit_unix::Adapter::new(activation, actions, Deactivation(Arc::clone(shared)))))
         }
 
-        pub fn update(&mut self, update: impl FnOnce() -> TreeUpdate) {
+        pub fn update(&mut self, update: impl FnOnce() -> TreeUpdate) -> Option<Events> {
             self.0.update_if_active(update);
+            None
         }
 
         /// Under Wayland the window's place on its screen isn't known: the
@@ -38,8 +58,9 @@ mod unix {
             self.0.set_root_window_bounds(outer, inner);
         }
 
-        pub fn set_focused(&mut self, focused: bool) {
+        pub fn set_focused(&mut self, focused: bool) -> Option<Events> {
             self.0.update_window_focus_state(focused);
+            None
         }
     }
 }
@@ -69,19 +90,15 @@ mod macos {
             Some(Adapter(unsafe { SubclassingAdapter::new(view, activation, actions) }))
         }
 
-        pub fn update(&mut self, update: impl FnOnce() -> TreeUpdate) {
-            if let Some(events) = self.0.update_if_active(update) {
-                events.raise();
-            }
+        pub fn update(&mut self, update: impl FnOnce() -> TreeUpdate) -> Option<Events> {
+            self.0.update_if_active(update)
         }
 
         /// The view says where it is: AppKit maps a node's bounds itself.
         pub fn set_bounds(&mut self, _: Rect, _: Rect) {}
 
-        pub fn set_focused(&mut self, focused: bool) {
-            if let Some(events) = self.0.update_view_focus_state(focused) {
-                events.raise();
-            }
+        pub fn set_focused(&mut self, focused: bool) -> Option<Events> {
+            self.0.update_view_focus_state(focused)
         }
     }
 }
@@ -115,19 +132,15 @@ mod windows {
             Some(Adapter { adapter, activation })
         }
 
-        pub fn update(&mut self, update: impl FnOnce() -> TreeUpdate) {
-            if let Some(events) = self.adapter.update_if_active(update) {
-                events.raise();
-            }
+        pub fn update(&mut self, update: impl FnOnce() -> TreeUpdate) -> Option<Events> {
+            self.adapter.update_if_active(update)
         }
 
         /// UI Automation maps a node's bounds from the window's client area.
         pub fn set_bounds(&mut self, _: Rect, _: Rect) {}
 
-        pub fn set_focused(&mut self, focused: bool) {
-            if let Some(events) = self.adapter.update_window_focus_state(focused) {
-                events.raise();
-            }
+        pub fn set_focused(&mut self, focused: bool) -> Option<Events> {
+            self.adapter.update_window_focus_state(focused)
         }
 
         /// The answer to `WM_GETOBJECT`, if AccessKit gives one. It must be
@@ -150,7 +163,7 @@ impl Adapter {
         None
     }
 
-    pub fn update(&mut self, _: impl FnOnce() -> TreeUpdate) {
+    pub fn update(&mut self, _: impl FnOnce() -> TreeUpdate) -> Option<Events> {
         match *self {}
     }
 
@@ -158,7 +171,7 @@ impl Adapter {
         match *self {}
     }
 
-    pub fn set_focused(&mut self, _: bool) {
+    pub fn set_focused(&mut self, _: bool) -> Option<Events> {
         match *self {}
     }
 }

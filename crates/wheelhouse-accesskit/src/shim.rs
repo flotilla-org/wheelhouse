@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use accesskit::{Action, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, NodeId, Rect, TreeUpdate};
 
-use crate::platform::{Adapter, Native};
+use crate::platform::{Adapter, Events, Native};
 use crate::records::Record;
 use crate::tree::{Model, Route};
 
@@ -186,43 +186,48 @@ impl Shim {
         self.windows.iter().any(|w| w.shared.awaiting.load(Ordering::Acquire)) || !self.queue.lock().is_empty()
     }
 
-    /// Takes the window's place; the adapter hears only of a change.
-    pub fn place(&mut self, key: u64, place: Place) {
-        let Some(w) = self.window(key) else { return };
+    /// Takes the window's place; the adapter hears only of a change. The
+    /// caller raises the events once the shim is no longer borrowed.
+    pub fn place(&mut self, key: u64, place: Place) -> Option<Events> {
+        let w = self.window(key)?;
         if w.place == Some(place) {
-            return;
+            return None;
         }
         let was = w.place.replace(place);
-        if let Some(adapter) = w.adapter.as_mut() {
-            if was.is_none_or(|was| was.outer != place.outer || was.inner != place.inner) {
-                adapter.set_bounds(place.outer, place.inner);
-            }
-            if was.is_none_or(|was| was.focused != place.focused) {
-                adapter.set_focused(place.focused);
-            }
+        let adapter = w.adapter.as_mut()?;
+        if was.is_none_or(|was| was.outer != place.outer || was.inner != place.inner) {
+            adapter.set_bounds(place.outer, place.inner);
         }
+        if was.is_none_or(|was| was.focused != place.focused) {
+            return adapter.set_focused(place.focused);
+        }
+        None
     }
 
     /// Takes a frame's walk of the window while a tool wants its tree, and
     /// sends what changed. A frame that changed nothing allocates nothing.
+    /// The caller raises the events once the shim is no longer borrowed.
     ///
     /// # Safety
     /// The records, and all they point at, valid for the call.
-    pub unsafe fn update(&mut self, key: u64, records: &[Record]) {
-        let Some(w) = self.window(key) else { return };
+    pub unsafe fn update(&mut self, key: u64, records: &[Record]) -> Option<Events> {
+        let w = self.window(key)?;
         if !w.shared.active.load(Ordering::Acquire) {
-            return;
+            return None;
         }
         let moved = w.shared.model().take(records);
         let awaiting = w.shared.awaiting.swap(false, Ordering::AcqRel);
         if !(moved || awaiting) {
-            return;
+            return None;
         }
         // The adapter is locked first, then the model, as when it activates.
         let shared = &w.shared;
         match w.adapter.as_mut() {
             Some(adapter) => adapter.update(|| shared.model().update()),
-            None => drop(shared.model().update()),
+            None => {
+                drop(shared.model().update());
+                None
+            }
         }
     }
 

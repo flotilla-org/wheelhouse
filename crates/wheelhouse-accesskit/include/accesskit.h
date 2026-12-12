@@ -59,10 +59,11 @@ typedef struct {
 } WheelhouseAccessKitAction;
 #if defined(_WIN32)
 // WM_GETOBJECT for the window key, from its window procedure: 1 and the
-// result in out when answered, else 0, for DefWindowProc.
+// result in out when answered, else 0, for DefWindowProc. It is not answered
+// when it comes during another wheelhouse_accesskit_* call.
 extern uint32_t wheelhouse_accesskit_get_object(WheelhouseAccessKit *, uint64_t key, uintptr_t wparam, intptr_t lparam, intptr_t *out);
 #endif
-// route runs with the window's tree locked: it must not call
-// wheelhouse_accesskit_* for that window.
+// route runs inside the shim: a wheelhouse_accesskit_* call it makes is
+// refused, and does nothing or answers 0.
 extern void wheelhouse_accesskit_drain(WheelhouseAccessKit *, void (*route)(void *, const WheelhouseAccessKitAction *), void *);
 #endif
