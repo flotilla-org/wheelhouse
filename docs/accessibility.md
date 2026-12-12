@@ -73,7 +73,14 @@ would answer for every point over the sidebar.
 
 Bounds are each window's in the platform's coordinates: device pixels, from
 the window's top-left on Linux; the window's own place is the adapter's
-root bounds. Overlay items have no bounds, as in the Placement Tree.
+root bounds. An overlay item has its list's bounds, which are the overlay's.
+The walk has no box for an item, and its row's box isn't laid out yet when
+the item is recorded. The Placement Tree gives items no bounds.
+
+Known gaps in the palette: its search field isn't in the tree, and only the
+items it shows are exposed, not the whole list it filters. At open no item
+is highlighted, so focus is the palette (the dialog). From the first Down
+key, the highlighted item is selected and has focus.
 
 Focus is the Placement Tree's: the highlighted item of a focused overlay, or
 the focused overlay, or the focused View, or the active panel, or else the

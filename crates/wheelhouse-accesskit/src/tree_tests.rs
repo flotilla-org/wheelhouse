@@ -284,18 +284,20 @@ fn every_clickable_node_is_invocable_or_selectable(tc: TestCase) {
 
 // Every node's bounds hold its children's, as the Placement Tree nests
 // them: a panel holds the tab strip drawn above its body, and a workspace
-// is where its panels are, not the whole window its box spans. Overlay
-// items have no bounds.
+// is where its panels are, not the whole window its box spans. Every node
+// has an area, so a tool that goes by position (VoiceOver's cursor) has
+// somewhere to go: a palette item has its list's.
 #[hegel::test(test_cases = 50)]
 fn every_node_holds_its_childrens_bounds(tc: TestCase) {
     let window = draw_window(&tc, 1);
     let (_, update) = full(&window);
     let tree = Tree::new(update, true);
     for (id, node, _) in dump(&tree) {
-        let Some(outer) = node.bounds() else { continue };
+        let outer = node.bounds().unwrap_or_else(|| panic!("{:?} has no bounds", node.author_id()));
+        assert!(outer.x1 > outer.x0 && outer.y1 > outer.y0, "{:?} {outer:?} has no area", node.author_id());
         let n = tree.state().node_by_tree_local_id(id, TreeId::ROOT).unwrap();
         for child in n.children() {
-            let Some(inner) = child.data().bounds() else { continue };
+            let inner = child.data().bounds().unwrap();
             let holds = outer.x0 <= inner.x0 && outer.y0 <= inner.y0 && outer.x1 >= inner.x1 && outer.y1 >= inner.y1;
             assert!(holds, "{:?} {outer:?} doesn't hold {:?} {inner:?}", node.author_id(), child.data().author_id());
         }

@@ -519,7 +519,9 @@ unsafe fn add_items(frame: &mut Frame, overlay: u32, p: &Props, parts: StoredPar
             name,
             parts,
             item: item_key,
-            bounds: [0.0; 4],
+            // The walk has no box for an item, and its row's isn't laid out
+            // when it's recorded: the list's, so a tool has a place to go.
+            bounds: o.bounds,
             state: if p.item_highlighted == i + 1 { SELECTED } else { 0 },
             level: 0,
             expanded: None,
@@ -541,10 +543,6 @@ fn contain(entries: &mut [Entry], taken: &mut Vec<u32>) {
     taken.resize(entries.len(), 0);
     for i in (1..entries.len()).rev() {
         let child = entries[i];
-        // An item has no bounds of its own.
-        if child.kind == ITEM {
-            continue;
-        }
         let p = child.parent as usize;
         let parent = &mut entries[p];
         let b = child.bounds;
@@ -663,9 +661,7 @@ fn node(frame: &Frame, i: usize) -> Node {
     }
     node.set_author_id(frame.str(e.id));
     let [x0, y0, x1, y1] = e.bounds.map(f64::from);
-    if e.kind != ITEM {
-        node.set_bounds(Rect { x0, y0, x1, y1 });
-    }
+    node.set_bounds(Rect { x0, y0, x1, y1 });
     let kids = frame.kids(e);
     if !kids.is_empty() {
         node.set_children(kids.iter().map(|&k| NodeId(frame.entries[k as usize].node)).collect::<Vec<_>>());
