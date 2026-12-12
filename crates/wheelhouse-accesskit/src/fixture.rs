@@ -176,6 +176,22 @@ impl Walk {
             if w.active { ACTIVE } else { 0 },
             window_props,
         );
+        // The sidebar's region, drawn before the workspace as the window
+        // draws it, and in two pieces, its header and its body.
+        walk.push(SECTION, 0, w.id, ".section:workspaces", 0, "", "Workspaces", win, [0.0, 30.0, 280.0, 50.0], 0, null());
+        let body = walk.push(SECTION, 0, w.id, ".section:workspaces", 0, "", "Workspaces", win, [0.0, 50.0, 280.0, 500.0], 0, null());
+        for (r, row) in w.rows.iter().enumerate() {
+            let y = 50.0 + r as f32 * 20.0;
+            let p = walk.props(Props {
+                has_depth: 1,
+                depth: row.depth,
+                has_expanded: u32::from(row.expanded.is_some()),
+                expanded: u32::from(row.expanded == Some(true)),
+                ..props()
+            });
+            let state = if row.selected { SELECTED } else { 0 };
+            walk.push(ROW, 0, w.id, ".section:workspaces", 0, &row.key, &row.name, body, [0.0, y, 280.0, y + 20.0], state, p);
+        }
         let ws = walk.push(WORKSPACE, 0, w.workspace, "", 0, "", "work", win, [0.0, 0.0, w.width, 600.0], SELECTED, null());
         for (p, panel) in w.panels.iter().enumerate() {
             let x = 300.0 + p as f32 * 100.0;
@@ -189,7 +205,8 @@ impl Walk {
                 "",
                 "",
                 ws,
-                [x, 30.0, x + 100.0, 600.0],
+                // Its body: the tab strip above it is its own box.
+                [x, 60.0, x + 100.0, 600.0],
                 if focused { ACTIVE } else { 0 },
                 null(),
             );
@@ -216,21 +233,6 @@ impl Walk {
                     null(),
                 );
             }
-        }
-        // A region drawn in two pieces, its header and its body.
-        walk.push(SECTION, 0, w.id, ".section:workspaces", 0, "", "Workspaces", win, [0.0, 30.0, 280.0, 50.0], 0, null());
-        let body = walk.push(SECTION, 0, w.id, ".section:workspaces", 0, "", "Workspaces", win, [0.0, 50.0, 280.0, 500.0], 0, null());
-        for (r, row) in w.rows.iter().enumerate() {
-            let y = 50.0 + r as f32 * 20.0;
-            let p = walk.props(Props {
-                has_depth: 1,
-                depth: row.depth,
-                has_expanded: u32::from(row.expanded.is_some()),
-                expanded: u32::from(row.expanded == Some(true)),
-                ..props()
-            });
-            let state = if row.selected { SELECTED } else { 0 };
-            walk.push(ROW, 0, w.id, ".section:workspaces", 0, &row.key, &row.name, body, [0.0, y, 280.0, y + 20.0], state, p);
         }
         if w.card {
             walk.push(CARD, 0, w.id, "card-1", 0, "", "", win, [10.0, 10.0, 50.0, 50.0], 0, null());

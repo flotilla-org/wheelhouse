@@ -94,6 +94,9 @@
 }
 @end
 
+@implementation MAC_WM_NSWindow
+@end
+
 @implementation MAC_WM_ContentView
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender
 {
@@ -997,10 +1000,10 @@ wm_window_open(Rng2F32 rect, WM_WindowFlags flags, String8 title)
   {
     style_mask |= NSWindowStyleMaskFullSizeContentView;
   }
-  window->ns_window = [[NSWindow alloc] initWithContentRect:ns_rect
-                                                   styleMask:style_mask
-                                                     backing:NSBackingStoreBuffered
-                                                       defer:NO];
+  window->ns_window = [[MAC_WM_NSWindow alloc] initWithContentRect:ns_rect
+                                                           styleMask:style_mask
+                                                             backing:NSBackingStoreBuffered
+                                                               defer:NO];
   window->chrome_mode = chrome_mode;
   window->custom_border = custom_border;
   window->delegate = [MAC_WM_WindowDelegate new];

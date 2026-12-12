@@ -32,7 +32,8 @@ A node's AccessKit ID is a 64-bit hash (FNV-1a) of its Automation ID, so it
 is the same across frames and launches; its `author_id` (AT-SPI's
 `AccessibleId`) is the Automation ID itself. Its label is its name: a
 window's title, a workspace's label, a tab's title, a row's text. A panel
-the walk leaves unnamed takes its selected tab's title, and an overlay is
+the walk leaves unnamed takes its selected tab's title, else its first
+section's (a sidebar panel's), and an overlay is
 named by the command whose query it is. Some nodes still have no name: the
 palette's own overlay (`query`) has no prompt text, and a workspace without
 a label has none.
@@ -40,8 +41,8 @@ a label has none.
 | Placement Tree kind | Role | Also |
 | --- | --- | --- |
 | `window` | Window | the root, always there, even before its first walk |
-| `workspace` | Group | |
-| `panel` | Pane | named by its selected tab |
+| `workspace` | Group | bounds are its panels', not the window its box spans |
+| `panel` | Group | named by its selected tab, else its first section; holds its tab strip's bounds. Group, not Pane: Pane is AXUnknown on macOS |
 | `tab_strip` | TabList | first in its panel |
 | `tab` | Tab | `selected` for the shown View; controls its View |
 | `view` | TabPanel | labelled by its tab |
@@ -52,7 +53,7 @@ a label has none.
 | — | ListBox | `<overlay>/items`, holding the overlay's items |
 | overlay item | ListBoxOption | `<overlay>/item/<key>`; the highlighted one `selected`; a repeat is `#2`, `#3`, … |
 | — | ListBox | `<window>/overview`, holding the overview's tiles |
-| `tile` | ListBoxOption | `selected` for the current workspace |
+| `tile` | ListBoxOption | `selected` for the current workspace; AXStaticText on macOS, which can still be pressed |
 
 A tile is an option in a list, not a Button. UI Automation gives a Button
 Invoke only when it isn't `selected`, and gives SelectionItem only to roles
@@ -60,6 +61,15 @@ that can be selected, so a selected Button could be neither invoked nor
 selected. As an option, a tile keeps the current workspace visible as
 selected, and a tool's Select on it is a Click, as it is for tabs, rows and
 items.
+
+Split panels, a panel holding others, are in the Placement Tree but not
+here. The walk has no box for a split, so it has no record for one: the Core
+builds splits from the Semantic Tree's arrangement, which the shim doesn't
+get. Adding them needs each panel's record to carry its chain of splits.
+
+A node's bounds hold its children's. A hit test searches children last to
+first, so a workspace with the window's bounds, drawn after the sidebar,
+would answer for every point over the sidebar.
 
 Bounds are each window's in the platform's coordinates: device pixels, from
 the window's top-left on Linux; the window's own place is the adapter's
@@ -122,7 +132,11 @@ tool to act.
 - **macOS:** AccessKit's subclassing adapter on each window's content view
   (`MAC_WM_ContentView`), which answers AppKit's accessibility methods on
   the main thread. The adapter maps node bounds to the screen itself,
-  flipping y and dividing by the backing scale.
+  flipping y and dividing by the backing scale. AppKit keeps keyboard focus
+  on the window, not the content view, so windows are the window manager's
+  own NSWindow subclass, `MAC_WM_NSWindow`. AccessKit patches that class
+  (`add_focus_forwarder_to_window_class`) to ask the content view which node
+  has focus. NSWindow itself is left alone.
 - **Windows:** AccessKit's adapter, answering `WM_GETOBJECT` in the window
   procedure through the window manager's `w32_wm_get_object_hook`. UI
   Automation asks for a tree inside that message and won't wait for a

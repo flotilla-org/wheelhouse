@@ -89,6 +89,13 @@ struct MAC_WM_FileDropNode
 - (void)macLiveResizeStopDisplayLink;
 @end
 
+// Wheelhouse's own window class, so AccessKit can patch it to forward
+// accessibilityFocusedUIElement to the content view (keyboard focus stays on
+// the window, which AppKit would otherwise report). Its name is
+// wheelhouse-accesskit's WINDOW_CLASS.
+@interface MAC_WM_NSWindow : NSWindow
+@end
+
 @interface MAC_WM_ContentView : NSView<NSDraggingDestination>
 {
 @public

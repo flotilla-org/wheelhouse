@@ -343,6 +343,7 @@ impl Model {
                 }
             }
         }
+        contain(&mut frame.entries, cursor);
         relate(frame);
         frame.focus = focus(frame);
         for i in 0..frame.entries.len() {
@@ -530,8 +531,36 @@ unsafe fn add_items(frame: &mut Frame, overlay: u32, p: &Props, parts: StoredPar
     }
 }
 
+/// Each node's bounds hold its children's, as the Placement Tree nests them
+/// (a panel holds its tab strip). A workspace's are its children's alone:
+/// its box spans the window, which would hide the sidebar from a hit test.
+/// A node's descendants come after it, so each is whole before its parent
+/// takes it in.
+fn contain(entries: &mut [Entry], taken: &mut Vec<u32>) {
+    taken.clear();
+    taken.resize(entries.len(), 0);
+    for i in (1..entries.len()).rev() {
+        let child = entries[i];
+        // An item has no bounds of its own.
+        if child.kind == ITEM {
+            continue;
+        }
+        let p = child.parent as usize;
+        let parent = &mut entries[p];
+        let b = child.bounds;
+        parent.bounds = if parent.kind == WORKSPACE && taken[p] == 0 {
+            b
+        } else {
+            let a = parent.bounds;
+            [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+        };
+        taken[p] = 1;
+    }
+}
+
 /// A tab controls its View, and a View is labelled by its tab, when both
-/// are placed. A panel the walk gives no name is named by its selected tab.
+/// are placed. A panel the walk gives no name is named by its selected tab,
+/// else by its first section (a sidebar panel's).
 fn relate(frame: &mut Frame) {
     for i in 0..frame.entries.len() {
         let e = frame.entries[i];
@@ -548,6 +577,14 @@ fn relate(frame: &mut Frame) {
         };
         frame.entries[i].related = related.filter(|r| frame.index(*r).is_some()).unwrap_or(0);
         if e.kind == TAB && e.state & SELECTED != 0 {
+            if let Some(panel) = frame.ancestor(i, PANEL).filter(|&p| frame.entries[p].name.1 == 0) {
+                frame.entries[panel].name = e.name;
+            }
+        }
+    }
+    for i in 0..frame.entries.len() {
+        let e = frame.entries[i];
+        if e.kind == SECTION {
             if let Some(panel) = frame.ancestor(i, PANEL).filter(|&p| frame.entries[p].name.1 == 0) {
                 frame.entries[panel].name = e.name;
             }
@@ -602,7 +639,8 @@ fn role(kind: u32) -> Role {
     match kind {
         WINDOW => Role::Window,
         WORKSPACE | CARD => Role::Group,
-        PANEL => Role::Pane,
+        // Pane is AXUnknown on macOS; Group reads as a group everywhere.
+        PANEL => Role::Group,
         TAB_STRIP => Role::TabList,
         TAB => Role::Tab,
         VIEW => Role::TabPanel,

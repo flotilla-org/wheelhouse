@@ -2,7 +2,7 @@
 //! adapter would apply them.
 use std::collections::HashSet;
 
-use accesskit::{Action, Node, NodeId, Role, TreeId, TreeUpdate};
+use accesskit::{Action, Node, NodeId, Point, Role, TreeId, TreeUpdate};
 use accesskit_consumer::{FilterResult, NodeRef, Tree, TreeChangeHandler};
 use hegel::generators as gs;
 use hegel::TestCase;
@@ -64,7 +64,7 @@ fn every_kind_maps_to_its_role_under_its_parent() {
     let panel = format!("{ws}/panel/1");
     let cases = [
         (ws.clone(), Role::Group, Some(w.clone())),
-        (panel.clone(), Role::Pane, Some(ws.clone())),
+        (panel.clone(), Role::Group, Some(ws.clone())),
         (format!("{panel}/tabs"), Role::TabList, Some(panel.clone())),
         (format!("{ws}/view/u:1/tab"), Role::Tab, Some(format!("{panel}/tabs"))),
         (format!("{ws}/view/u:2"), Role::TabPanel, Some(panel.clone())),
@@ -279,5 +279,47 @@ fn every_clickable_node_is_invocable_or_selectable(tc: TestCase) {
         let n = tree.state().node_by_tree_local_id(id, TreeId::ROOT).unwrap();
         let reachable = n.is_invocable(&all) || (n.is_selectable() && SELECTION_ITEM.contains(&n.role()));
         assert!(reachable, "{:?} as {:?} can't be reached", node.author_id(), n.role());
+    }
+}
+
+// Every node's bounds hold its children's, as the Placement Tree nests
+// them: a panel holds the tab strip drawn above its body, and a workspace
+// is where its panels are, not the whole window its box spans. Overlay
+// items have no bounds.
+#[hegel::test(test_cases = 50)]
+fn every_node_holds_its_childrens_bounds(tc: TestCase) {
+    let window = draw_window(&tc, 1);
+    let (_, update) = full(&window);
+    let tree = Tree::new(update, true);
+    for (id, node, _) in dump(&tree) {
+        let Some(outer) = node.bounds() else { continue };
+        let n = tree.state().node_by_tree_local_id(id, TreeId::ROOT).unwrap();
+        for child in n.children() {
+            let Some(inner) = child.data().bounds() else { continue };
+            let holds = outer.x0 <= inner.x0 && outer.y0 <= inner.y0 && outer.x1 >= inner.x1 && outer.y1 >= inner.y1;
+            assert!(holds, "{:?} {outer:?} doesn't hold {:?} {inner:?}", node.author_id(), child.data().author_id());
+        }
+    }
+}
+
+// A tool's hit test finds what is drawn there: a row at its centre, not
+// the workspace drawn after the sidebar; a tab at its centre, not its panel.
+#[test]
+fn a_hit_test_finds_the_row_or_tab_under_it() {
+    let window = example();
+    let w = window.id_string();
+    let ws = format!("workspace/{}", WorkspaceId::from_bytes([9; 16]));
+    let (_, update) = full(&window);
+    let tree = Tree::new(update, true);
+    let all = |_: &NodeRef| FilterResult::Include;
+    let rows = window.rows.iter().map(|r| format!("{w}/section/.section:workspaces/row/{}", r.key));
+    let tabs = window.panels.iter().flat_map(|p| p.tabs.iter().map(|t| format!("{ws}/view/{}/tab", t.key)));
+    let ids: Vec<String> = rows.chain(tabs).collect();
+    assert!(ids.len() >= 4);
+    for id in ids {
+        let b = by_author(&tree, &id).data().bounds().unwrap();
+        let centre = Point { x: (b.x0 + b.x1) / 2.0, y: (b.y0 + b.y1) / 2.0 };
+        let hit = tree.state().root().node_at_point(centre, &all).and_then(|n| n.data().author_id().map(str::to_owned));
+        assert_eq!(hit.as_deref(), Some(id.as_str()), "at {centre:?}");
     }
 }

@@ -73,8 +73,17 @@ pub use macos::Adapter;
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
+    use std::sync::Once;
+
     use crate::shim::{Actions, Activation};
-    use accesskit_macos::SubclassingAdapter;
+    use accesskit_macos::{add_focus_forwarder_to_window_class, SubclassingAdapter};
+
+    /// The mac window manager's NSWindow subclass (`MAC_WM_NSWindow`).
+    /// AppKit keeps keyboard focus on the window, so the window must ask
+    /// its content view, AccessKit's, which node has focus.
+    const WINDOW_CLASS: &str = "MAC_WM_NSWindow";
+
+    static FORWARD_FOCUS: Once = Once::new();
 
     pub struct Adapter(SubclassingAdapter);
 
@@ -86,6 +95,9 @@ mod macos {
             }
             let activation = Activation { shared: Arc::clone(shared), queue: Arc::clone(queue), at_once: false };
             let actions = Actions { window: key, queue: Arc::clone(queue) };
+            // SAFETY: the class is an NSWindow subclass the window manager
+            // registers, and this library is loaded for the process's life.
+            FORWARD_FOCUS.call_once(|| unsafe { add_focus_forwarder_to_window_class(WINDOW_CLASS) });
             // SAFETY: a live NSView, from the UI (main) thread.
             Some(Adapter(unsafe { SubclassingAdapter::new(view, activation, actions) }))
         }
