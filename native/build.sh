@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 repo_root="$(pwd)"
 core_manifest="$repo_root/crates/wheelhouse-ffi/Cargo.toml"
 
+# Resolve overrides before any build changes directory.
 absolute_target_dir() {
   case "$1" in
     /*) printf '%s\n' "$1" ;;
@@ -37,7 +38,12 @@ if [ -n "${cleat+x}" ]; then needs_cleat=1; fi
 if [ -n "${wheelhouse+x}" ] || [ -n "${bundle+x}" ]; then needs_cleat=1; fi
 
 if [ "$needs_cleat" = "1" ]; then
-  cleat_dir="$(cd "${WHEELHOUSE_CLEAT_DIR:-$repo_root/../cleat}" && pwd)"
+  cleat_dir="${WHEELHOUSE_CLEAT_DIR:-$repo_root/../cleat}"
+  if [ ! -f "$cleat_dir/crates/cleat/Cargo.toml" ]; then
+    echo "[ERROR] no Cleat checkout at $cleat_dir (set WHEELHOUSE_CLEAT_DIR)" >&2
+    exit 1
+  fi
+  cleat_dir="$(cd "$cleat_dir" && pwd)"
   cleat_features="${WHEELHOUSE_CLEAT_FEATURES-ghostty-vt}"
   cleat_feature_flags=()
   if [ -n "$cleat_features" ] && [ "$cleat_features" != "none" ]; then

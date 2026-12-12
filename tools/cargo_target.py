@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print the Cargo target directory for a member manifest."""
+"""Print a Cargo member's target directory or resolve the Cleat diagnostic binary."""
 import json
 import os
 import subprocess
@@ -28,4 +28,5 @@ if __name__ == "__main__":
         profile = "release" if "release" in os.environ else "debug"
         print(target / profile / "cleat")
     else:
+        # Keep Cargo configuration and relative paths scoped to the caller.
         print(target_directory(sys.argv[1], cwd=Path.cwd()))
