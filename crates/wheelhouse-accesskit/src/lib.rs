@@ -1,7 +1,5 @@
-//! Wheelhouse's AccessKit shim (#948; docs/accessibility.md): each window's
-//! Placement Tree records as its accessibility tree, and the actions
-//! assistive tools ask for, routed by Automation ID on the UI thread. The C
-//! boundary is include/accesskit.h.
+//! Wheelhouse's AccessKit shim (docs/accessibility.md); its C boundary is
+//! include/accesskit.h.
 mod platform;
 mod records;
 mod shim;
@@ -12,6 +10,8 @@ use std::ffi::c_void;
 use std::slice::from_raw_parts;
 
 use accesskit::Rect;
+#[cfg(target_os = "windows")]
+use accesskit_windows::LRESULT;
 use records::{IdParts, Parts, Record, Text, View};
 use shim::{Place, Shim, Wake};
 use tree::Route;
@@ -29,15 +29,20 @@ impl WheelhouseAccessKit {
         WheelhouseAccessKit { shim: UnsafeCell::new(shim), busy: Cell::new(false) }
     }
 
-    /// Runs `f` on the shim, unless a call is in it already.
     fn enter<R>(&self, f: impl FnOnce(&mut Shim) -> R) -> Option<R> {
         if self.busy.replace(true) {
             return None;
         }
+        // Cleared even if `f` unwinds, should a caller ever catch it.
+        struct Leave<'a>(&'a Cell<bool>);
+        impl Drop for Leave<'_> {
+            fn drop(&mut self) {
+                self.0.set(false);
+            }
+        }
+        let _leave = Leave(&self.busy);
         // SAFETY: `busy` was clear, so no other reference to the shim lives.
-        let result = f(unsafe { &mut *self.shim.get() });
-        self.busy.set(false);
-        Some(result)
+        Some(f(unsafe { &mut *self.shim.get() }))
     }
 
     #[cfg(test)]
@@ -198,7 +203,7 @@ pub unsafe extern "C" fn wheelhouse_accesskit_get_object(
     let Some(ak) = ak.as_ref() else { return 0 };
     // The shim's borrow ends here: making the result may re-enter.
     let Some(answer) = ak.enter(|shim| shim.get_object(key, wparam, lparam)).flatten() else { return 0 };
-    let result: accesskit_windows::LRESULT = answer.into();
+    let result: LRESULT = answer.into();
     if let Some(out) = out.as_mut() {
         *out = result.0;
     }

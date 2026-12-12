@@ -76,6 +76,11 @@ nothing back but the tree it next gets.
 | overlay item | Click | runs it, as choosing it in the palette does |
 | tile | Click | opens its workspace, as clicking the tile does |
 
+Rows, overlay items and tiles take Click only, not Focus, though #948 asked
+for every node to be focusable. Keyboard focus in Wheelhouse is a panel's or
+the palette's, and none of these has one of its own to move to: a Focus on
+one is dropped, and their nodes don't list it.
+
 An overlay item runs through the palette's own accept, not the endpoint's
 `POST /v1/commands/invoke`: that refuses a command that asks for more, and
 in the palette, asking for more is choosing it.

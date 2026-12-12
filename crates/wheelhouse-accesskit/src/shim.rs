@@ -1,12 +1,16 @@
-//! An adapter per native window, its tree, and the actions its assistive
-//! tool asks for, queued until the UI thread drains them
-//! (docs/accessibility.md).
+//! Each window's adapter, and the actions its tool asks for, queued for the
+//! UI thread (docs/accessibility.md).
 // Platforms without an adapter never give the handlers to one.
 #![cfg_attr(not(any(target_os = "linux", target_os = "macos", target_os = "windows")), allow(dead_code))]
+use std::mem::swap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+#[cfg(test)]
+use accesskit::TreeId;
 use accesskit::{Action, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, NodeId, Rect, TreeUpdate};
+#[cfg(target_os = "windows")]
+use accesskit_windows::LRESULT;
 
 use crate::platform::{Adapter, Events, Native};
 use crate::records::Record;
@@ -86,6 +90,8 @@ pub struct Deactivation(pub Arc<Shared>);
 impl DeactivationHandler for Deactivation {
     fn deactivate_accessibility(&mut self) {
         self.0.active.store(false, Ordering::Release);
+        // A tool that came and went before any frame walked: no frame is owed.
+        self.0.awaiting.store(false, Ordering::Release);
         self.0.model().clear();
     }
 }
@@ -146,12 +152,9 @@ impl Shim {
         self.windows.iter().any(|w| w.key == key)
     }
 
-    /// Gives the window `key`, whose Automation ID is `id`, an adapter, once.
-    /// Without one for its platform it has a tree but no tool reads it.
+    /// Gives the window `key`, not yet open, whose Automation ID is `id`, an
+    /// adapter. Without one for its platform it has a tree but no tool reads it.
     pub fn open(&mut self, key: u64, id: &str, native: Native) {
-        if self.has(key) {
-            return;
-        }
         let shared = self.shared_for(id);
         let adapter = Adapter::new(native, &shared, &self.queue, key);
         self.windows.push(Window { key, shared, adapter, place: None });
@@ -170,7 +173,6 @@ impl Shim {
         self.windows.push(Window { key, shared, adapter: None, place: None });
     }
 
-    /// Closes every window but `keys`, dropping their adapters.
     pub fn keep(&mut self, keys: &[u64]) {
         self.windows.retain(|w| keys.contains(&w.key));
     }
@@ -234,7 +236,7 @@ impl Shim {
     /// Routes each queued action, oldest first, by its node's Automation
     /// ID; one on a node that has gone is dropped.
     pub fn drain(&mut self, mut route: impl FnMut(Route<'_>, bool)) {
-        std::mem::swap(&mut *self.queue.lock(), &mut self.draining);
+        swap(&mut *self.queue.lock(), &mut self.draining);
         for request in self.draining.drain(..) {
             let Some(w) = self.windows.iter().find(|w| w.key == request.window) else { continue };
             let model = w.shared.model();
@@ -248,7 +250,7 @@ impl Shim {
     /// shim is no longer borrowed when the caller turns it into an
     /// `LRESULT`, which may send the window another.
     #[cfg(target_os = "windows")]
-    pub fn get_object(&mut self, key: u64, wparam: usize, lparam: isize) -> Option<impl Into<accesskit_windows::LRESULT> + use<>> {
+    pub fn get_object(&mut self, key: u64, wparam: usize, lparam: isize) -> Option<impl Into<LRESULT> + use<>> {
         self.window(key)?.adapter.as_mut()?.get_object(wparam, lparam)
     }
 
@@ -259,12 +261,18 @@ impl Shim {
         Activation { shared: Arc::clone(&w.shared), queue: Arc::clone(&self.queue), at_once }.request_initial_tree()
     }
 
+    #[cfg(test)]
+    pub fn deactivate(&self, key: u64) {
+        let Some(w) = self.windows.iter().find(|w| w.key == key) else { return };
+        Deactivation(Arc::clone(&w.shared)).deactivate_accessibility();
+    }
+
     /// Asks for `action` on `node`, as the window's adapter would.
     #[cfg(test)]
     pub fn ask(&self, window: u64, node: NodeId, action: Action) {
         Actions { window, queue: Arc::clone(&self.queue) }.do_action(ActionRequest {
             action,
-            target_tree: accesskit::TreeId::ROOT,
+            target_tree: TreeId::ROOT,
             target_node: node,
             data: None,
         });

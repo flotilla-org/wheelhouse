@@ -1,7 +1,4 @@
-//- AccessKit (#948; docs/accessibility.md): each window's adapter, its
-// tree from the Placement Tree's walk while an assistive tool wants it,
-// and the actions tools ask for, routed by Automation ID to the Automation
-// Endpoint's intents and commands.
+//- AccessKit: each window's adapter, and its actions routed (docs/accessibility.md).
 
 #if defined(WHEELHOUSE_ACCESSKIT)
 global WheelhouseAccessKit *uishell_accesskit = 0;
@@ -38,7 +35,6 @@ uishell_accesskit_string(WheelhouseIngressText text)
   return str8((U8 *)text.data, text.len);
 }
 
-// A panel's ID as the Semantic Tree gives it: its key, else its number.
 internal String8
 uishell_accesskit_panel_key(Arena *arena, const WheelhouseIngressAutomationId *panel)
 {
@@ -58,7 +54,6 @@ uishell_accesskit_apply(WheelhouseIngressIntent *intent)
   }
 }
 
-// Focuses the panel, as a press on it does.
 internal void
 uishell_accesskit_focus_panel(Arena *arena, const WheelhouseIngressAutomationId *panel)
 {
@@ -73,9 +68,8 @@ uishell_accesskit_focus_panel(Arena *arena, const WheelhouseIngressAutomationId 
   uishell_cmd("focus_panel", .window = window->id, .panel = rd_panel_address(owner, p->id));
 }
 
-// An overlay's item, as choosing it in the palette runs it: a command, by
-// its name, or a file, by its path. A command's own query (a lister for its
-// argument) takes it as that argument.
+// A command's own query (a lister for its argument) takes the item as that
+// argument, so only the palette's own query runs it first.
 internal void
 uishell_accesskit_run_item(const WheelhouseIngressAutomationId *overlay, String8 item)
 {
@@ -104,7 +98,6 @@ uishell_accesskit_run_item(const WheelhouseIngressAutomationId *overlay, String8
   }
 }
 
-// A tile's workspace, as a click on the tile opens it.
 internal void
 uishell_accesskit_open_workspace(const WheelhouseIngressAutomationId *tile)
 {
@@ -121,8 +114,7 @@ uishell_accesskit_open_workspace(const WheelhouseIngressAutomationId *tile)
   rd_request_frame();
 }
 
-// Runs with the window's tree locked (wheelhouse_accesskit_drain): nothing
-// here may call wheelhouse_accesskit_* for that window, or it deadlocks.
+// Runs inside wheelhouse_accesskit_drain, which refuses a call back into it.
 // What it does is only asked for, by commands and intents, for a later frame.
 internal void
 uishell_accesskit_route(void *unused, const WheelhouseAccessKitAction *a)
@@ -162,8 +154,6 @@ uishell_accesskit_route(void *unused, const WheelhouseAccessKitAction *a)
   scratch_end(scratch);
 }
 
-// The handle a window's adapter needs: its content view on macOS, its HWND
-// on Windows; none on Linux, whose adapter speaks AT-SPI over D-Bus.
 internal void *
 uishell_accesskit_handle(RD_WindowState *ws)
 {
@@ -178,8 +168,6 @@ uishell_accesskit_handle(RD_WindowState *ws)
 }
 
 #if OS_WINDOWS && !WM_STUB
-// WM_GETOBJECT, from a window's procedure: its adapter answers, with a tree
-// even before a frame has walked it (the window alone).
 internal B32
 uishell_accesskit_get_object(HWND hwnd, WPARAM wparam, LPARAM lparam, LRESULT *result)
 {
@@ -196,15 +184,8 @@ uishell_accesskit_get_object(HWND hwnd, WPARAM wparam, LPARAM lparam, LRESULT *r
 }
 #endif
 
-// At a frame's start, before the frame pumps its events. Returns whether
-// this frame's build annotates for a tool.
-//
-// Each window gets an adapter while the setting is on, and none once it is
-// off. Opening them here means a window made last frame has its adapter
-// before any message, such as Windows' WM_GETOBJECT, can reach it.
-//
-// Then waiting actions are routed, and a frame is asked for while a tool
-// waits for its tree.
+// Before the frame pumps its events, so a window made last frame has its
+// adapter before a WM_GETOBJECT can reach it. Whether this frame annotates.
 internal B32
 uishell_accesskit_frame_begin(void)
 {
@@ -236,8 +217,6 @@ uishell_accesskit_frame_begin(void)
   return wheelhouse_accesskit_active(uishell_accesskit) != 0;
 }
 
-// At a frame's end: where each window is; when this frame's build
-// annotated, its tree; and no adapter for a window gone.
 internal void
 uishell_accesskit_frame_end(B32 annotated)
 {

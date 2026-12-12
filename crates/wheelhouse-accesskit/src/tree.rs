@@ -1,7 +1,10 @@
 //! One window's accessibility tree, kept from frame to frame so that only
 //! what changed is sent (docs/accessibility.md).
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
+use std::mem::{swap, take};
+use std::slice::from_raw_parts;
 
 use accesskit::{Action, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
 
@@ -18,7 +21,6 @@ pub const ITEM: u32 = 101;
 const NONE: u32 = u32::MAX;
 const GONE: u32 = u32::MAX - 1;
 
-/// Where a text is in a [`Frame`]'s `text`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Span(u32, u32);
 
@@ -47,14 +49,12 @@ struct Entry {
     id: Span,
     name: Span,
     parts: StoredParts,
-    /// An item's key.
     item: Span,
     bounds: [f32; 4],
     state: u32,
     /// A row's level, 1 at its section's top; 0 for none.
     level: u32,
-    /// 0 for no disclosure, 1 collapsed, 2 expanded.
-    expanded: u8,
+    expanded: Option<bool>,
     children: Span,
     /// A tab's View, or a View's tab.
     related: u64,
@@ -109,7 +109,6 @@ impl Frame {
         Span(start, s.len() as u32)
     }
 
-    /// Appends the text at `span` to the text, and returns where it starts.
     fn copy(&mut self, span: Span) -> usize {
         let start = self.text.len();
         let range = span.0 as usize..(span.0 + span.1) as usize;
@@ -139,7 +138,6 @@ impl Frame {
         self.at.get(&node).map(|&i| i as usize)
     }
 
-    /// The nearest ancestor of `index` of kind `kind`.
     fn ancestor(&self, mut index: usize, kind: u32) -> Option<usize> {
         loop {
             let parent = self.entries[index].parent;
@@ -197,7 +195,6 @@ pub struct Model {
 }
 
 impl Model {
-    /// A model for the window whose Automation ID is `window`.
     pub fn new(window: &str) -> Model {
         Model { root: node_id(window.as_bytes()), full: true, ..Model::default() }
     }
@@ -230,14 +227,14 @@ impl Model {
             }
         }
         let moved = !self.changed.is_empty() || last.focus != next.focus || self.full;
-        std::mem::swap(&mut self.last, &mut self.next);
+        swap(&mut self.last, &mut self.next);
         moved
     }
 
     /// What changed since the last update, or the whole tree when the
     /// adapter needs it; a window alone while there is no tree yet.
     pub fn update(&mut self) -> TreeUpdate {
-        let full = std::mem::take(&mut self.full);
+        let full = take(&mut self.full);
         let frame = &self.last;
         if frame.entries.is_empty() {
             let mut window = Node::new(Role::Window);
@@ -266,11 +263,10 @@ impl Model {
     /// The whole tree as it was last taken, for an adapter that asks for it
     /// when it activates; `None` before the first.
     pub fn initial(&mut self) -> Option<TreeUpdate> {
+        self.full = true;
         if self.is_empty() {
-            self.full = true;
             return None;
         }
-        self.full = true;
         Some(self.update())
     }
 
@@ -401,10 +397,7 @@ unsafe fn add(frame: &mut Frame, r: &Record, parent: u32, scale: f32) -> Option<
         Some(p) if r.kind == ROW && p.has_depth != 0 => p.depth.saturating_add(1),
         _ => 0,
     };
-    let expanded = match props {
-        Some(p) if r.kind == ROW && p.has_expanded != 0 => 1 + u8::from(p.expanded != 0),
-        _ => 0,
-    };
+    let expanded = props.filter(|p| r.kind == ROW && p.has_expanded != 0).map(|p| p.expanded != 0);
     let stored =
         StoredParts { owner: parts.owner, id: parts.id, key, previous: parts.previous, number: parts.number, row, other: parts.other };
     let index = frame.entries.len() as u32;
@@ -452,14 +445,14 @@ unsafe fn add_items(frame: &mut Frame, overlay: u32, p: &Props, parts: StoredPar
         bounds: o.bounds,
         state: o.state & !SELECTED,
         level: 0,
-        expanded: 0,
+        expanded: None,
         children: Span::default(),
         related: 0,
         hash: 0,
     });
     frame.at.insert(node, list);
-    let items = std::slice::from_raw_parts(p.items, p.item_count);
-    let names = if p.item_names.is_null() { &[][..] } else { std::slice::from_raw_parts(p.item_names, p.item_count) };
+    let items = from_raw_parts(p.items, p.item_count);
+    let names = if p.item_names.is_null() { &[][..] } else { from_raw_parts(p.item_names, p.item_count) };
     for (i, item) in items.iter().enumerate() {
         let Some(key) = item.str() else { continue };
         let start = frame.copy(o.id);
@@ -474,7 +467,7 @@ unsafe fn add_items(frame: &mut Frame, overlay: u32, p: &Props, parts: StoredPar
             }
             repeat += 1;
             frame.text.truncate(bare);
-            write_repeat(&mut frame.text, repeat);
+            let _ = write!(frame.text, "#{repeat}");
         };
         let id = Span(start as u32, (frame.text.len() - start) as u32);
         let item_key = Span((bare - key.len()) as u32, key.len() as u32);
@@ -491,18 +484,13 @@ unsafe fn add_items(frame: &mut Frame, overlay: u32, p: &Props, parts: StoredPar
             bounds: [0.0; 4],
             state: if p.item_highlighted == i + 1 { SELECTED } else { 0 },
             level: 0,
-            expanded: 0,
+            expanded: None,
             children: Span::default(),
             related: 0,
             hash: 0,
         });
         frame.at.insert(node, index);
     }
-}
-
-fn write_repeat(text: &mut String, n: u32) {
-    use std::fmt::Write;
-    let _ = write!(text, "#{n}");
 }
 
 /// A tab controls its View, and a View is labelled by its tab, when both
@@ -513,6 +501,8 @@ fn relate(frame: &mut Frame) {
         let related = match e.kind {
             TAB => frame.str(e.id).strip_suffix("/tab").map(|view| node_id(view.as_bytes())),
             VIEW => {
+                // FNV-1a goes byte by byte, so the tab's `<view>/tab` hash
+                // carries on from the View's, with no ID text written.
                 let mut h = Fnv(node_id(frame.str(e.id).as_bytes()));
                 h.write(b"/tab");
                 Some(h.finish())
@@ -584,7 +574,6 @@ fn role(kind: u32) -> Role {
     }
 }
 
-/// Entry `i` as an AccessKit node.
 fn node(frame: &Frame, i: usize) -> Node {
     let e = &frame.entries[i];
     let mut node = Node::new(role(e.kind));
@@ -626,8 +615,8 @@ fn node(frame: &Frame, i: usize) -> Node {
             if e.level > 0 {
                 node.set_level(e.level as usize);
             }
-            if e.expanded > 0 {
-                node.set_expanded(e.expanded == 2);
+            if let Some(expanded) = e.expanded {
+                node.set_expanded(expanded);
             }
             node.add_action(Action::Click);
         }

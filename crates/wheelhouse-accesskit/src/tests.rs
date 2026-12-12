@@ -5,6 +5,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::mem::{align_of, offset_of, size_of};
+use std::ptr::{null, null_mut};
 
 use accesskit::{Action, NodeId};
 use hegel::generators as gs;
@@ -14,7 +15,7 @@ use wheelhouse_core::WorkspaceId;
 use wheelhouse_ingress::{AutomationIdParts, PlacementNode, PlacementProps};
 
 use super::*;
-use crate::fixture::Walk;
+use crate::fixture::{example, Row, Walk, Window};
 use crate::records::{
     node_id, Props, CARD, OVERLAY, OWNER_WINDOW, OWNER_WORKSPACE, PANEL, ROW, SECTION, TAB, TAB_STRIP, TILE, VIEW, WINDOW, WORKSPACE,
 };
@@ -106,7 +107,7 @@ extern "C" fn no_wake() {}
 // order, and an action on a node that has gone is dropped.
 #[test]
 fn drained_actions_reach_c_in_order_and_gone_nodes_are_dropped() {
-    let window = crate::fixture::Window { palette: None, ..crate::fixture::example() };
+    let window = Window { palette: None, ..example() };
     let walk = Walk::of(&window);
     let mut ak = WheelhouseAccessKit::new(Shim::new(Some(no_wake)));
     ak.shim().open_headless(7, &window.id_string());
@@ -135,7 +136,7 @@ fn drained_actions_reach_c_in_order_and_gone_nodes_are_dropped() {
 // every entry point takes the one guard, `WheelhouseAccessKit::enter`.
 #[test]
 fn a_call_during_another_is_refused() {
-    let window = crate::fixture::example();
+    let window = example();
     let walk = Walk::of(&window);
     let mut ak = WheelhouseAccessKit::new(Shim::new(Some(no_wake)));
     ak.shim().open_headless(7, &window.id_string());
@@ -153,7 +154,7 @@ fn a_call_during_another_is_refused() {
         seen.inside.push((wheelhouse_accesskit_active(ak), wheelhouse_accesskit_pending(ak)));
         // Neither runs: the drain's queue is untouched by it.
         wheelhouse_accesskit_drain(ak, Some(reenter), context);
-        wheelhouse_accesskit_keep(ak, std::ptr::null(), 0);
+        wheelhouse_accesskit_keep(ak, null(), 0);
     }
     let ak: *mut WheelhouseAccessKit = &mut ak;
     let mut seen = Seen { ak, inside: Vec::new() };
@@ -217,20 +218,14 @@ fn allocations(f: impl FnOnce()) -> u64 {
 // (no tool) is never taken at all.
 #[test]
 fn an_idle_frame_allocates_nothing() {
-    let mut window = crate::fixture::example();
-    let big = (0..40).map(|r| crate::fixture::Row {
-        key: format!("1:r{r}"),
-        name: format!("row {r}"),
-        depth: 0,
-        expanded: None,
-        selected: false,
-    });
+    let mut window = example();
+    let big = (0..40).map(|r| Row { key: format!("1:r{r}"), name: format!("row {r}"), depth: 0, expanded: None, selected: false });
     window.rows.extend(big);
     let walk = Walk::of(&window);
     let mut ak = WheelhouseAccessKit::new(Shim::new(Some(no_wake)));
     ak.shim().open_headless(1, &window.id_string());
     // As C opens, places and keeps every window every frame.
-    let spec = WindowSpec { key: 2, id: [1; 16], handle: std::ptr::null_mut() };
+    let spec = WindowSpec { key: 2, id: [1; 16], handle: null_mut() };
     let place = WindowPlace { outer: [0., 0., 800., 600.], inner: [0., 0., 800., 600.], focused: 1 };
     let keys = [1, 2];
     let frame = |ak: &mut WheelhouseAccessKit| unsafe {
@@ -240,7 +235,7 @@ fn an_idle_frame_allocates_nothing() {
         wheelhouse_accesskit_update(ak, 1, walk.records.as_ptr(), walk.records.len());
         wheelhouse_accesskit_update(ak, 2, walk.records.as_ptr(), walk.records.len());
         wheelhouse_accesskit_keep(ak, keys.as_ptr(), keys.len());
-        wheelhouse_accesskit_drain(ak, None, std::ptr::null_mut());
+        wheelhouse_accesskit_drain(ak, None, null_mut());
     };
     // Warm: the first frame fills the buffers, and (on macOS) makes the
     // pthread mutexes behind its locks, which std allocates on first use.
@@ -249,6 +244,7 @@ fn an_idle_frame_allocates_nothing() {
     let idle = allocations(|| frame(&mut ak));
     eprintln!("idle frame: {idle} allocations");
     assert_eq!(idle, 0);
+    let still = window.clone();
     window.panels[0].tabs[0].label = "renamed".into();
     let renamed = Walk::of(&window);
     let busy = allocations(|| unsafe { wheelhouse_accesskit_update(&mut ak, 1, renamed.records.as_ptr(), renamed.records.len()) });
@@ -256,6 +252,17 @@ fn an_idle_frame_allocates_nothing() {
     assert!(busy > 0 && busy < 16, "{busy}");
     let back = allocations(|| unsafe { wheelhouse_accesskit_update(&mut ak, 1, walk.records.as_ptr(), walk.records.len()) });
     assert_eq!(back, busy, "a changed frame's allocations don't grow from frame to frame");
+    // Only the focus moves: no node is resent.
+    let unfocused = Walk::of(&Window { focused: None, ..still });
+    let focus = allocations(|| unsafe { wheelhouse_accesskit_update(&mut ak, 1, unfocused.records.as_ptr(), unfocused.records.len()) });
+    eprintln!("focus-only frame: {focus} allocations");
+    assert!(focus < busy, "{focus}");
+    // A tool comes: it is sent the whole tree, once.
+    let activate = allocations(|| drop(ak.shim().activate(1, false)));
+    eprintln!("activation ({} records): {activate} allocations", unfocused.records.len());
+    assert!(activate > busy, "{activate}");
+    let after = allocations(|| unsafe { wheelhouse_accesskit_update(&mut ak, 1, unfocused.records.as_ptr(), unfocused.records.len()) });
+    assert_eq!(after, 0, "the frame after an activation that changed nothing is idle again");
 }
 
 // A tool that comes before any walk waits for one frame, not for ever: the
@@ -265,7 +272,7 @@ fn an_idle_frame_allocates_nothing() {
 #[hegel::test(test_cases = 4)]
 fn a_waiting_tool_asks_for_one_frame(tc: TestCase) {
     let at_once = tc.draw(gs::booleans());
-    let window = crate::fixture::example();
+    let window = example();
     let mut ak = WheelhouseAccessKit::new(Shim::new(Some(no_wake)));
     ak.shim().open_headless(1, &window.id_string());
     let first = ak.shim().activate(1, at_once);
@@ -276,5 +283,20 @@ fn a_waiting_tool_asks_for_one_frame(tc: TestCase) {
     // The tool then gets the whole tree with the first walk.
     let walk = Walk::of(&window);
     unsafe { ak.shim().update(1, &walk.records) };
+    assert!(!ak.shim().pending());
+}
+
+// A tool that comes before any walk and leaves before the next frame owes
+// no frame: pending() would otherwise ask for one every frame, for ever, as
+// update() skips a window no tool wants.
+#[test]
+fn a_tool_that_left_before_its_frame_asks_for_none() {
+    let mut ak = WheelhouseAccessKit::new(Shim::new(Some(no_wake)));
+    ak.shim().open_headless(1, &example().id_string());
+    let _ = ak.shim().activate(1, false);
+    assert!(ak.shim().pending());
+    ak.shim().deactivate(1);
+    assert!(!ak.shim().pending());
+    unsafe { ak.shim().update(1, &[]) };
     assert!(!ak.shim().pending());
 }

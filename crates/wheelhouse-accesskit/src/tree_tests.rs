@@ -1,13 +1,16 @@
 //! The model's trees, read back through `accesskit_consumer` as a platform
 //! adapter would apply them.
-use accesskit::{Action, NodeId, Role, TreeId, TreeUpdate};
+use std::collections::HashSet;
+
+use accesskit::{Action, Node, NodeId, Role, TreeId, TreeUpdate};
 use accesskit_consumer::{NodeRef, Tree, TreeChangeHandler};
 use hegel::generators as gs;
 use hegel::TestCase;
 
 use super::*;
 use crate::fixture::{draw_window, example, Tab, Walk, Window};
-use crate::records::Parts;
+use crate::records::{Parts, OWNER_WORKSPACE};
+use wheelhouse_core::WorkspaceId;
 
 struct Ignore;
 
@@ -19,8 +22,8 @@ impl TreeChangeHandler for Ignore {
 }
 
 /// Every node reachable from the root: its ID, its node, and its parent's ID.
-fn dump(tree: &Tree) -> Vec<(NodeId, accesskit::Node, Option<NodeId>)> {
-    fn walk(node: NodeRef<'_>, out: &mut Vec<(NodeId, accesskit::Node, Option<NodeId>)>) {
+fn dump(tree: &Tree) -> Vec<(NodeId, Node, Option<NodeId>)> {
+    fn walk(node: NodeRef<'_>, out: &mut Vec<(NodeId, Node, Option<NodeId>)>) {
         out.push((node.locate().0, node.data().clone(), node.parent().map(|p| p.locate().0)));
         for child in node.children() {
             walk(child, out);
@@ -45,19 +48,13 @@ fn full(window: &Window) -> (Model, TreeUpdate) {
     (model, update)
 }
 
-// The issue's role table: every annotated kind maps to its role, under the
-// parent the Placement Tree gives it, except that a panel's tab strip is
-// read first in its panel (as the Placement Tree nests it too). A section
-// drawn in two pieces is one node. A tab controls its View and the View is
-// labelled by it. The palette is a dialog holding a list box of its items,
-// a repeated item kept apart; the highlighted item is selected and, with
-// the palette open, has focus. Bounds are in the window's pixels: points
-// times its scale.
+// The role table (docs/accessibility.md, "Nodes"), the tab strip read first
+// in its panel.
 #[test]
 fn every_kind_maps_to_its_role_under_its_parent() {
     let window = example();
     let w = window.id_string();
-    let ws = format!("workspace/{}", wheelhouse_core::WorkspaceId::from_bytes([9; 16]));
+    let ws = format!("workspace/{}", WorkspaceId::from_bytes([9; 16]));
     let (_, update) = full(&window);
     let tree = Tree::new(update, true);
     let node = |id: &str| by_author(&tree, id);
@@ -77,7 +74,7 @@ fn every_kind_maps_to_its_role_under_its_parent() {
         (format!("{w}/overlay/query"), Role::Dialog, Some(w.clone())),
         (format!("{w}/overlay/query/items"), Role::ListBox, Some(format!("{w}/overlay/query"))),
         (format!("{w}/overlay/query/item/command/close_tab"), Role::ListBoxOption, Some(format!("{w}/overlay/query/items"))),
-        (format!("{w}/overview/tile/{}", wheelhouse_core::WorkspaceId::from_bytes([10; 16])), Role::Button, Some(w.clone())),
+        (format!("{w}/overview/tile/{}", WorkspaceId::from_bytes([10; 16])), Role::Button, Some(w.clone())),
     ];
     for (id, role, up) in &cases {
         assert_eq!((node(id).role(), parent(id)), (*role, up.clone()), "{id}");
@@ -113,7 +110,7 @@ fn every_kind_maps_to_its_role_under_its_parent() {
 fn focus_follows_the_focused_and_active_state() {
     let mut window = example();
     window.palette = None;
-    let ws = format!("workspace/{}", wheelhouse_core::WorkspaceId::from_bytes([9; 16]));
+    let ws = format!("workspace/{}", WorkspaceId::from_bytes([9; 16]));
     let focus = |window: &Window| {
         let (_, update) = full(window);
         let tree = Tree::new(update, true);
@@ -181,7 +178,7 @@ fn node_ids_are_their_automation_ids_hashed(tc: TestCase) {
     let (_, update) = full(&window);
     let tree = Tree::new(update, true);
     let nodes = dump(&tree);
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     for (id, node, _) in &nodes {
         let author = node.author_id().unwrap();
         assert_eq!(id.0, node_id(author.as_bytes()), "{author}");
@@ -205,7 +202,7 @@ fn a_changed_name_or_selected_tab_sends_only_that() {
         ids.sort();
         ids
     };
-    let ws = format!("workspace/{}", wheelhouse_core::WorkspaceId::from_bytes([9; 16]));
+    let ws = format!("workspace/{}", WorkspaceId::from_bytes([9; 16]));
     window.panels[0].tabs[2].label = "log".into();
     assert_eq!(sent(&mut model, &window), [format!("{ws}/view/u:3/tab")]);
     // The selected View is the only one placed: selecting u:1 swaps it in.
@@ -232,9 +229,9 @@ fn actions_route_by_automation_id() {
     let (model, _) = full(&window);
     let id = |s: &str| NodeId(node_id(s.as_bytes()));
     let w = window.id_string();
-    let ws = format!("workspace/{}", wheelhouse_core::WorkspaceId::from_bytes([9; 16]));
-    let panel = Parts { owner: crate::records::OWNER_WORKSPACE, id: [9; 16], number: 1, ..Parts::default() };
-    let view = |key| Parts { owner: crate::records::OWNER_WORKSPACE, id: [9; 16], key, ..Parts::default() };
+    let ws = format!("workspace/{}", WorkspaceId::from_bytes([9; 16]));
+    let panel = Parts { owner: OWNER_WORKSPACE, id: [9; 16], number: 1, ..Parts::default() };
+    let view = |key| Parts { owner: OWNER_WORKSPACE, id: [9; 16], key, ..Parts::default() };
     let tab = format!("{ws}/view/u:1/tab");
     for action in [Action::Click, Action::Focus] {
         assert_eq!(model.route(id(&tab), action), Some(Route::SelectTab { view: view("u:1"), panel }));
@@ -247,7 +244,7 @@ fn actions_route_by_automation_id() {
     let overlay = Parts { id: [1; 16], key: "query", ..Parts::default() };
     let repeat = format!("{w}/overlay/query/item/command/split_panel#2");
     assert_eq!(model.route(id(&repeat), Action::Click), Some(Route::RunItem { overlay, item: "command/split_panel" }));
-    let tile = format!("{w}/overview/tile/{}", wheelhouse_core::WorkspaceId::from_bytes([10; 16]));
+    let tile = format!("{w}/overview/tile/{}", WorkspaceId::from_bytes([10; 16]));
     let tile_parts = Parts { id: [1; 16], other: [10; 16], ..Parts::default() };
     assert_eq!(model.route(id(&tile), Action::Click), Some(Route::OpenWorkspace { tile: tile_parts }));
     for node in [&row, &repeat, &tile] {
