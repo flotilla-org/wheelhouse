@@ -50,11 +50,7 @@ if [ "$needs_cleat" = "1" ]; then
     cleat_feature_flags=(--features "$cleat_features")
   fi
   cleat_manifest="$cleat_dir/crates/cleat/Cargo.toml"
-  cleat_target_dir="${WHEELHOUSE_CLEAT_TARGET_DIR:-${CARGO_TARGET_DIR:-}}"
-  if [ -z "$cleat_target_dir" ]; then
-    cleat_target_dir=$(cd "$cleat_dir" && python3 "$repo_root/tools/cargo_target.py" "$cleat_manifest")
-  fi
-  cleat_target_dir=$(absolute_target_dir "$cleat_target_dir")
+  cleat_target_dir=$(WHEELHOUSE_CLEAT_DIR="$cleat_dir" python3 tools/cargo_target.py --cleat-target)
   cleat_lib_dir="$cleat_target_dir/$cargo_profile"
   echo "[cleat provider: $cleat_dir]"
   if [ -n "$cleat_features" ] && [ "$cleat_features" != "none" ]; then
@@ -73,6 +69,11 @@ jackstay_link=''
 if [ -n "${wheelhouse+x}" ]; then
   jackstay_dir="${WHEELHOUSE_JACKSTAY_DIR:-$repo_root/../jackstay}"
   jackstay_manifest="$jackstay_dir/crates/jackstay/Cargo.toml"
+  if [ ! -f "$jackstay_manifest" ]; then
+    echo "[ERROR] no Jackstay checkout at $jackstay_dir (set WHEELHOUSE_JACKSTAY_DIR)" >&2
+    exit 1
+  fi
+  # Read Cargo configuration from the same working directory as the build below.
   jackstay_target_dir="${WHEELHOUSE_JACKSTAY_TARGET_DIR:-$(python3 tools/cargo_target.py "$jackstay_manifest")}"
   jackstay_target_dir=$(absolute_target_dir "$jackstay_target_dir")
   jackstay_native_flags=()

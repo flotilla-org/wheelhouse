@@ -17,18 +17,26 @@ def target_directory(manifest, *, cwd=None):
     return Path(json.loads(metadata)["target_directory"])
 
 
+def cleat_target_directory():
+    root = Path(__file__).resolve().parents[1]
+    cleat = (root / (os.environ.get("WHEELHOUSE_CLEAT_DIR") or "../cleat")).resolve()
+    # The native build interprets relative output overrides from the Wheelhouse root.
+    override = os.environ.get("WHEELHOUSE_CLEAT_TARGET_DIR") or os.environ.get("CARGO_TARGET_DIR")
+    if override:
+        return (root / override).resolve()
+    return target_directory(cleat / "crates/cleat/Cargo.toml", cwd=cleat)
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit("usage: cargo_target.py MANIFEST | --cleat-bin")
-    if sys.argv[1] == "--cleat-bin":
-        root = Path(__file__).resolve().parents[1]
-        cleat = (root / (os.environ.get("WHEELHOUSE_CLEAT_DIR") or "../cleat")).resolve()
-        # The native build interprets relative output overrides from the Wheelhouse root.
-        override = os.environ.get("WHEELHOUSE_CLEAT_TARGET_DIR") or os.environ.get("CARGO_TARGET_DIR")
-        target = (root / override).resolve() if override else target_directory(cleat / "crates/cleat/Cargo.toml", cwd=cleat)
+        sys.exit("usage: cargo_target.py MANIFEST | --cleat-target | --cleat-bin")
+    mode = sys.argv[1]
+    if mode == "--cleat-target":
+        print(cleat_target_directory())
+    elif mode == "--cleat-bin":
         # Match native/build.sh, which selects release when the variable is present.
         profile = "release" if "release" in os.environ else "debug"
-        print(target / profile / "cleat")
+        print(cleat_target_directory() / profile / "cleat")
     else:
         # Keep Cargo configuration and relative paths scoped to the caller.
-        print(target_directory(sys.argv[1], cwd=Path.cwd()))
+        print(target_directory(mode, cwd=Path.cwd()))

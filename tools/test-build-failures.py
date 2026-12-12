@@ -21,10 +21,11 @@ class BuildFailures(unittest.TestCase):
             # A prior successful build must not make a failed rebuild look green.
             (root / 'build/wheelhouse').write_text('previous build')
             (root / 'deps/.tools/ghostty-install/lib/libghostty-vt.dylib.dSYM').mkdir(parents=True)
-            # The fake checkout supplies the member manifest read by the build preflight.
-            cleat_manifest = root / 'deps/crates/cleat/Cargo.toml'
-            cleat_manifest.parent.mkdir(parents=True)
-            cleat_manifest.touch()
+            # The fake checkouts supply the member manifests read by the build preflight.
+            for crate in ('cleat', 'jackstay'):
+                manifest = root / 'deps/crates' / crate / 'Cargo.toml'
+                manifest.parent.mkdir(parents=True)
+                manifest.touch()
             bin_dir = root / 'bin'
             bin_dir.mkdir()
             tool = bin_dir / 'tool'

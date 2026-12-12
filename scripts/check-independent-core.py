@@ -25,7 +25,7 @@ target = Path(metadata["target_directory"])
 packages = {package["id"]: package for package in metadata["packages"]}
 dependencies = {node["id"]: node["dependencies"] for node in metadata["resolve"]["nodes"]}
 pending = [member for member in metadata["workspace_members"]
-           if Path(packages[member]["manifest_path"]).is_relative_to(root / "crates")]
+           if root / "crates" in Path(packages[member]["manifest_path"]).parents]
 reachable = set()
 while pending:
     package = pending.pop()
