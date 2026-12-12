@@ -1,9 +1,12 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>Presentations prototype, second pass (#967)</title>
+<title>Presentations prototype, third pass (#967)</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <!--
-  PROTOTYPE, throwaway (#953, second pass #967). Non-normative, not part of the build. Map #954.
+  PROTOTYPE, throwaway (#953; second and third passes #967). Non-normative, not part of the build. Map #954.
+  Third pass: no Layout flattens a level (Globe and Wall give each group a
+  patch facing out, and the members level draws inside it); the controls are
+  one Presentation switcher at the top plus a side sheet for adjusting it.
   Question: with #960, #965 and #966 decided, does the model still feel right?
 
   Everything on screen is one Presentation: plain data naming an Item Source, a
@@ -15,16 +18,18 @@
     level 2 nests by relation (under each item's convoy). A Group fetches only
     its aggregates; its members (its narrowed source) are built lazily once the
     group is big enough on screen, within one budget per window, and paged.
-  - Profiles: one ladder (built-in, source, shared, area, instance) for three
-    targets: how groups are arranged, how a group's members are arranged, and
-    an item kind's Item View features. One switcher: the level pills, the
-    group cap and the card cap (top, when a group or an item is open), and a
-    leading pill for named Presentations. Faded = inherited, * = edited here.
+  - Named Presentations: the switcher at the top; Adjust opens the
+    side sheet (source and kinds, levels and policies, each level's Layout,
+    Item Views and Profile, channels, and the resolved ladder).
+  - Profiles: one ladder (built-in, source, shared, area, instance), look
+    only. The ‹ › switchers on a group's title and an open item's card cap
+    are the instance rung; the sheet's per-level switchers are the area rung.
+    Faded = inherited, * = edited here.
   - Item Views: a registry by kind with families (agent uses vessel's views)
     and a generic fallback from the description (terminal and workspace have
     no views of their own). The Layout limits what can be picked: Index rows
     stay rows. Press v to label each Item View.
-  - Items: a mixed source with facet-address ids; the kind pill filters it.
+  - Items: a mixed source with facet-address ids; the sheet's kinds filter it.
     Group by Host shows convoys spanning hosts (several values) and the
     Settings workspace (no value), with switchable policies.
   - Open: click flies in and resolves the best workspace by walking up the
@@ -67,6 +72,28 @@ body{background:var(--bg);color:var(--text);font:13px var(--ui);overflow:hidden}
 #dock-bl{left:18px;bottom:calc(18px + env(safe-area-inset-bottom,0px))}
 #dock-br{right:18px;bottom:calc(18px + env(safe-area-inset-bottom,0px))}
 #dock-tc{left:50%;transform:translateX(-50%);top:16px}
+#sheet{position:fixed;right:16px;top:64px;bottom:16px;width:372px;z-index:19;border-radius:18px;overflow:auto;padding:4px 16px 16px;color:#eef0f4;font-size:12.5px}
+#sheet[hidden]{display:none}
+#sheet h3{font:600 11px var(--ui);color:#aab0ba;text-transform:uppercase;letter-spacing:.07em;margin:18px 0 6px;display:flex;align-items:center;gap:8px}
+#sheet h3 small{text-transform:none;letter-spacing:0;font-weight:400;color:#8a8f99}
+#sheet .row{display:grid;grid-template-columns:104px 1fr;gap:3px 8px;align-items:center;margin:5px 0}
+#sheet select,#sheet input[type=text]{background:#0008;color:#eef0f4;border:1px solid #ffffff30;border-radius:8px;font:12px var(--ui);padding:5px 7px;min-width:0}
+#sheet .org{grid-column:2;color:#9aa0aa;font-size:11px;margin-top:-1px}
+#sheet .org.top{color:#ffd76a}
+#sheet .chips{display:flex;flex-wrap:wrap;gap:4px}
+#sheet .chip{appearance:none;border:1px solid #ffffff2e;border-radius:999px;padding:4px 10px;font:12px var(--ui);cursor:pointer;background:none;color:inherit}
+#sheet .chip small{opacity:.65}
+#sheet .chip[aria-pressed=true]{background:#f2f4f8e6;color:#16171b;border-color:transparent}
+#sheet .chip.empty{opacity:.4}
+#sheet .sw{background:#0003;border-radius:999px;display:inline-flex;width:max-content}
+#sheet .sw .btn{height:30px}
+#sheet .note{color:#9aa0aa;font-size:11.5px;line-height:1.45;margin:4px 0}
+#sheet .note.warn{color:#ffd76a}
+#sheet .close{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;padding:10px 0 2px;background:transparent}
+#sheet .close b{font-size:14px}
+#gsw{position:fixed;z-index:9;display:none;transform:scale(.9);transform-origin:left top}
+#gsw.on{display:flex}
+#viewPill .lvl{color:#aab0ba}
 #dock-tr{right:18px;top:16px}
 .btn{appearance:none;border:0;background:none;color:inherit;font:500 13px/1 var(--ui);height:36px;padding:0 15px;
   border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
@@ -132,14 +159,14 @@ kbd{font:11px var(--mono);border:1px solid rgba(255,255,255,.25);border-radius:5
 #data .sec{padding:0 12px 10px}
 #data h4{margin:10px 0 4px;font-size:12px}
 #data h4 small{font-weight:400;color:var(--proto-dim)}
-#json,#ladder,#vstate,#srcdesc{font:11px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:0;border-radius:6px}
+#json,#vstate,#srcdesc{font:11px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:0;border-radius:6px}
 #json{background:#fffdf7;border:1px solid var(--proto-line);padding:6px 0;overflow:auto;max-height:300px}
 #json .jl{padding:0 8px}
 #json .jl.chg{animation:chg 2.2s ease-out}
 @keyframes chg{0%,35%{background:#ffd76a}100%{background:transparent}}
 #json .k{color:#7a5a1f} #json .s{color:#2f6b3a} #json .n{color:#8a3b8f} #json .b{color:#2b55a6}
-#ladder{background:#fffdf7;border:1px solid var(--proto-line);padding:6px 8px}
-#ladder .r{color:#8a3b8f} #ladder .hd{font-weight:700;color:#1f1f1f} #ladder .dim{color:var(--proto-dim)}
+#ladder{font:11px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:0;border-radius:8px;background:#0005;border:1px solid #ffffff1c;padding:8px;color:#d7d9de}
+#ladder .r{color:#c9a8ff} #ladder .hd{font-weight:700;color:#fff} #ladder .dim{color:#9aa0aa}
 #vstate,#srcdesc{color:var(--proto-dim);background:#efe9dc;border:1px dashed var(--proto-line);padding:6px 8px}
 #log{font:11px/1.45 var(--mono);margin:0;padding:0;list-style:none}
 #log li{padding:3px 0;border-top:1px solid var(--proto-line)}
@@ -157,11 +184,9 @@ kbd{font:11px var(--mono);border:1px solid rgba(255,255,255,.25);border-radius:5
   <div class="sec">
     <p class="help">Click flies in and opens the best workspace (toast). Right-click an item or group for its actions.
       Click a group to zoom into its narrowed source. <kbd>Esc</kbd> pulls back, <kbd>←</kbd>/<kbd>→</kbd> step,
-      <kbd>1</kbd>–<kbd>7</kbd> surfaces, <kbd>v</kbd> label Item Views, <kbd>/</kbd> search, <kbd>f</kbd> fit.</p>
-    <h4>Presentation <small>every pill, switcher and ⚙ edits this</small></h4>
+      <kbd>1</kbd>–<kbd>7</kbd> top-level Layouts, <kbd>a</kbd> Adjust, <kbd>v</kbd> label Item Views, <kbd>/</kbd> search, <kbd>f</kbd> fit.</p>
+    <h4>Presentation <small>every control edits this</small></h4>
     <pre id="json"></pre>
-    <h4>Resolved settings <small>field = value ← rung</small></h4>
-    <pre id="ladder"></pre>
     <h4>Presentation Actions <small>latest first</small></h4>
     <ul id="log"></ul>
     <h4>View state <small>not part of the Presentation</small></h4>
@@ -172,18 +197,24 @@ kbd{font:11px var(--mono);border:1px solid rgba(255,255,255,.25);border-radius:5
 </details>
 
 <div id="dock-tc" class="dock">
+  <div class="glass sw" id="viewPill"></div>
   <div class="glass seg" id="scope" role="group" aria-label="Scope">
     <button class="btn" data-scope="all">All</button>
     <button class="btn" data-scope="needs-you">Needs you</button>
     <button class="btn" data-scope="working">Working</button>
   </div>
-  <div class="glass seg" id="kinds" role="group" aria-label="Kind"></div>
 </div>
 <div id="dock-tr" class="dock">
   <label class="glass" id="search"><span aria-hidden="true">⌕</span><input id="q" placeholder="Search" autocomplete="off" spellcheck="false"><kbd>/</kbd></label>
-  <button class="glass btn" id="filtersBtn">Filters</button>
   <button class="glass btn icon" id="moreBtn" aria-label="More" style="width:38px;padding:0;justify-content:center">⋯</button>
 </div>
+<aside id="sheet" class="glass" aria-label="Adjust this Presentation" hidden>
+  <div class="close"><b>Adjust this Presentation</b><button class="btn" id="sheetClose" aria-label="Close">✕</button></div>
+  <div id="sheetBody"></div>
+  <h3>Resolved settings <small>field = value ← rung</small></h3>
+  <pre id="ladder"></pre>
+</aside>
+<div id="gsw" class="glass sw" aria-label="Group Profile"></div>
 <div id="opencap" class="glass" aria-live="polite"></div>
 <div id="toast" class="glass" role="status" aria-live="polite"></div>
 <div id="lbnav" class="glass">
@@ -197,24 +228,6 @@ kbd{font:11px var(--mono);border:1px solid rgba(255,255,255,.25);border-radius:5
     <button class="btn" id="pauseBtn" aria-label="Pause motion" title="Pause motion">❚❚</button>
     <button class="btn" id="fsBtn" aria-label="Fullscreen" title="Fullscreen">⤢</button>
   </div>
-</div>
-<div id="dock-surf" class="dock">
-  <div class="glass seg" id="surface" role="group" aria-label="Surface (picks a built-in Profile for the top level)">
-    <button class="btn" data-layout="rows">Rows</button>
-    <button class="btn" data-layout="grid">Grid</button>
-    <button class="btn" data-layout="globe">Globe</button>
-    <button class="btn" data-layout="bubbles">Bubbles</button>
-    <button class="btn" data-layout="wall">Wall</button>
-    <button class="btn" data-layout="table">Index</button>
-    <button class="btn" data-layout="scatter">Scatter</button>
-  </div>
-</div>
-<div id="dock-bc" class="dock">
-  <div class="glass sw" id="presPill"></div>
-  <div class="glass sw" id="groupsPill"></div>
-  <div class="glass sw" id="membersPill"></div>
-  <button class="glass btn" id="groupBtn"></button>
-  <button class="glass btn" id="sortBtn"></button>
 </div>
 <div id="dock-br" class="dock">
   <div class="glass pair">
@@ -370,17 +383,22 @@ for(const it of ITEMS){
   if(it.kind==='vessel'&&rand()<.4) WORKSPACES.set(it.id,{title:`${it.title} in ${it.convoy}`});
 }
 const wsTitle=a=>WORKSPACES.get(a)?.title||a;
+// A workspace qualifies only if it can focus the item: its subject is the item, or it holds the
+// item's pane or terminal (a session's vessel). Convoy, project and host are aggregates: no walk past them.
+const HOLDS_PANES=new Set(['vessel']);
+const segKind=a=>a.split('/').pop().split(':')[0];
 function bestWorkspace(it){
   if(WORKSPACES.has(it.id)) return {ws:it.id,why:'an existing workspace has it as its subject'};
   const segs=it.id.split('/');
   for(let i=segs.length-1;i>0;i--){
-    const a=segs.slice(0,i).join('/');
-    if(WORKSPACES.has(a)) return {ws:a,why:`nearest existing workspace up the address, ${segs.length-i} step${segs.length-i>1?'s':''} up`,focus:it.kind==='agent'?'its session terminal':it.kind==='terminal'?'that terminal':it.title};
+    const a=segs.slice(0,i).join('/'), k=segKind(a);
+    if(!HOLDS_PANES.has(k)) break; // an aggregate-only level: stop
+    if(WORKSPACES.has(a)) return {ws:a,why:`its ${k}'s workspace holds its pane`,focus:'its session terminal'};
   }
   const home=it.kind==='agent'?it.parent:it.kind==='terminal'?it.parent:it.id;
-  const t=it.kind==='agent'?`${BYID.get(it.parent)?.title||'vessel'} in ${it.convoy}`:it.kind==='terminal'?`Home (${it.hosts[0]})`:`${it.kind} ${it.title}`;
-  WORKSPACES.set(home,{title:t+' (new)'});
-  return {ws:home,why:"none on the address, so the kind's home was created",focus:it.kind==='agent'?'its session terminal':null};
+  const existed=WORKSPACES.has(home);
+  if(!existed){const t=it.kind==='agent'?`${BYID.get(it.parent)?.title||'vessel'} in ${it.convoy}`:it.kind==='terminal'?`Home (${it.hosts[0]})`:`${it.kind} ${it.title}`; WORKSPACES.set(home,{title:t+' (new)'})}
+  return {ws:home,why:`no workspace up the address can focus it, so the ${it.kind}'s home${existed?'':' was created'}`,focus:it.kind==='agent'||it.kind==='terminal'?'its terminal':null};
 }
 
 // =====================================================================
@@ -580,7 +598,8 @@ function runStructure(items,S){
       link:`${SOURCE.name}?${L0.by}=${k==='N/A'?'(missing)':encodeURIComponent(k)}`,
     });
   }
-  return {groups,order:groups.flatMap(g=>g.entries.map(e=>e.pk)),distinct:memberships.size,placements:PK.size,hidden,kindCounts};
+  const multi=[...memberships.values()].filter(ks=>ks.length>1).length;
+  return {groups,order:groups.flatMap(g=>g.entries.map(e=>e.pk)),distinct:memberships.size,placements:PK.size,multi,hidden,kindCounts};
 }
 
 // =====================================================================
@@ -593,8 +612,9 @@ const SPATIAL=['live-preview','tile','card','generic','chip'];
 const LAYOUT_VIEWS={table:['row']};
 let VW=innerWidth, VH=innerHeight, DPR=Math.min(2,devicePixelRatio||1);
 const leftInset=()=>{const d=document.getElementById('data');return d&&d.open&&VW>=900?386:0};
-const availW=()=>Math.max(240,VW-80-leftInset()), availH=()=>Math.max(240,VH-220);
-const shiftX=w=>-leftInset()/2*w/VW;
+const rightInset=()=>{const d=document.getElementById('sheet');return d&&!d.hidden&&VW>=900?396:0};
+const availW=()=>Math.max(240,VW-80-leftInset()-rightInset()), availH=()=>Math.max(240,VH-150);
+const shiftX=w=>(rightInset()-leftInset())/2*w/VW;
 function rectPlace(x,y,w,h,extra){return Object.assign({c:[x+w/2,y+h/2,0],r:[1,0,0],d:[0,1,0],w,h,shape:'rect'},extra)}
 function fitBox(x0,y0,x1,y1,cz=0,pad=1.06){
   const bw=(x1-x0)*pad, bh=(y1-y0)*pad;
@@ -609,15 +629,21 @@ function runLayout(tree){
     case 'grid': return layoutGroupsGrid(tree);
     case 'bubbles': return layoutGroupsBubbles(tree);
     case 'scatter': return layoutScatter(tree,G);
-    case 'wall': return layoutWall(tree,5);
+    case 'wall': return layoutWall(tree);
     case 'table': return layoutTable(tree);
     default: return layoutGlobe(tree);
   }
 }
 function base(kind){return {kind,place:new Map(),decor:[],orbit:{mode:'none'},order:[],composite:false}}
 // The box a group gets is sized from its aggregates and its members Profile, never from its members.
+const SURFACES=new Set(['globe','wall']);
+function effMembers(gid){
+  const M=membersOf(gid);
+  if(M.layout==='strip'&&SURFACES.has(groupsSettings().layout)) return {...M,layout:'grid',coerced:'strip'};
+  return M;
+}
 function memberNatural(g){
-  const M=membersOf(g.id), n=Math.max(1,Math.min(g.agg.count,PAGE*(pages.get(g.id)||1)));
+  const M=effMembers(g.id), n=Math.max(1,Math.min(g.agg.count,PAGE*(pages.get(g.id)||1)));
   const cl=M.clusters==='none'?0:g.clusters.filter(c=>c.title).length;
   switch(M.layout){
     case 'grid': {const cols=Math.max(2,Math.ceil(Math.sqrt(n*1.4))), rows=Math.ceil(n/cols); return {w:cols*(TW+GAP)-GAP+16,h:rows*(TH+GAP)-GAP+(cl?20:0)+16}}
@@ -719,16 +745,22 @@ function fib(ids,R){
     const {r,d}=sphereBasis(nrm); out.set(id,{c:mul(nrm,R),r,d,n:nrm,w:TW,h:TH,shape:'rect'})});
   return out;
 }
+function patchBox(g){const m=memberNatural(g); if(m.round) return {w:m.w,h:m.w,round:true};
+  const p=groupBox(g,0,0); return {w:p.w,h:p.h,inner:p.inner}}
+// Globe arranges groups, never items: each group gets a patch facing out, sized from its aggregates;
+// the members level draws inside the patch (a grid facing out, a smaller globe, …).
 function layoutGlobe(tree){
-  const L=base('globe'); const ids=tree.order, n=Math.max(1,ids.length);
-  const R=Math.max(200,Math.sqrt(n*TW*TH*1.6/(4*Math.PI)));
-  const sums=new Map();
-  for(const [id,p] of fib(ids,R)){const g=PKG.get(id); p.gid=g; L.place.set(id,p); L.order.push(id); sums.set(g,add(sums.get(g)||[0,0,0],p.n))}
-  for(const g of tree.groups){ if(!sums.get(g.id)||tree.groups.length<2) continue;
-    const nn=norm(sums.get(g.id)); L.decor.push({t:'text3',p:mul(nn,R*1.13),n:nn,size:30,text:g.title,gid:g.id}); }
+  const L=base('globe'); L.composite=true;
+  const gs=tree.groups, n=Math.max(1,gs.length), boxes=gs.map(patchBox);
+  const spacing=Math.min(Math.PI*.9,Math.sqrt(4*Math.PI/n)), hd=Math.max(200,...boxes.map(b=>Math.hypot(b.w,b.h)/2));
+  const R=Math.max(420,hd*1.6/spacing);
+  const dirs=[...fib(gs.map((_,i)=>i),1).values()].map(p=>p.n);
+  gs.forEach((g,i)=>{const nrm=dirs[i], {r,d}=sphereBasis(nrm), b=boxes[i];
+    L.place.set(g.id,{c:mul(nrm,R),r,d,n:nrm,w:b.w,h:b.h,shape:b.round?'circle':'rect',isGroup:true,inner:b.inner})});
+  L.order=gs.map(g=>g.id);
   L.decor.unshift({t:'glow',c:[0,0,0],r:R});
   L.R=R; L.orbit={mode:'sphere',pivot:[0,0,0],yaw:.4,pitch:-.32};
-  const Dc=2.3*R*VW/(0.828*Math.min(availW(),availH()));
+  const Dc=2.3*(R+hd*.4)*VW/(0.828*Math.min(availW(),availH()));
   L.fit={cx:shiftX((Dc-R)/1.2),cy:12*Dc/VW,cz:R,w:Math.max(60,(Dc-R)/1.2),yaw:L.orbit.yaw,pitch:L.orbit.pitch};
   return L;
 }
@@ -761,31 +793,22 @@ function enclose(cs){
   return {cx,cy,R};
 }
 const bubbleR=it=>20+64*Math.exp(-(Date.now()-it.last)/(7*60e3));
-function layoutWall(tree,rowsN){
-  const L=base('wall'); const colW=TW+GAP, H=rowsN*(TH+GAP)-GAP;
-  const cols=[]; let s=0;
-  for(const g of tree.groups){
-    const its=g.entries, nc=Math.ceil(its.length/rowsN);
-    cols.push({g,s0:s});
-    for(let c=0;c<nc;c++) for(let j=0;j<rowsN;j++){const e=its[c*rowsN+j]; if(e) cols.push({pk:e.pk,s:s+c*colW+TW/2,j,g})}
-    s+=nc*colW+70;
-  }
-  const Ltot=s-70, Rc=Math.max(1000,Ltot/(1.25*Math.PI));
-  for(const e of cols){
-    if(e.pk){
-      const phi=(e.s-Ltot/2)/Rc, y=-H/2+e.j*(TH+GAP)+TH/2;
-      L.place.set(e.pk,{c:[Rc*Math.sin(phi),y,Rc*(1-Math.cos(phi))],r:[Math.cos(phi),0,Math.sin(phi)],d:[0,1,0],n:[-Math.sin(phi),0,Math.cos(phi)],w:TW,h:TH,shape:'rect',gid:e.g.id});
-      L.order.push(e.pk);
-    } else {
-      const phi=(e.s0+TW/2-Ltot/2)/Rc;
-      L.decor.push({t:'text3',p:[Rc*Math.sin(phi)-TW/2*Math.cos(phi),-H/2-22,Rc*(1-Math.cos(phi))],n:[-Math.sin(phi),0,Math.cos(phi)],size:22,text:e.g.title,gid:e.g.id,align:'left'});
-    }
-  }
-  const lim=Math.max(0,(Ltot/2-TW)/Rc);
+// Wall arranges groups along the curve: each a patch facing the viewer, members inside.
+function layoutWall(tree){
+  const L=base('wall'); L.composite=true;
+  const boxes=tree.groups.map(patchBox), GAPW=80;
+  const Ltot=Math.max(1,boxes.reduce((s,b)=>s+b.w,0)+GAPW*Math.max(0,boxes.length-1));
+  const Rc=Math.max(1000,Ltot/(1.25*Math.PI)), H=Math.max(200,...boxes.map(b=>b.h));
+  let s=0;
+  tree.groups.forEach((g,i)=>{const b=boxes[i], phi=(s+b.w/2-Ltot/2)/Rc;
+    L.place.set(g.id,{c:[Rc*Math.sin(phi),0,Rc*(1-Math.cos(phi))],r:[Math.cos(phi),0,Math.sin(phi)],d:[0,1,0],n:[-Math.sin(phi),0,Math.cos(phi)],
+      w:b.w,h:b.h,shape:b.round?'circle':'rect',isGroup:true,inner:b.inner});
+    L.order.push(g.id); s+=b.w+GAPW});
+  const lim=Math.max(0,(Ltot/2-Math.min(...boxes.map(b=>b.w),400)/2)/Rc);
   L.orbit={mode:'cylinder',pivot:[0,0,Rc],yaw:0,pitch:0,min:-lim,max:lim};
   L.Rc=Rc;
-  const w=Math.max(H*1.6*VW/availH(),TW*4);
-  L.fit={cx:shiftX(w),cy:12*w/VW,cz:0,w,yaw:0,pitch:0};
+  const w=Math.max(H*1.25*VW/availH(),TW*4);
+  L.fit={cx:shiftX(w),cy:6*w/VW,cz:0,w,yaw:0,pitch:0};
   return L;
 }
 
@@ -1034,7 +1057,7 @@ function drawGroup(ctx,g,w,h,d){
   const na=g.key==='N/A'||g.key==='(several)';
   rr(ctx,0,0,w,h,10); ctx.fillStyle=d.hover?'#1a1d22':'#15171b'; ctx.fill();
   ctx.setLineDash(na?[7,5]:[]); ctx.strokeStyle=`hsl(${g.hue} 45% 58% / ${na?.45:.55})`; ctx.lineWidth=1.3; ctx.stroke(); ctx.setLineDash([]);
-  const s=d.bw/d.p.w, fs=clamp(20*s,0,20);
+  const s=d.bw/d.p.w, fs=d.bw>110?clamp(20*s,10,20):20*s; // a title stays legible on a small patch
   if(d.view==='chip'){ if(w>40&&h>14){ctx.font=`600 ${clamp(h*.4,8,12)}px ${UI}`;ctx.fillStyle='#fff';ctx.textBaseline='middle';ctx.fillText(fitText(ctx,g.title,w-10),6,h/2);ctx.textBaseline='alphabetic'} return; }
   if(fs>=7){
     ctx.font=`700 ${fs}px ${UI}`; ctx.fillStyle='#fff'; ctx.fillText(fitText(ctx,g.title,w*.45),14*s,28*s);
@@ -1092,7 +1115,7 @@ function groupById(id){return tree.groups.find(g=>g.id===id)}
 function getNest(gid){
   if(nestCache.has(gid)) return nestCache.get(gid);
   const g=groupById(gid), gp=LAY.place.get(gid); if(!g||!gp) return null;
-  const M=membersOf(gid), lay=memberLayout(g,M);
+  const M=effMembers(gid), lay=memberLayout(g,M);
   let k, off=[0,0];
   if(gp.shape==='circle') k=(gp.w/2*.9)/lay.rad;
   else {const inn=gp.inner, bw=lay.b.x1-lay.b.x0, bh=lay.b.y1-lay.b.y0; k=Math.min(inn.w/bw,inn.h/bh); off=[inn.x+inn.w/2-gp.w/2,inn.y+inn.h/2-gp.h/2];
@@ -1101,11 +1124,15 @@ function getNest(gid){
   nestCache.set(gid,n); return n;
 }
 function spinOf(gid){if(!spin.has(gid)) spin.set(gid,{yaw:(hash(gid)%628)/100,pitch:-.3});return spin.get(gid)}
-function nestPoint(gp,nest,x,y,grow){const k=nest.k*grow;return [gp.c[0]+nest.off[0]+(x-nest.centre[0])*k,gp.c[1]+nest.off[1]+(y-nest.centre[1])*k,gp.c[2]]}
+function nestPoint(gp,nest,x,y,grow){const k=nest.k*grow;
+  return add(gp.c,add(mul(gp.r,nest.off[0]+(x-nest.centre[0])*k),mul(gp.d,nest.off[1]+(y-nest.centre[1])*k)))}
 function nestedPlace(gp,nest,lp,sp,grow){
-  const k=nest.k*grow; let c=sub(lp.c,nest.centre), r=lp.r, d=lp.d;
-  if(nest.kind==='globe'){const f=v=>rotX(rotY(v,sp.yaw),sp.pitch); c=f(c); r=f(r); d=f(d)}
-  return {c:add(add(gp.c,[nest.off[0],nest.off[1],0]),mul(c,k)),r,d,w:lp.w*k,h:lp.h*k,shape:lp.shape,n:lp.n};
+  const k=nest.k*grow; let c=sub(lp.c,nest.centre), r=lp.r, d=lp.d, n=lp.n;
+  if(nest.kind==='globe'){const f=v=>rotX(rotY(v,sp.yaw),sp.pitch); c=f(c); r=f(r); d=f(d); if(n) n=f(n)}
+  // the patch's frame: right, down and its outward normal
+  const gn=cross(gp.r,gp.d), M=v=>add(add(mul(gp.r,v[0]),mul(gp.d,v[1])),mul(gn,v[2]));
+  const o=add(mul(gp.r,nest.off[0]),mul(gp.d,nest.off[1]));
+  return {c:add(add(gp.c,o),M(mul(c,k))),r:M(r),d:M(d),w:lp.w*k,h:lp.h*k,shape:lp.shape,n:lp.n};
 }
 
 // ---------- building the frame's draw list ----------
@@ -1260,7 +1287,7 @@ function drawLightbox(now){
   (reg.views.includes('live-preview')?drawLive:drawGeneric)(ctx,it,w,h,{shape:'rect'},now);
   ctx.setTransform(DPR,0,0,DPR,0,0);
 }
-function lbRect(){const w=Math.min(availW()*.92,1000),h=Math.min(w*.6,VH-260);return {x:(VW-w+leftInset())/2,y:(VH-h)/2-20,w,h}}
+function lbRect(){const w=Math.min(availW()*.92,1000),h=Math.min(w*.6,VH-260);return {x:(VW-w+leftInset()-rightInset())/2,y:(VH-h)/2-20,w,h}}
 
 let lastT=performance.now();
 function frame(now){
@@ -1275,6 +1302,7 @@ function frame(now){
     for(const it of ITEMS) it.scroll+=(it.buf.length-it.scroll)*Math.min(1,dt*6);
   } else for(const it of ITEMS) it.scroll=it.buf.length;
   const tt=computeDraws(now), camP=camPos();
+  syncGsw(now);
   ctx.setTransform(DPR,0,0,DPR,0,0);
   const bg=ctx.createRadialGradient(VW/2,VH*.45,0,VW/2,VH*.45,Math.max(VW,VH)*.75);
   bg.addColorStop(0,'#16181d'); bg.addColorStop(1,'#0c0d10'); ctx.fillStyle=bg; ctx.fillRect(0,0,VW,VH);
@@ -1329,23 +1357,27 @@ function fitPlace(p,yaw,pitch,maxW){
   return {cx:cx+shiftX(w),cy:p.c[1]+8*w/VW,cz:p.c[2],w,yaw,pitch};
 }
 function faceAngles(n){const yaw=Math.atan2(n[0],n[2]), v=rotY(n,yaw); return {yaw,pitch:Math.atan2(v[1],v[2])}}
+function faceFor(p){
+  if(LAY.orbit.mode==='sphere'&&p.n){const f=faceAngles(p.n); return {yaw:cam.yaw+angDiff(cam.yaw,f.yaw),pitch:f.pitch}}
+  if(LAY.orbit.mode==='cylinder'&&p.n) return {yaw:clamp(faceAngles(p.n).yaw,LAY.orbit.min,LAY.orbit.max),pitch:0};
+  return {yaw:cam.yaw,pitch:cam.pitch};
+}
 function camForEntry(e){
   if(e.isGroup){
-    const gp=LAY.place.get(e.id); if(!gp) return null;
-    if(gp.shape==='circle'){const w=gp.w*1.25*VW/Math.min(availW(),availH()); return {target:{cx:gp.c[0]+shiftX(w),cy:gp.c[1]+14*w/VW,cz:0,w,yaw:0,pitch:0}}}
-    return {target:fitPlace(gp,0,0,8*(TW+GAP)+24)};
+    const gp0=LAY.place.get(e.id); if(!gp0) return null;
+    const a=faceFor(gp0), gp=orbitPlace(LAY,gp0,a.yaw,a.pitch);
+    if(gp.shape==='circle'){const w=gp.w*1.25*VW/Math.min(availW(),availH()); return {target:{cx:gp.c[0]+shiftX(w),cy:gp.c[1]+14*w/VW,cz:gp.c[2],w,yaw:a.yaw,pitch:a.pitch}}}
+    return {target:fitPlace(gp,a.yaw,a.pitch,8*(TW+GAP)+24)};
   }
   if(e.gid&&LAY.composite){
-    const nest=getNest(e.gid), gp=LAY.place.get(e.gid); if(!nest||!gp) return null;
+    const nest=getNest(e.gid), gp0=LAY.place.get(e.gid); if(!nest||!gp0) return null;
     const lp=nest.lay.place.get(e.id); if(!lp) return null;
+    const a=faceFor(gp0), gp=orbitPlace(LAY,gp0,a.yaw,a.pitch);
     const sp=nest.kind==='globe'?faceAngles(lp.n):spinOf(e.gid);
-    return {target:fitPlace(nestedPlace(gp,nest,lp,sp,1),0,0),spinT:{gid:e.gid,to:{yaw:sp.yaw,pitch:sp.pitch}}};
+    return {target:fitPlace(nestedPlace(gp,nest,lp,sp,1),a.yaw,a.pitch),spinT:{gid:e.gid,to:{yaw:sp.yaw,pitch:sp.pitch}}};
   }
   const lp=LAY.place.get(e.id); if(!lp) return null;
-  let yaw=cam.yaw,pitch=cam.pitch;
-  if(LAY.orbit.mode==='sphere'){({yaw,pitch}=faceAngles(lp.n)); yaw=cam.yaw+angDiff(cam.yaw,yaw)}
-  if(LAY.orbit.mode==='cylinder'){yaw=faceAngles(lp.n).yaw; pitch=0}
-  return {target:fitPlace(orbitPlace(LAY,lp,yaw,pitch),yaw,pitch)};
+  return {target:fitPlace(lp,cam.yaw,cam.pitch)};
 }
 function flyEntry(e){const c=camForEntry(e); if(c) flyTo(c.target,c.spinT)}
 
@@ -1596,9 +1628,9 @@ Item Views drawn: ${counts||'none'}
 ${LAY.composite?`narrowed sources open: ${open.length?open.join(', '):'none'}
 window budget: ${budgetUse.items} of ${ITEM_BUDGET} items, ${budgetUse.srcs} of ${SRC_BUDGET} sources
 groups as aggregates only: ${tree.groups.length-built.size}`:`${LAY.kind} arranges the items directly: the members level is flattened`}
-items: ${tree.distinct} distinct in ${tree.groups.length} groups, ${tree.placements} placements${tree.hidden?`, ${tree.hidden} hidden (no value)`:''}, of ${ITEMS.length}`;
+items: ${totalLine()}${tree.hidden?`, ${tree.hidden} hidden (no value)`:''}, of ${ITEMS.length}`;
 }
-setInterval(()=>{renderViewState();renderLadder()},250);
+setInterval(()=>{renderViewState();if(!$('sheet').hidden) renderLadder()},250);
 function renderSrc(){
   const kinds=SOURCE.kinds.map(k=>{const r=registryFor(k);return `${k}${r.via!==k?` (views: ${r.via})`:''}`}).join(', ');
   $('srcdesc').textContent=`${SOURCE.name}: local, in memory
@@ -1631,47 +1663,126 @@ document.addEventListener('click',e=>{
   else if(act==='list'||act==='more') openMenu(b,()=>scopeMenu(sc),{keepOpenKey:s+act});
   else if(act==='gear') openMenu(b,()=>gearMenu(sc),{keepOpenKey:s+act});
 },true);
-// named Presentations: the leading pill; always chosen explicitly, so never faded
+// Named Presentations: the one primary switcher at the top. Faded until one is chosen.
+let presChosen=false;
 function presNames(){return [...new Set([...Object.keys(NAMED['built-in']),...Object.keys(NAMED.user)])]}
 function presEdited(){const d=namedDef(P.name); if(!d) return true; const a=clone(P), b=clone(d); delete a.name; delete b.name; return JSON.stringify(a)!==JSON.stringify(b)}
-function setPresentation(name){const before=clone(P); P=clone(namedDef(name)); P.name=name; openStack=[]; commit(before,`Presentation ‹${name}›`,[`(whole Presentation) = ‹${name}›`])}
+function setPresentation(name){const before=clone(P); P=clone(namedDef(name)); P.name=name; presChosen=true; openStack=[]; commit(before,`Presentation ‹${name}›`,[`(whole Presentation) = ‹${name}›`])}
+function savePresentation(v){v=v.trim(); if(!v) return; const before=clone(P); P.name=v; NAMED.user[v]=clone(P); presChosen=true; commit(before,`Save Presentation as ‹${v}›`,[`name = "${v}"`])}
 function presAct(act,b){
   const ns=presNames(), i=ns.indexOf(P.name);
   if(act==='prev') setPresentation(ns[(i-1+ns.length)%ns.length]);
   else if(act==='next') setPresentation(ns[(i+1)%ns.length]);
+  else if(act==='sheet') toggleSheet();
   else openMenu(b,()=>[{head:'Named Presentations: Source, Structure and Profiles'},...ns.map(n=>({label:n,note:NAMED.user[n]?'yours':'',checked:n===P.name,run:()=>setPresentation(n)})),{sep:1},
-    {input:true,placeholder:'Save as… (your table)',run:v=>{v=v.trim(); if(!v) return; const before=clone(P); P.name=v; NAMED.user[v]=clone(P); commit(before,`Save Presentation as ‹${v}›`,[`name = "${v}"`])}},
-    {label:'Revert to saved',disabled:!presEdited(),run:()=>setPresentation(P.name)}]);
+    {input:true,placeholder:'Save this Presentation as…',run:savePresentation},
+    {label:'Revert to saved',disabled:!presEdited(),run:()=>setPresentation(P.name)},
+    {label:'Adjust…',note:'a',run:()=>toggleSheet(true)}]);
+}
+function toggleSheet(force){
+  const sh=$('sheet'), open=force??sh.hidden; sh.hidden=!open; syncPills();
+  LAY=runLayout(tree); nestCache.clear(); if(!openStack.length&&!drag) flyTo(LAY.fit);
 }
 function syncPills(){
-  const G=groupsSettings();
-  document.querySelectorAll('#surface .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.layout===G.layout));
   document.querySelectorAll('#scope .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scope===P.structure.filter.scope));
-  const kc=tree.kindCounts, kf=P.structure.filter.kinds;
-  $('kinds').innerHTML=`<button class="btn" data-kind="" aria-pressed="${!kf.length}">All kinds</button>`+SOURCE.kinds.map(k=>`<button class="btn${kc[k]?'':' empty'}" data-kind="${k}" aria-pressed="${kf.length===1&&kf[0]===k}">${KIND_LABEL[k]} <small>${kc[k]}</small></button>`).join('');
-  $('presPill').innerHTML=`<button class="btn" data-sw="pres" data-act="prev">‹</button><button class="btn nm" data-sw="pres" data-act="list" title="named Presentation">${esc(P.name)}${presEdited()?'<span class="ed">*</span>':''}</button><button class="btn" data-sw="pres" data-act="next">›</button>`;
-  $('groupsPill').innerHTML=switcherHTML('groups',LEVEL_KEYS[P.structure.levels[0].by].plural);
-  $('membersPill').innerHTML=switcherHTML('members','Members');
-  $('membersPill').style.opacity=LAY.composite?1:.5;
-  $('membersPill').title=LAY.composite?'':`${G.layout} arranges items directly, so the members level is flattened`;
-  const L0=P.structure.levels[0], L1=P.structure.levels[1];
-  $('groupBtn').innerHTML=`Group <b>${LEVEL_KEYS[L0.by].label}${L1.on?' › convoy':''}</b> <span class="car">▼</span>`;
-  const s=SORTS.find(x=>x[0]===P.structure.sort.by);
-  $('sortBtn').innerHTML=`Sort <b>${s?s[1]:'?'}</b> <span class="car">▼</span>`;
-  const f=P.structure.filter, nf=f.status.length+f.hosts.length;
-  $('filtersBtn').innerHTML=`Filters${nf?` <span class="badge">${nf}</span>`:''}`;
-  if(document.activeElement!==$('q')) $('q').value=f.text;
+  const open=!$('sheet').hidden;
+  $('viewPill').innerHTML=`<span class="lvl">Presentation</span><button class="btn" data-sw="pres" data-act="prev" aria-label="Previous Presentation">‹</button>`+
+    `<button class="btn nm${presChosen?'':' inh'}" data-sw="pres" data-act="list" title="${presChosen?'chosen':'the default, not chosen yet'}${presEdited()?', edited since saved':''}">${esc(P.name)}${presEdited()?'<span class="ed">*</span>':''}</button>`+
+    `<button class="btn" data-sw="pres" data-act="next" aria-label="Next Presentation">›</button><span class="sep"></span>`+
+    `<button class="btn" data-sw="pres" data-act="sheet" aria-expanded="${open}">Adjust ${open?'▸':'◂'}</button>`;
+  if(document.activeElement!==$('q')) $('q').value=P.structure.filter.text;
   $('pauseBtn').textContent=paused?'▶':'❚❚';
-  renderSrc();
+  gswFor=null;
+  renderSrc(); renderSheet();
+}
+// a level's total: group counts include copies, so say how many items sit in several groups
+function totalLine(){const c=tree.placements-tree.distinct, by=LEVEL_KEYS[P.structure.levels[0].by].plural.toLowerCase();
+  return `${tree.distinct} distinct${c?` (${tree.multi} on several ${by})`:''} in ${tree.groups.length} groups`}
+// ---------- the Adjust sheet: one stacked panel for everything a Presentation holds ----------
+function fieldRow(sc,f,opts,label){
+  const R=resolvedAt(sc), r=rungOf(sc), mine=!!(r&&r.edits&&f in r.edits);
+  return `<div class="row"><span>${esc(label)}</span><select data-scope="${esc(sc.s)}" data-field="${esc(f)}">${opts.map(o=>`<option value="${esc(o)}"${String(o)===String(R.values[f]??'')?' selected':''}>${esc(o===''?'(unset)':o)}</option>`).join('')}</select><span class="org${mine?' top':''}">← ${esc(R.from[f]||'unset')}</span></div>`;
+}
+function structRow(label,path,opts,val){return `<div class="row"><span>${esc(label)}</span><select data-path="${path}">${opts.map(([v,l])=>`<option value="${esc(v)}"${String(v)===String(val)?' selected':''}>${esc(l)}</option>`).join('')}</select></div>`}
+function renderSheet(){
+  if($('sheet').hidden) return;
+  const G=groupsSettings(), f=P.structure.filter, L0=P.structure.levels[0], L1=P.structure.levels[1], kc=tree.kindCounts;
+  const gid=focusGroup(), M=gid?effMembers(gid):membersOf(null), h=[];
+  h.push(`<h3>Presentation <small>named: Source, Structure, Profiles</small></h3><div class="chips">${presNames().map(n=>`<button class="chip" data-pres="${esc(n)}" aria-pressed="${n===P.name}">${esc(n)}${NAMED.user[n]?' <small>yours</small>':''}</button>`).join('')}</div>`+
+    `<form class="row" data-form="savepres"><input type="text" placeholder="Save this Presentation as…"><button class="btn" style="height:28px">Save</button></form>`+
+    (presEdited()?`<div class="note warn">Edited since ‹${esc(P.name)}› was saved. <button class="chip" data-act2="revert">Revert</button></div>`:''));
+  h.push(`<h3>Source and items</h3><div class="row"><span>Source</span><select disabled><option>${SOURCE.name} (local)</option></select></div>`+
+    `<div class="row"><span>Kinds</span><div class="chips">${SOURCE.kinds.map(k=>`<button class="chip${kc[k]?'':' empty'}" data-kind="${k}" aria-pressed="${f.kinds.includes(k)}">${KIND_LABEL[k]} <small>${kc[k]}</small></button>`).join('')}</div></div>`+
+    `<div class="note">${f.kinds.length?'Only '+f.kinds.join(', ')+'.':'No kind filter: a mixed set, each item drawn with its own kind’s Item View.'} Empty kinds fade.</div>`+
+    `<div class="row"><span>Status</span><div class="chips">${['working','waiting','idle','failed'].map(x=>`<button class="chip" data-tog="structure.filter.status" data-v="${x}" aria-pressed="${f.status.includes(x)}">${STATUS_LABEL[x]}</button>`).join('')}</div></div>`+
+    `<div class="row"><span>Host</span><div class="chips">${HOSTS.map(x=>`<button class="chip" data-tog="structure.filter.hosts" data-v="${x}" aria-pressed="${f.hosts.includes(x)}">${x}</button>`).join('')}</div></div>`);
+  h.push(`<h3>Levels <small>the Structure: grouping, policies, sort</small></h3>`+
+    structRow('Level 1 by','structure.levels.0.by',Object.entries(LEVEL_KEYS).map(([k,d])=>[k,`${d.label} (field)`]),L0.by)+
+    structRow('Several values','structure.levels.0.many',[['each','In each of its groups'],['mixed','In one "several" group'],['first','In its first group only']],L0.many||'each')+
+    structRow('No value','structure.levels.0.none',[['overflow','In an N/A group, last'],['hide','Hidden, counted']],L0.none||'overflow')+
+    (tree.hidden?`<div class="note">${tree.hidden} hidden for having no ${esc(LEVEL_KEYS[L0.by].label.toLowerCase())}.</div>`:'')+
+    structRow('Level 2 by','structure.levels.1.on',[['true','Relation: under each convoy'],['false','None']],!!L1.on)+
+    structRow('Sort','structure.sort.by',SORTS,P.structure.sort.by)+
+    `<div class="note">${esc(totalLine())}. Group counts include copies.</div>`);
+  const gs=scopeOf('groups');
+  h.push(`<h3>Level 1: how ${esc(LEVEL_KEYS[L0.by].plural.toLowerCase())} are arranged</h3>`+
+    `<div class="row"><span>Profile</span><div class="sw">${switcherHTML('groups','',{gear:false})}</div></div>`+
+    fieldRow(gs,'layout',FIELDS.groups[0][1],'Layout')+
+    (G.layout==='scatter'?['bindings.x','bindings.y','bindings.size'].map(x=>fieldRow(gs,x,FIELDS.groups.find(y=>y[0]===x)[1],'Channel '+x.slice(9))).join(''):'<div class="note">Channels appear with a Layout that declares them (Scatter: x, y, size).</div>')+
+    (G.layout==='table'?'<div class="note">Index keeps a section per group, headed by the group; its members are rows, the one members Layout a table offers.</div>':'')+
+    (SURFACES.has(G.layout)?'<div class="note">Each group gets a patch on the surface, facing out, sized from its aggregates.</div>':''));
+  const ms=scopeOf('members');
+  h.push(`<h3>Level 2: how a group’s members are arranged</h3>`+
+    `<div class="row"><span>Profile</span><div class="sw">${switcherHTML('members','',{gear:false})}</div></div>`+
+    fieldRow(ms,'layout',FIELDS.members[0][1],'Layout')+
+    (M.coerced?`<div class="note warn">A ${esc(G.layout)} patch can’t hold a strip, so it wraps into a grid facing out.</div>`:'')+
+    fieldRow(ms,'clusters',FIELDS.members[1][1],'Convoy clusters')+
+    `<div class="note">${G.layout==='table'?'(Index draws members as rows.) ':''}One group can override this: the ‹ › on its title.</div>`);
+  h.push(`<h3>Items: Item Views</h3>`+fieldRow(ms,'itemProfile',FIELDS.members[2][1],'Item Profile')+
+    `<div class="note">Registry: ${SOURCE.kinds.map(k=>{const r=registryFor(k);return `${k} → ${r.via==='generic'?'the generic view':r.via===k?r.views.join(', '):'the views of '+r.via}`}).join('; ')}. The Layout limits the choice (Index: rows only) and the richest that fits its slot wins. One item can override: the ‹ › on its card cap.</div>`);
+  $('sheetBody').innerHTML=h.join('');
+}
+$('sheet').addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset.scope){const v=t.value; setField(scopeOf(t.dataset.scope),t.dataset.field,v==='true'?true:v==='false'?false:v); return}
+  if(t.dataset.path){const p=t.dataset.path, v=t.value;
+    if(p==='structure.sort.by') edit([['structure.sort',v==='shuffle'?{by:v,seed:Math.floor(Math.random()*1e4)}:{by:v}]],'Sort');
+    else edit([[p,v==='true'?true:v==='false'?false:v]],p.includes('levels.1')?'Level 2':p.endsWith('.by')?'Level 1 by':p.endsWith('many')?'Several values':'No value');}
+});
+$('sheet').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b||b.dataset.sw) return;
+  if(b.id==='sheetClose') return toggleSheet(false);
+  if(b.dataset.pres) return setPresentation(b.dataset.pres);
+  if(b.dataset.kind){const k=[...P.structure.filter.kinds], i=k.indexOf(b.dataset.kind); if(i>=0) k.splice(i,1); else k.push(b.dataset.kind); return edit([['structure.filter.kinds',k]],'Kinds')}
+  if(b.dataset.tog) return toggleIn(b.dataset.tog,b.dataset.v);
+  if(b.dataset.act2==='revert') return setPresentation(P.name);
+});
+$('sheet').addEventListener('submit',e=>{e.preventDefault(); const i=e.target.querySelector('input'); savePresentation(i.value); i.value=''});
+// ---------- the look-only ‹ › on a group's title: that group's members Profile (instance rung) ----------
+let gswFor=null, gswHold=null, gswUntil=0, gswOver=false;
+$('gsw').addEventListener('pointerenter',()=>{gswOver=true}); $('gsw').addEventListener('pointerleave',()=>{gswOver=false;gswUntil=performance.now()+600});
+function syncGsw(now){
+  const el=$('gsw'), top=openStack[openStack.length-1];
+  let gid=top&&top.isGroup?top.id:top&&top.gid?top.gid:null;
+  if(!gid&&LAY.composite){const h=hover&&(groupById(hover)?hover:PKG.get(hover)); if(h){gswHold=h;gswUntil=now+1500} if(gswOver||now<gswUntil) gid=gswHold}
+  if(menu&&gswFor) gid=gswFor; // keep it while its menu is open
+  const d=gid&&drawById.get(gid);
+  if(!d||!LAY.composite||d.bw<150){el.classList.remove('on'); gswFor=null; return}
+  if(gswFor!==gid){el.innerHTML=switcherHTML(gid,'',{gear:true}); gswFor=gid}
+  el.classList.add('on');
+  let x,y;
+  if(d.shape==='circle'){x=(d.tl[0]+d.br[0])/2-el.offsetWidth*.45; y=Math.max(d.bl[1],d.br[1])+10}
+  else {x=d.tr[0]-el.offsetWidth*.9-12; y=d.tr[1]+6}
+  el.style.left=Math.round(clamp(x,8,VW-el.offsetWidth-8))+'px'; el.style.top=Math.round(clamp(y,58,VH-50))+'px';
 }
 function syncCaption(){
   const top=openStack[openStack.length-1], c=$('opencap');
   const lbIt=lightbox?lightbox.id:null, cur=top?top.id:lbIt;
   c.classList.toggle('on',!!cur);
   if(!cur){c.innerHTML='';return}
-  if(top&&top.isGroup){ // the group cap: this group's members Profile, its narrowed source, paging
+  if(top&&top.isGroup){ // the group cap: its narrowed source and paging (its Profile is on its title)
     const g=groupById(top.id), n=nestCache.get(top.id);
-    c.innerHTML=`<div class="sw">${switcherHTML(top.id,'Members')}</div><div class="t">${esc(g?g.title:top.id)} <small>${g?esc(g.link):''}${n&&n.more>0?` · ${n.more} more`:''}</small></div>`+
+    c.innerHTML=`<div class="t">${esc(g?g.title:top.id)} <small>narrowed source ${g?esc(g.link):''}${n&&n.more>0?` · ${n.more} more`:''}</small></div>`+
       (n&&n.more>0?`<button class="btn" id="capMore">Next page</button>`:'')+
       `<button class="btn" id="capPrev" aria-label="Previous">‹</button><button class="btn" id="capNext" aria-label="Next">›</button><button class="btn" id="capBack">Esc</button>`;
     const m=$('capMore'); if(m) m.onclick=()=>{pages.set(top.id,(pages.get(top.id)||1)+1); nestCache.delete(top.id); restructure({}); setTimeout(()=>flyEntry(top),0)};
@@ -1683,9 +1794,7 @@ function syncCaption(){
   $('capPrev').onclick=()=>lightbox?lbStep(-1):step(-1); $('capNext').onclick=()=>lightbox?lbStep(1):step(1); $('capBack').onclick=()=>back();
 }
 function setLayout(k){const n=Object.entries(PROFILE_DEFS.groups['built-in']).find(([,d])=>d.layout===k); if(n) setProfile(scopeOf('groups'),n[0])}
-document.querySelectorAll('#surface .btn').forEach(b=>b.onclick=()=>setLayout(b.dataset.layout));
 document.querySelectorAll('#scope .btn').forEach(b=>b.onclick=()=>edit([['structure.filter.scope',b.dataset.scope]],'Scope'));
-$('kinds').addEventListener('click',e=>{const b=e.target.closest('[data-kind]'); if(!b) return; edit([['structure.filter.kinds',b.dataset.kind?[b.dataset.kind]:[]]],'Kind')});
 
 function closeMenu(){if(menu){menu.el.remove();menu=null}}
 function openMenu(anchor,build,{below=null,keepOpenKey=null,at=null}={}){
@@ -1723,27 +1832,12 @@ function renderMenu(){
   el.style.left=clamp(r.left,8,VW-mw-8)+'px';
   el.style.top=clamp(dn?r.bottom+10:r.top-10-mh,8,VH-mh-8)+'px';
 }
-$('groupBtn').onclick=e=>{e.stopPropagation();openMenu($('groupBtn'),()=>{
-  const L0=P.structure.levels[0], L1=P.structure.levels[1];
-  const setL0=(k,v,label)=>edit([[`structure.levels.0.${k}`,v]],label);
-  return [{head:'Level 1: by field'},...Object.entries(LEVEL_KEYS).map(([k,d])=>({label:d.label,note:k==='host'?'several values':k==='project'?'may be missing':'',checked:L0.by===k,run:()=>setL0('by',k,'Group by')})),
-    {sep:1},{head:'Level 2: by relation'},{label:'Under each item’s convoy',note:'parent address',checked:!!L1.on,run:()=>edit([['structure.levels.1.on',!L1.on]],'Level 2')},
-    {sep:1},{head:'Several values (a convoy on 2 hosts)'},
-    ...[['each','In each of its groups'],['mixed','In one "several" group'],['first','In its first group only']].map(([k,l])=>({label:l,checked:(L0.many||'each')===k,run:()=>setL0('many',k,'Several values')})),
-    {head:'No value (Settings has no host or project)'},
-    ...[['overflow','In an N/A group, last'],['hide','Hidden, counted']].map(([k,l])=>({label:l,note:k==='hide'&&tree.hidden?`${tree.hidden} hidden`:'',checked:(L0.none||'overflow')===k,run:()=>setL0('none',k,'No value')})),
-  ]})};
-$('sortBtn').onclick=e=>{e.stopPropagation();openMenu($('sortBtn'),()=>[{head:'Sort (Structure)'},...SORTS.map(([k,l])=>({label:l,checked:P.structure.sort.by===k,run:()=>edit([['structure.sort',k==='shuffle'?{by:k,seed:Math.floor(Math.random()*1e4)}:{by:k}]],'Sort')}))])};
 function toggleIn(path,v){const a=[...getPath(P,path)];const i=a.indexOf(v);if(i>=0)a.splice(i,1);else a.push(v);edit([[path,a]],'Filter')}
-$('filtersBtn').onclick=e=>{e.stopPropagation();openMenu($('filtersBtn'),()=>{const f=P.structure.filter;return [
-  {head:'Status'},...['working','waiting','idle','failed'].map(s=>({label:STATUS_LABEL[s],checked:f.status.includes(s),keep:true,run:()=>toggleIn('structure.filter.status',s)})),
-  {sep:1},{head:'Host'},...HOSTS.map(s=>({label:s,checked:f.hosts.includes(s),keep:true,run:()=>toggleIn('structure.filter.hosts',s)})),
-  {sep:1},{label:'Clear filters',run:()=>edit([['structure.filter.status',[]],['structure.filter.hosts',[]]],'Filter')},
-]},{below:true})};
 $('moreBtn').onclick=e=>{e.stopPropagation();openMenu($('moreBtn'),()=>[
   {head:'Window budget for nested Presentations (view state)'},
   ...[60,120,240,600].map(n=>({label:`${n} items, ${SRC_BUDGET} sources`,checked:ITEM_BUDGET===n,keep:true,run:()=>{ITEM_BUDGET=n}})),
   {sep:1},
+  {label:'Adjust this Presentation…',note:'a',run:()=>toggleSheet(true)},
   {label:'Label each Item View',note:'v',checked:showNames,keep:true,run:()=>{showNames=!showNames}},
   {label:'Reduce motion',checked:reduce,keep:true,run:()=>{reduce=!reduce;flight=null;trans=null}},
   {label:'Show the Presentation data',checked:$('data').open,keep:true,run:()=>{$('data').open=!$('data').open}},
@@ -1844,6 +1938,7 @@ addEventListener('keydown',e=>{
     case 'ArrowUp': case 'ArrowDown': e.preventDefault(); if(!lightbox&&!(top&&!top.isGroup)) spatial(0,e.key==='ArrowUp'?-1:1); break;
     case 'Enter': { const d=drawById.get(selected); if(d) openRec(d); else if(selected&&groupById(selected)) openRec(groupRecFor(selected)); break; }
     case 'v': showNames=!showNames; break;
+    case 'a': toggleSheet(); break;
     case 'f': openStack=[]; syncCaption(); flyTo(LAY.fit); break;
     case '+': case '=': $('zoomIn').click(); break;
     case '-': $('zoomOut').click(); break;
