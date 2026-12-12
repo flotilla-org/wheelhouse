@@ -250,6 +250,9 @@ uishell_placement_annotate_overlay(UI_Box *box, RD_WindowState *ws, String8 name
   if(!uishell_placement_annotating) { return 0; }
   WheelhouseIngressPlacementNode *node = uishell_placement_node(WHEELHOUSE_PLACEMENT_OVERLAY, 0, uishell_placement_window_id(ws));
   node->id.view.key = uishell_placement_copy(name);
+  // Named by the command whose query it is; the palette's own ("query") has
+  // no prompt text to give it.
+  node->name = uishell_placement_copy(uishell_app_cmd_info_from_string(name).display_name);
   WheelhouseIngressPlacementProps *props = uishell_placement_props(node, 0);
   props->has_query = 1;
   props->query = uishell_placement_copy(query);

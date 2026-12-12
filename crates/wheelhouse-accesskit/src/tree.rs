@@ -284,7 +284,7 @@ impl Model {
         Some(match e.kind {
             TAB => Route::SelectTab { view: parts(index), panel: parts(frame.ancestor(index, PANEL)?) },
             PANEL => Route::FocusPanel { panel: parts(index) },
-            VIEW => Route::FocusPanel { panel: parts(frame.ancestor(index, PANEL)?) },
+            VIEW if !click => Route::FocusPanel { panel: parts(frame.ancestor(index, PANEL)?) },
             ROW if click => Route::ActivateRow { row: parts(index) },
             ITEM if click => Route::RunItem { overlay: parts(frame.ancestor(index, OVERLAY)?), item: frame.str(e.item) },
             TILE if click => Route::OpenWorkspace { tile: parts(index) },
@@ -400,6 +400,9 @@ unsafe fn add(frame: &mut Frame, r: &Record, parent: u32, scale: f32) -> Option<
     let expanded = props.filter(|p| r.kind == ROW && p.has_expanded != 0).map(|p| p.expanded != 0);
     let stored =
         StoredParts { owner: parts.owner, id: parts.id, key, previous: parts.previous, number: parts.number, row, other: parts.other };
+    if r.kind == TILE {
+        parent = overview(frame, id, parent, bounds, stored);
+    }
     let index = frame.entries.len() as u32;
     frame.entries.push(Entry {
         node,
@@ -422,6 +425,40 @@ unsafe fn add(frame: &mut Frame, r: &Record, parent: u32, scale: f32) -> Option<
         add_items(frame, index, p, stored);
     }
     Some(index)
+}
+
+/// The list the overview's tiles are options of, `<window>/overview`: a
+/// tool reaches a selectable option, where it can't a Button that is
+/// selected (accesskit_windows gives that neither Invoke nor SelectionItem).
+fn overview(frame: &mut Frame, tile: Span, parent: u32, bounds: [f32; 4], parts: StoredParts) -> u32 {
+    let at = frame.str(tile).rfind("/tile/").unwrap_or(0) as u32;
+    let prefix = Span(tile.0, at);
+    if let Some(list) = frame.index(node_id(frame.str(prefix).as_bytes())) {
+        let e = &mut frame.entries[list];
+        e.bounds = [e.bounds[0].min(bounds[0]), e.bounds[1].min(bounds[1]), e.bounds[2].max(bounds[2]), e.bounds[3].max(bounds[3])];
+        return list as u32;
+    }
+    let id = Span(frame.copy(prefix) as u32, at);
+    let node = node_id(frame.str(id).as_bytes());
+    let list = frame.entries.len() as u32;
+    frame.entries.push(Entry {
+        node,
+        kind: LIST,
+        parent,
+        id,
+        name: Span::default(),
+        parts,
+        item: Span::default(),
+        bounds,
+        state: 0,
+        level: 0,
+        expanded: None,
+        children: Span::default(),
+        related: 0,
+        hash: 0,
+    });
+    frame.at.insert(node, list);
+    list
 }
 
 /// The overlay's list and its items: `<overlay>/items`, then
@@ -494,7 +531,7 @@ unsafe fn add_items(frame: &mut Frame, overlay: u32, p: &Props, parts: StoredPar
 }
 
 /// A tab controls its View, and a View is labelled by its tab, when both
-/// are placed.
+/// are placed. A panel the walk gives no name is named by its selected tab.
 fn relate(frame: &mut Frame) {
     for i in 0..frame.entries.len() {
         let e = frame.entries[i];
@@ -510,6 +547,11 @@ fn relate(frame: &mut Frame) {
             _ => None,
         };
         frame.entries[i].related = related.filter(|r| frame.index(*r).is_some()).unwrap_or(0);
+        if e.kind == TAB && e.state & SELECTED != 0 {
+            if let Some(panel) = frame.ancestor(i, PANEL).filter(|&p| frame.entries[p].name.1 == 0) {
+                frame.entries[panel].name = e.name;
+            }
+        }
     }
 }
 
@@ -569,7 +611,7 @@ fn role(kind: u32) -> Role {
         OVERLAY => Role::Dialog,
         LIST => Role::ListBox,
         ITEM => Role::ListBoxOption,
-        TILE => Role::Button,
+        TILE => Role::ListBoxOption,
         _ => Role::GenericContainer,
     }
 }

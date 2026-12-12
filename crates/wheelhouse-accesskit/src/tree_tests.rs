@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use accesskit::{Action, Node, NodeId, Role, TreeId, TreeUpdate};
-use accesskit_consumer::{NodeRef, Tree, TreeChangeHandler};
+use accesskit_consumer::{FilterResult, NodeRef, Tree, TreeChangeHandler};
 use hegel::generators as gs;
 use hegel::TestCase;
 
@@ -74,7 +74,8 @@ fn every_kind_maps_to_its_role_under_its_parent() {
         (format!("{w}/overlay/query"), Role::Dialog, Some(w.clone())),
         (format!("{w}/overlay/query/items"), Role::ListBox, Some(format!("{w}/overlay/query"))),
         (format!("{w}/overlay/query/item/command/close_tab"), Role::ListBoxOption, Some(format!("{w}/overlay/query/items"))),
-        (format!("{w}/overview/tile/{}", WorkspaceId::from_bytes([10; 16])), Role::Button, Some(w.clone())),
+        (format!("{w}/overview"), Role::ListBox, Some(w.clone())),
+        (format!("{w}/overview/tile/{}", WorkspaceId::from_bytes([10; 16])), Role::ListBoxOption, Some(format!("{w}/overview"))),
     ];
     for (id, role, up) in &cases {
         assert_eq!((node(id).role(), parent(id)), (*role, up.clone()), "{id}");
@@ -90,6 +91,8 @@ fn every_kind_maps_to_its_role_under_its_parent() {
     assert!(tab.is_selected() == Some(true) && node(&format!("{ws}/view/u:1/tab")).is_selected() == Some(false));
     assert_eq!(tab.data().controls(), [node(&format!("{ws}/view/u:2")).locate().0]);
     assert_eq!(node(&format!("{ws}/view/u:2")).labelled_by().next().map(|n| n.locate().0), Some(tab.locate().0));
+    // A panel the walk leaves unnamed takes its selected tab's name.
+    assert_eq!(node(&panel).label(), tab.label());
     // Rows: level from depth, and a disclosure's state.
     let group = node(&format!("{w}/section/.section:workspaces/row/1:a"));
     let work = node(&format!("{w}/section/.section:workspaces/row/1:b"));
@@ -236,8 +239,10 @@ fn actions_route_by_automation_id() {
     for action in [Action::Click, Action::Focus] {
         assert_eq!(model.route(id(&tab), action), Some(Route::SelectTab { view: view("u:1"), panel }));
         assert_eq!(model.route(id(&format!("{ws}/panel/1")), action), Some(Route::FocusPanel { panel }));
-        assert_eq!(model.route(id(&format!("{ws}/view/u:2")), action), Some(Route::FocusPanel { panel }));
     }
+    let shown = id(&format!("{ws}/view/u:2"));
+    assert_eq!(model.route(shown, Action::Focus), Some(Route::FocusPanel { panel }));
+    assert_eq!(model.route(shown, Action::Click), None);
     let row = format!("{w}/section/.section:workspaces/row/1:b");
     let row_parts = Parts { id: [1; 16], key: ".section:workspaces", row: "1:b", ..Parts::default() };
     assert_eq!(model.route(id(&row), Action::Click), Some(Route::ActivateRow { row: row_parts }));
@@ -253,4 +258,26 @@ fn actions_route_by_automation_id() {
     assert_eq!(model.route(id(&tab), Action::ScrollDown), None);
     assert_eq!(model.route(id(&format!("{ws}/view/u:9/tab")), Action::Click), None);
     assert_eq!(model.route(id(&format!("{w}/section/.section:workspaces")), Action::Click), None);
+}
+
+// Every node a route takes Click on can be reached by a tool, as
+// accesskit_windows 0.35.3 exposes it: Invoke for an invocable node, or
+// SelectionItem (whose Select is a Click) for a selectable one in a role
+// that has it. A selected Button has neither, as tiles once were.
+#[hegel::test(test_cases = 50)]
+fn every_clickable_node_is_invocable_or_selectable(tc: TestCase) {
+    const SELECTION_ITEM: [Role; 5] = [Role::ListBoxOption, Role::ListItem, Role::MenuListOption, Role::Tab, Role::TreeItem];
+    let window = draw_window(&tc, 1);
+    let (model, update) = full(&window);
+    let tree = Tree::new(update, true);
+    let all = |_: &NodeRef| FilterResult::Include;
+    for (id, node, _) in dump(&tree) {
+        if model.route(id, Action::Click).is_none() {
+            continue;
+        }
+        assert!(node.supports_action(Action::Click), "{:?}", node.author_id());
+        let n = tree.state().node_by_tree_local_id(id, TreeId::ROOT).unwrap();
+        let reachable = n.is_invocable(&all) || (n.is_selectable() && SELECTION_ITEM.contains(&n.role()));
+        assert!(reachable, "{:?} as {:?} can't be reached", node.author_id(), n.role());
+    }
 }

@@ -31,13 +31,17 @@ allocates nothing in Rust.
 A node's AccessKit ID is a 64-bit hash (FNV-1a) of its Automation ID, so it
 is the same across frames and launches; its `author_id` (AT-SPI's
 `AccessibleId`) is the Automation ID itself. Its label is its name: a
-window's title, a workspace's label, a tab's title, a row's text.
+window's title, a workspace's label, a tab's title, a row's text. A panel
+the walk leaves unnamed takes its selected tab's title, and an overlay is
+named by the command whose query it is. Some nodes still have no name: the
+palette's own overlay (`query`) has no prompt text, and a workspace without
+a label has none.
 
 | Placement Tree kind | Role | Also |
 | --- | --- | --- |
 | `window` | Window | the root, always there, even before its first walk |
 | `workspace` | Group | |
-| `panel` | Pane | |
+| `panel` | Pane | named by its selected tab |
 | `tab_strip` | TabList | first in its panel |
 | `tab` | Tab | `selected` for the shown View; controls its View |
 | `view` | TabPanel | labelled by its tab |
@@ -47,7 +51,15 @@ window's title, a workspace's label, a tab's title, a row's text.
 | `overlay` | Dialog | |
 | — | ListBox | `<overlay>/items`, holding the overlay's items |
 | overlay item | ListBoxOption | `<overlay>/item/<key>`; the highlighted one `selected`; a repeat is `#2`, `#3`, … |
-| `tile` | Button | |
+| — | ListBox | `<window>/overview`, holding the overview's tiles |
+| `tile` | ListBoxOption | `selected` for the current workspace |
+
+A tile is an option in a list, not a Button. UI Automation gives a Button
+Invoke only when it isn't `selected`, and gives SelectionItem only to roles
+that can be selected, so a selected Button could be neither invoked nor
+selected. As an option, a tile keeps the current workspace visible as
+selected, and a tool's Select on it is a Click, as it is for tabs, rows and
+items.
 
 Bounds are each window's in the platform's coordinates: device pixels, from
 the window's top-left on Linux; the window's own place is the adapter's
@@ -71,7 +83,7 @@ nothing back but the tree it next gets.
 | --- | --- | --- |
 | tab | Click, Focus | selects its View (`select-tab`); Focus also focuses its panel |
 | panel | Click, Focus | focuses it (`focus_panel`) |
-| view | Click, Focus | focuses its panel |
+| view | Focus | focuses its panel |
 | row | Click | activates it (`activate-placement`) |
 | overlay item | Click | runs it, as choosing it in the palette does |
 | tile | Click | opens its workspace, as clicking the tile does |
@@ -116,7 +128,9 @@ tool to act.
   Automation asks for a tree inside that message and won't wait for a
   frame, so a window with no walk yet answers with the window alone, and a
   frame is asked for. UI Automation never says a tool has left: a window
-  once asked keeps being walked.
+  once asked keeps being walked. accesskit_windows 0.35.3 raises no
+  `StructureChanged` event, so a tool doesn't hear that nodes were added or
+  removed and has to read the tree again after a change. That is upstream.
 
 ## Tests
 
