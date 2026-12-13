@@ -146,9 +146,12 @@ tool to act.
   the main thread. The adapter maps node bounds to the screen itself,
   flipping y and dividing by the backing scale. AppKit keeps keyboard focus
   on the window, not the content view, so windows are the window manager's
-  own NSWindow subclass, `MAC_WM_NSWindow`. AccessKit patches that class
-  (`add_focus_forwarder_to_window_class`) to ask the content view which node
-  has focus. NSWindow itself is left alone.
+  own NSWindow subclass, `MAC_WM_NSWindow`, which asks the content view which
+  node has focus. AccessKit names no node when focus is the tree's root (the
+  window), so the window then answers with itself: with no panel active,
+  focus is the window, as on the other platforms. AccessKit's own forwarder
+  (`add_focus_forwarder_to_window_class`) isn't used, because it answers
+  nothing in that case. NSWindow itself is left alone.
 - **Windows:** AccessKit's adapter, answering `WM_GETOBJECT` in the window
   procedure through the window manager's `w32_wm_get_object_hook`. UI
   Automation asks for a tree inside that message and won't wait for a

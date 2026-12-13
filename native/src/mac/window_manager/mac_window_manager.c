@@ -95,6 +95,14 @@
 @end
 
 @implementation MAC_WM_NSWindow
+// AppKit keeps keyboard focus on the window, so a tool asks it: the content
+// view (AccessKit's) says which node has focus. AccessKit names none when
+// focus is the tree's root, the window, so then the window answers itself.
+- (id)accessibilityFocusedUIElement
+{
+  id element = [[self contentView] accessibilityFocusedUIElement];
+  return element != nil ? element : self;
+}
 @end
 
 @implementation MAC_WM_ContentView
