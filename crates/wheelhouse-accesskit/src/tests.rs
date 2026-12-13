@@ -147,22 +147,37 @@ fn a_call_during_another_is_refused() {
     struct Seen {
         ak: *mut WheelhouseAccessKit,
         inside: Vec<(u32, u32)>,
+        bare: Vec<Record>,
+        routed: usize,
     }
     unsafe extern "C" fn reenter(context: *mut c_void, _: *const RoutedAction) {
         let seen = &mut *(context as *mut Seen);
         let ak = seen.ak;
         seen.inside.push((wheelhouse_accesskit_active(ak), wheelhouse_accesskit_pending(ak)));
-        // Neither runs: the drain's queue is untouched by it.
+        // None runs: the drain's queue, the window and its tree are untouched.
         wheelhouse_accesskit_drain(ak, Some(reenter), context);
         wheelhouse_accesskit_keep(ak, null(), 0);
+        wheelhouse_accesskit_update(ak, 7, seen.bare.as_ptr(), seen.bare.len());
+        let place = WindowPlace { outer: [0., 0., 1., 1.], inner: [0., 0., 1., 1.], focused: 0 };
+        wheelhouse_accesskit_place(ak, 7, &place);
     }
+    unsafe extern "C" fn count(context: *mut c_void, _: *const RoutedAction) {
+        (*(context as *mut Seen)).routed += 1;
+    }
+    // The window without its panels: had the nested update run, panel/1
+    // would be gone and an action on it dropped.
+    let bare = Walk::of(&Window { panels: Vec::new(), focused: None, ..window.clone() }).records;
     let ak: *mut WheelhouseAccessKit = &mut ak;
-    let mut seen = Seen { ak, inside: Vec::new() };
+    let mut seen = Seen { ak, inside: Vec::new(), bare, routed: 0 };
+    let context = &mut seen as *mut Seen as *mut c_void;
     unsafe {
         assert_eq!(wheelhouse_accesskit_active(ak), 1);
-        wheelhouse_accesskit_drain(ak, Some(reenter), &mut seen as *mut Seen as *mut c_void);
-        assert_eq!(seen.inside, [(0, 0), (0, 0)], "each nested call refused, once per routed action");
+        wheelhouse_accesskit_drain(ak, Some(reenter), context);
+        assert_eq!((*(context as *mut Seen)).inside, [(0, 0), (0, 0)], "each nested call refused, once per routed action");
         assert_eq!(wheelhouse_accesskit_active(ak), 1, "the refused keep closed nothing; the shim is free again");
+        (*ak).shim().ask(7, NodeId(node_id(format!("{ws}/panel/1").as_bytes())), Action::Focus);
+        wheelhouse_accesskit_drain(ak, Some(count), context);
+        assert_eq!((*(context as *mut Seen)).routed, 1, "the refused update left the tree as it was");
     }
 }
 
