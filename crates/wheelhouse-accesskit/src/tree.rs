@@ -8,6 +8,7 @@ use std::slice::from_raw_parts;
 
 use accesskit::{Action, Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
 
+use crate::names::{COMMANDS, COMMAND_PALETTE, EMPTY_PANEL, TABS, WORKSPACES};
 use crate::records::{
     node_id, Fnv, Parts, Props, Record, ACTIVE, CARD, FOCUSED, OVERLAY, PANEL, ROOT, ROW, SECTION, SELECTED, TAB, TAB_STRIP, TILE, VIEW,
     WINDOW, WORKSPACE,
@@ -428,9 +429,7 @@ unsafe fn add(frame: &mut Frame, r: &Record, parent: u32, scale: f32) -> Option<
     Some(index)
 }
 
-/// The list the overview's tiles are options of, `<window>/overview`: a
-/// tool reaches a selectable option, where it can't a Button that is
-/// selected (accesskit_windows gives that neither Invoke nor SelectionItem).
+/// The list the overview's tiles are options of, `<window>/overview`.
 fn overview(frame: &mut Frame, tile: Span, parent: u32, bounds: [f32; 4], parts: StoredParts) -> u32 {
     let at = frame.str(tile).rfind("/tile/").unwrap_or(0) as u32;
     let prefix = Span(tile.0, at);
@@ -591,14 +590,18 @@ fn relate(frame: &mut Frame) {
 }
 
 /// Keyboard focus as the Placement Tree has it: the palette's highlighted
-/// item while it is open, else the palette; the focused View, else the
-/// active panel; else the window.
+/// item while it is open, else the palette; the current workspace's tile
+/// while the overview is open; the focused View, else the active panel;
+/// else the window. The highlight and the current tile are focus, not
+/// `selected`: UI Automation neither invokes a selected node nor selects
+/// it again, so a tool couldn't run either.
 fn focus(frame: &Frame) -> u64 {
     let focused = |i: u32| frame.entries[i as usize].state & FOCUSED != 0;
     let rank = |e: &Entry| match e.kind {
         // An item's parent is its list, the list's its overlay.
-        ITEM if e.state & SELECTED != 0 && focused(frame.entries[e.parent as usize].parent) => 4,
-        OVERLAY if e.state & FOCUSED != 0 => 3,
+        ITEM if e.state & SELECTED != 0 && focused(frame.entries[e.parent as usize].parent) => 5,
+        OVERLAY if e.state & FOCUSED != 0 => 4,
+        TILE if e.state & SELECTED != 0 => 3,
         VIEW if e.state & FOCUSED != 0 => 2,
         PANEL if e.state & ACTIVE != 0 => 1,
         _ => 0,
@@ -623,7 +626,7 @@ fn content_hash(frame: &Frame, i: usize) -> u64 {
         v.to_bits().hash(&mut h);
     }
     // Focus and activity are sent as the update's focus, not on nodes.
-    (e.state & SELECTED).hash(&mut h);
+    (shows_selected(e.kind) && e.state & SELECTED != 0).hash(&mut h);
     e.level.hash(&mut h);
     e.expanded.hash(&mut h);
     e.related.hash(&mut h);
@@ -631,6 +634,23 @@ fn content_hash(frame: &Frame, i: usize) -> u64 {
         frame.entries[k as usize].node.hash(&mut h);
     }
     h.finish()
+}
+
+/// Re-selecting the shown tab or the selected row rightly does nothing.
+fn shows_selected(kind: u32) -> bool {
+    matches!(kind, TAB | ROW)
+}
+
+/// The name of a node the walk gives no text.
+fn fallback_name(frame: &Frame, e: &Entry) -> &'static str {
+    match e.kind {
+        PANEL => EMPTY_PANEL,
+        OVERLAY => COMMAND_PALETTE,
+        TAB_STRIP => TABS,
+        LIST if frame.entries[e.parent as usize].kind == OVERLAY => COMMANDS,
+        LIST => WORKSPACES,
+        _ => "",
+    }
 }
 
 fn role(kind: u32) -> Role {
@@ -655,7 +675,10 @@ fn role(kind: u32) -> Role {
 fn node(frame: &Frame, i: usize) -> Node {
     let e = &frame.entries[i];
     let mut node = Node::new(role(e.kind));
-    let name = frame.str(e.name);
+    let name = match frame.str(e.name) {
+        "" => fallback_name(frame, e),
+        name => name,
+    };
     if !name.is_empty() {
         node.set_label(name);
     }
@@ -696,14 +719,7 @@ fn node(frame: &Frame, i: usize) -> Node {
             }
             node.add_action(Action::Click);
         }
-        ITEM => {
-            node.set_selected(selected);
-            node.add_action(Action::Click);
-        }
-        TILE => {
-            node.set_selected(selected);
-            node.add_action(Action::Click);
-        }
+        ITEM | TILE => node.add_action(Action::Click),
         _ => {}
     }
     node

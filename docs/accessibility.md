@@ -34,9 +34,12 @@ is the same across frames and launches; its `author_id` (AT-SPI's
 window's title, a workspace's label, a tab's title, a row's text. A panel
 the walk leaves unnamed takes its selected tab's title, else its first
 section's (a sidebar panel's), and an overlay is
-named by the command whose query it is. Some nodes still have no name: the
-palette's own overlay (`query`) has no prompt text, and a workspace without
-a label has none.
+named by the command whose query it is. A node the walk gives no text has
+its kind's name: "Empty panel" for a panel with neither, "Command palette"
+for the palette's own overlay, "Tabs" for a tab strip, "Commands" for the
+palette's item list and "Workspaces" for the overview's. These are constants
+in `crates/wheelhouse-accesskit/src/names.rs`, kept together for #557 to
+translate. Still unnamed: a workspace without a label and a Detached Card.
 
 | Placement Tree kind | Role | Also |
 | --- | --- | --- |
@@ -51,16 +54,18 @@ a label has none.
 | `card` | Group | |
 | `overlay` | Dialog | |
 | — | ListBox | `<overlay>/items`, holding the overlay's items |
-| overlay item | ListBoxOption | `<overlay>/item/<key>`; the highlighted one `selected`; a repeat is `#2`, `#3`, … |
+| overlay item | ListBoxOption | `<overlay>/item/<key>`; the highlighted one has focus; a repeat is `#2`, `#3`, … |
 | — | ListBox | `<window>/overview`, holding the overview's tiles |
-| `tile` | ListBoxOption | `selected` for the current workspace; AXStaticText on macOS, which can still be pressed |
+| `tile` | ListBoxOption | the current workspace's has focus while the overview shows; AXStaticText on macOS, which can still be pressed |
 
-A tile is an option in a list, not a Button. UI Automation gives a Button
-Invoke only when it isn't `selected`, and gives SelectionItem only to roles
-that can be selected, so a selected Button could be neither invoked nor
-selected. As an option, a tile keeps the current workspace visible as
-selected, and a tool's Select on it is a Click, as it is for tabs, rows and
-items.
+The palette's highlight and the current workspace's tile are focus, not
+`selected`. UI Automation gives Invoke only to a node without `selected`,
+and its Select on a node already selected does nothing: no Click is sent.
+A selected item or tile could then not be run from a tool, though the one
+a screen reader user is on is the one they try. Without `selected`, both
+are invocable (Invoke on Windows, AXPress on macOS). Tabs and sidebar rows
+keep `selected`: there, re-selecting the shown tab or the selected row doing
+nothing is right.
 
 Split panels, a panel holding others, are in the Placement Tree but not
 here. The walk has no box for a split, so it has no record for one: the Core
@@ -80,11 +85,11 @@ the item is recorded. The Placement Tree gives items no bounds.
 Known gaps in the palette: its search field isn't in the tree, and only the
 items it shows are exposed, not the whole list it filters. At open no item
 is highlighted, so focus is the palette (the dialog). From the first Down
-key, the highlighted item is selected and has focus.
+key, the highlighted item has focus.
 
 Focus is the Placement Tree's: the highlighted item of a focused overlay, or
-the focused overlay, or the focused View, or the active panel, or else the
-window.
+the focused overlay, or the current workspace's tile while the overview
+shows, or the focused View, or the active panel, or else the window.
 
 ## Actions
 

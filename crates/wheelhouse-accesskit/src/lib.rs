@@ -1,5 +1,6 @@
 //! Wheelhouse's AccessKit shim (docs/accessibility.md); its C boundary is
 //! include/accesskit.h.
+mod names;
 mod platform;
 mod records;
 mod shim;

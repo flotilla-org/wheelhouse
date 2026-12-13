@@ -254,7 +254,8 @@ impl Walk {
         }
         for (t, (workspace, name)) in w.tiles.iter().enumerate() {
             let x = t as f32 * 50.0;
-            walk.push(TILE, 0, w.id, "", 0, "", name, win, [x, 0.0, x + 40.0, 40.0], 0, null());
+            let state = if *workspace == w.workspace { SELECTED } else { 0 };
+            walk.push(TILE, 0, w.id, "", 0, "", name, win, [x, 0.0, x + 40.0, 40.0], state, null());
             let last = walk.records.len() - 1;
             walk.records[last].id.other = [*workspace; 16];
         }
@@ -288,7 +289,7 @@ pub fn example() -> Window {
             ],
             highlighted: Some(1),
         }),
-        tiles: vec![(10, "other".into())],
+        tiles: vec![(9, "work".into()), (10, "other".into())],
         card: true,
         width: 900.0,
         scale: 2.0,
@@ -302,7 +303,7 @@ fn word(tc: &TestCase, words: &[&str]) -> String {
 /// A window of up to three panels of up to three tabs (none too), up to
 /// five rows at depths 0 to 2 with and without disclosures, the palette or
 /// not with up to five items whose keys collide, a card or not, up to three
-/// tiles, and a scale of 1 or 2. Names come from a few words, so they
+/// tiles with the current workspace's or not, and a scale of 1 or 2. Names come from a few words, so they
 /// change between draws often enough to matter.
 pub fn draw_window(tc: &TestCase, id: u8) -> Window {
     let names = ["a", "b", "build", "tests"];
@@ -343,7 +344,11 @@ pub fn draw_window(tc: &TestCase, id: u8) -> Window {
         };
         Palette { items, highlighted }
     });
-    let tiles = (0..tc.draw(gs::integers::<u8>().max_value(3))).map(|t| (t + 10, word(tc, &names))).collect();
+    let mut tiles: Vec<(u8, String)> = (0..tc.draw(gs::integers::<u8>().max_value(3))).map(|t| (t + 10, word(tc, &names))).collect();
+    if !tiles.is_empty() && tc.draw(gs::booleans()) {
+        let current = tc.draw(gs::integers::<usize>().max_value(tiles.len() - 1));
+        tiles[current].0 = 9;
+    }
     Window {
         id,
         title: word(tc, &["Wheelhouse", "Wheelhouse — work"]),

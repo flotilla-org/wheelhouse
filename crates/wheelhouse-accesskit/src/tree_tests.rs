@@ -106,19 +106,26 @@ fn every_kind_maps_to_its_role_under_its_parent() {
     assert_eq!(tree.state().focus().map(|f| f.data().author_id().unwrap().to_owned()), Some(item("close_tab")));
 }
 
-// Focus follows the Placement Tree: without the palette, the focused View;
-// without a focused View, the active panel... and the window when nothing
-// holds it.
+// Focus follows the Placement Tree: the palette's highlighted item, else
+// the palette; without the palette, the current workspace's tile while the
+// overview shows; then the focused View; without a focused View, the
+// active panel... and the window when nothing holds it.
 #[test]
 fn focus_follows_the_focused_and_active_state() {
     let mut window = example();
-    window.palette = None;
+    let w = window.id_string();
     let ws = format!("workspace/{}", WorkspaceId::from_bytes([9; 16]));
     let focus = |window: &Window| {
         let (_, update) = full(window);
         let tree = Tree::new(update, true);
         tree.state().focus().map(|f| f.data().author_id().unwrap().to_owned())
     };
+    assert_eq!(focus(&window), Some(format!("{w}/overlay/query/item/command/close_tab")));
+    window.palette.as_mut().unwrap().highlighted = None;
+    assert_eq!(focus(&window), Some(format!("{w}/overlay/query")));
+    window.palette = None;
+    assert_eq!(focus(&window), Some(format!("{w}/overview/tile/{ws_id}", ws_id = WorkspaceId::from_bytes([9; 16]))));
+    window.tiles.clear();
     assert_eq!(focus(&window), Some(format!("{ws}/view/u:2")));
     window.panels[0].tabs.clear();
     assert_eq!(focus(&window), Some(format!("{ws}/panel/1")));
@@ -196,6 +203,7 @@ fn node_ids_are_their_automation_ids_hashed(tc: TestCase) {
 fn a_changed_name_or_selected_tab_sends_only_that() {
     let mut window = example();
     window.palette = None;
+    window.tiles.clear();
     window.panels[0].tabs.push(Tab { key: "u:3".into(), label: "logs".into() });
     let (mut model, _) = full(&window);
     let sent = |model: &mut Model, window: &Window| {
@@ -219,6 +227,19 @@ fn a_changed_name_or_selected_tab_sends_only_that() {
     assert!(model.take(&walk.records));
     let update = model.update();
     assert_eq!((update.nodes.len(), update.focus), (0, NodeId(node_id(window.id_string().as_bytes()))));
+}
+
+// The palette's highlight is focus, not a node's state: moving it sends
+// only the update's new focus.
+#[test]
+fn moving_the_highlight_sends_no_node() {
+    let mut window = example();
+    let (mut model, _) = full(&window);
+    window.palette.as_mut().unwrap().highlighted = Some(0);
+    assert!(model.take(&Walk::of(&window).records));
+    let update = model.update();
+    let item = format!("{}/overlay/query/item/command/split_panel", window.id_string());
+    assert_eq!((update.nodes.len(), update.focus), (0, NodeId(node_id(item.as_bytes()))));
 }
 
 // Actions route by Automation ID: a tab's Click or Focus selects its View
@@ -263,7 +284,9 @@ fn actions_route_by_automation_id() {
 // Every node a route takes Click on can be reached by a tool, as
 // accesskit_windows 0.35.3 exposes it: Invoke for an invocable node, or
 // SelectionItem (whose Select is a Click) for a selectable one in a role
-// that has it. A selected Button has neither, as tiles once were.
+// that has it. A selected Button has neither, as tiles once were. A node
+// that is focused, or is the current workspace's tile, is invocable: UI
+// Automation sends no Click for a Select on a node already selected.
 #[hegel::test(test_cases = 50)]
 fn every_clickable_node_is_invocable_or_selectable(tc: TestCase) {
     const SELECTION_ITEM: [Role; 5] = [Role::ListBoxOption, Role::ListItem, Role::MenuListOption, Role::Tab, Role::TreeItem];
@@ -271,14 +294,37 @@ fn every_clickable_node_is_invocable_or_selectable(tc: TestCase) {
     let (model, update) = full(&window);
     let tree = Tree::new(update, true);
     let all = |_: &NodeRef| FilterResult::Include;
+    let focus = tree.state().focus().map(|f| f.locate().0);
+    let current = format!("{}/overview/tile/{}", window.id_string(), WorkspaceId::from_bytes([window.workspace; 16]));
     for (id, node, _) in dump(&tree) {
         if model.route(id, Action::Click).is_none() {
             continue;
         }
         assert!(node.supports_action(Action::Click), "{:?}", node.author_id());
         let n = tree.state().node_by_tree_local_id(id, TreeId::ROOT).unwrap();
+        if focus == Some(n.locate().0) || node.author_id() == Some(current.as_str()) {
+            assert!(n.is_invocable(&all), "{:?}, focused or current, can't be invoked", node.author_id());
+        }
         let reachable = n.is_invocable(&all) || (n.is_selectable() && SELECTION_ITEM.contains(&n.role()));
         assert!(reachable, "{:?} as {:?} can't be reached", node.author_id(), n.role());
+    }
+}
+
+// Every node has a name a screen reader can say: its own, or for a View
+// its tab's. One the walk gives no text has its kind's. A Detached Card
+// is left out: the walk gives it no text and it has no name yet.
+#[hegel::test(test_cases = 50)]
+fn every_node_has_a_name(tc: TestCase) {
+    let window = draw_window(&tc, 1);
+    let (_, update) = full(&window);
+    let tree = Tree::new(update, true);
+    for (id, node, _) in dump(&tree) {
+        if node.author_id().is_some_and(|a| a.contains("/card/")) {
+            continue;
+        }
+        let n = tree.state().node_by_tree_local_id(id, TreeId::ROOT).unwrap();
+        let named = n.label().is_some_and(|l| !l.is_empty()) || n.labelled_by().next().is_some();
+        assert!(named, "{:?} as {:?} has no name", node.author_id(), n.role());
     }
 }
 
