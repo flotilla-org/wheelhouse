@@ -101,7 +101,7 @@
 - (id)accessibilityFocusedUIElement
 {
   id element = [[self contentView] accessibilityFocusedUIElement];
-  return element != nil ? element : self;
+  return element != 0 ? element : self;
 }
 @end
 
