@@ -1,12 +1,12 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>Presentations prototype, third pass (#967)</title>
+<title>Presentations prototype, fourth pass (#967)</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <!--
-  PROTOTYPE, throwaway (#953; second and third passes #967). Non-normative, not part of the build. Map #954.
-  Third pass: no Layout flattens a level (Globe and Wall give each group a
-  patch facing out, and the members level draws inside it); the controls are
-  one Presentation switcher at the top plus a side sheet for adjusting it.
+  PROTOTYPE, throwaway (#953; passes two to four #967). Non-normative, not part of the build. Map #954.
+  Fourth pass: favourite Presentations as icons at the top; the Adjust sheet
+  edits the Presentation it was opened from, one block per level (what, then
+  how it looks); every level is "Then group by" a field, convoy included.
   Question: with #960, #965 and #966 decided, does the model still feel right?
 
   Everything on screen is one Presentation: plain data naming an Item Source, a
@@ -14,13 +14,13 @@
   data panel (top left) shows the Presentation, the ladder each resolved setting
   came from, and the view state, which is kept apart from it.
 
-  - Structure levels: level 1 groups by a field (project, host, status, kind);
-    level 2 nests by relation (under each item's convoy). A Group fetches only
+  - Structure levels: each groups by one categorical field (project, convoy,
+    status, host, kind, or spend in bands); a Scatter level places by three
+    continuous ones (x, y, size). Convoy comes from the parent relation. A Group fetches only
     its aggregates; its members (its narrowed source) are built lazily once the
     group is big enough on screen, within one budget per window, and paged.
-  - Named Presentations: the switcher at the top; Adjust opens the
-    side sheet (source and kinds, levels and policies, each level's Layout,
-    Item Views and Profile, channels, and the resolved ladder).
+  - Named Presentations: favourites as icons at the top, "…" for the full
+    list, Save as, Update, Revert and Adjust (key a).
   - Profiles: one ladder (built-in, source, shared, area, instance), look
     only. The ‹ › switchers on a group's title and an open item's card cap
     are the instance rung; the sheet's per-level switchers are the area rung.
@@ -94,6 +94,14 @@ body{background:var(--bg);color:var(--text);font:13px var(--ui);overflow:hidden}
 #gsw{position:fixed;z-index:9;display:none;transform:scale(.9);transform-origin:left top}
 #gsw.on{display:flex}
 #viewPill .lvl{color:#aab0ba}
+#viewPill .ico{width:38px;padding:0;justify-content:center;font-size:16px;position:relative}
+#viewPill .ico[aria-pressed=true]{background:#f2f4f8e6;color:#16171b}
+#viewPill .ico .ed{position:absolute;right:5px;top:3px;margin:0;font-size:13px;color:#c08a00}
+#viewPill .cur{font-weight:600;padding:0 6px 0 4px;white-space:nowrap}
+#viewPill .cur .ed{margin-left:1px}
+#sheet .blk{border:1px solid #ffffff1c;border-radius:12px;padding:2px 10px 8px;margin:10px 0;background:#ffffff06}
+#sheet .blk h3{margin-top:10px}
+#sheet .sub{font:600 10.5px var(--ui);color:#8a8f99;text-transform:uppercase;letter-spacing:.06em;margin:10px 0 2px}
 #dock-tr{right:18px;top:16px}
 .btn{appearance:none;border:0;background:none;color:inherit;font:500 13px/1 var(--ui);height:36px;padding:0 15px;
   border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
@@ -209,7 +217,7 @@ kbd{font:11px var(--mono);border:1px solid rgba(255,255,255,.25);border-radius:5
   <button class="glass btn icon" id="moreBtn" aria-label="More" style="width:38px;padding:0;justify-content:center">⋯</button>
 </div>
 <aside id="sheet" class="glass" aria-label="Adjust this Presentation" hidden>
-  <div class="close"><b>Adjust this Presentation</b><button class="btn" id="sheetClose" aria-label="Close">✕</button></div>
+  <div class="close"><b id="sheetTitle">Adjust this Presentation</b><button class="btn" id="sheetClose" aria-label="Close">✕</button></div>
   <div id="sheetBody"></div>
   <h3>Resolved settings <small>field = value ← rung</small></h3>
   <pre id="ladder"></pre>
@@ -353,6 +361,8 @@ const SOURCE={
   relations:{parent:'address prefix'},
   aggregates:['count','sum(prs)','sum(spend)','needsYou','revenue (project groups only)','convoys'],
 };
+const SPEND_BANDS=['<$10','$10–40','>$40'];
+const spendBand=v=>v<=0?null:v<10?'<$10':v<=40?'$10–40':'>$40';
 const KIND_LABEL={agent:'Agents',vessel:'Vessels',convoy:'Convoys',terminal:'Terminals',workspace:'Workspaces'};
 
 let paused=false;
@@ -409,16 +419,22 @@ function bestWorkspace(it){
 const RUNGS=['built-in','source','shared','area','instance'];
 const AGGS=['count','sum(prs)','sum(spend)','needsYou','revenue'];
 const AGG_LABEL={count:'Items','sum(prs)':'Open PRs','sum(spend)':'Spend per day',needsYou:'Need you',revenue:'Revenue'};
+// an item's continuous fields, for a Scatter of items
+const ITEM_NUMS=['age','spend','prs'];
+const ITEM_NUM={age:{label:'Minutes since activity',v:it=>(Date.now()-it.last)/60e3},spend:{label:'Spend per day',v:it=>it.spend,money:true},prs:{label:'Open PRs',v:it=>it.prs}};
+const LAYOUT_LABEL={rows:'Rows',grid:'Grid',globe:'Globe',bubbles:'Bubbles',wall:'Wall',table:'Index',scatter:'Scatter',strip:'Strip'};
 const PROFILE_DEFS={
   groups:{
     'built-in':{Rows:{layout:'rows'},Grid:{layout:'grid'},Globe:{layout:'globe'},Bubbles:{layout:'bubbles'},Wall:{layout:'wall'},Index:{layout:'table'},
-      Scatter:{layout:'scatter','bindings.x':'sum(prs)','bindings.y':'sum(spend)'}},
-    shared:{'Cost vs revenue':{layout:'scatter','bindings.x':'sum(spend)','bindings.y':'revenue','bindings.size':'count'}},
+      Scatter:{layout:'scatter'}},
+    shared:{'Cost vs revenue':{layout:'scatter','bindings.x':'sum(spend)','bindings.y':'revenue','bindings.size':'count'},
+      Projects:{layout:'rows','bindings.size':'needsYou'}},
     user:{},
   },
   members:{
-    'built-in':{Strip:{layout:'strip',clusters:'outline'},Grid:{layout:'grid',clusters:'tint'},Bubbles:{layout:'bubbles',clusters:'none'},Globe:{layout:'globe',clusters:'none'}},
-    shared:{Review:{layout:'grid',clusters:'tint',itemProfile:'Detailed'}},
+    'built-in':{Strip:{layout:'strip'},Grid:{layout:'grid'},Bubbles:{layout:'bubbles'},Globe:{layout:'globe'},Scatter:{layout:'scatter'}},
+    shared:{Review:{layout:'grid',clusters:'tint',itemProfile:'Detailed'},
+      'Spend map':{layout:'scatter','bindings.x':'age','bindings.y':'spend','bindings.size':'prs'}},
     user:{},
   },
   item:{ // by kind family
@@ -430,13 +446,14 @@ const PROFILE_DEFS={
 };
 // the lower three rungs, which the user doesn't edit here
 const DEFAULTS={
-  groups:{'built-in':{profile:'Globe'},source:{edits:{}},shared:{edits:{'bindings.size':'count'}}},
-  members:{'built-in':{profile:'Strip'},source:{edits:{clusters:'outline'}},shared:{edits:{}}},
+  groups:{'built-in':{profile:'Globe'},source:{edits:{'bindings.x':'sum(prs)','bindings.y':'sum(spend)'}},shared:{edits:{'bindings.size':'count'}}},
+  members:{'built-in':{profile:'Strip'},source:{edits:{clusters:'outline','bindings.x':'age','bindings.y':'spend'}},shared:{edits:{}}},
   item:{'built-in':{profile:'Default'},source:{edits:{labels:true}},shared:{edits:{}}},
 };
 const FIELDS={
   groups:[['layout',['rows','grid','globe','bubbles','wall','table','scatter']],['bindings.x',AGGS],['bindings.y',AGGS],['bindings.size',['',...AGGS]]],
-  members:[['layout',['strip','grid','bubbles','globe']],['clusters',['outline','tint','none']],['itemProfile',['','Default','Detailed','Compact','Review']]],
+  members:[['layout',['strip','grid','bubbles','globe','scatter']],['clusters',['outline','tint','none']],['itemProfile',['','Default','Detailed','Compact','Review']],
+    ['bindings.x',ITEM_NUMS],['bindings.y',ITEM_NUMS],['bindings.size',['',...ITEM_NUMS]]],
   item:[['rank',['live-preview>tile>card>chip','tile>card>chip','live-preview>card>chip','card>chip','chip']],['labels',[true,false]],['preview',[true,false]]],
 };
 // Item View registry, by kind, with families; anything unregistered gets the generic view from the description
@@ -464,8 +481,8 @@ const BASE_P={
   structure:{
     filter:{scope:'all',kinds:[],status:[],hosts:[],text:''},
     levels:[
-      {by:'project',type:'field',many:'each',none:'overflow'},
-      {by:'convoy',type:'relation',under:'convoy',on:true},
+      {by:'project',many:'each',none:'overflow',sort:'natural'},
+      {by:'convoy',many:'each',none:'overflow'},
     ],
     sort:{by:'sidebar'},
   },
@@ -479,11 +496,13 @@ const NAMED={
   'built-in':{
     'Overview':BASE_P,
     'Convoys by host':{...clone(BASE_P),name:'Convoys by host',structure:{...clone(BASE_P.structure),filter:{...BASE_P.structure.filter,kinds:['convoy']},
-      levels:[{by:'host',type:'field',many:'each',none:'overflow'},{by:'convoy',type:'relation',under:'convoy',on:false}]},profiles:{groups:{profile:'Grid'},members:{profile:'Grid'},instances:{}}},
+      levels:[{by:'host',many:'each',none:'overflow',sort:'natural'},{by:'none',many:'each',none:'overflow'}]},profiles:{groups:{profile:'Grid'},members:{profile:'Grid'},instances:{}}},
     'Agents by host':{...clone(BASE_P),name:'Agents by host',structure:{...clone(BASE_P.structure),filter:{...BASE_P.structure.filter,kinds:['agent']},
-      levels:[{by:'host',type:'field',many:'each',none:'overflow'},{by:'convoy',type:'relation',under:'convoy',on:true}]},profiles:{groups:{profile:'Rows'},members:{profile:'Strip'},instances:{}}},
+      levels:[{by:'host',many:'each',none:'overflow',sort:'natural'},{by:'convoy',many:'each',none:'overflow'}]},profiles:{groups:{profile:'Rows'},members:{profile:'Strip'},instances:{}}},
     'Cost vs revenue':{...clone(BASE_P),name:'Cost vs revenue',profiles:{groups:{profile:'Cost vs revenue'},members:{profile:'Globe'},instances:{}}},
     'Index':{...clone(BASE_P),name:'Index',profiles:{groups:{profile:'Index'},members:{profile:'Strip'},instances:{}}},
+    'Agents by spend':{...clone(BASE_P),name:'Agents by spend',structure:{...clone(BASE_P.structure),filter:{...BASE_P.structure.filter,kinds:['agent']},
+      levels:[{by:'spend',many:'each',none:'hide',sort:'natural'},{by:'project',many:'each',none:'overflow'}]},profiles:{groups:{profile:'Grid'},members:{profile:'Grid'},instances:{}}},
   },
   user:{},
 };
@@ -525,17 +544,30 @@ const membersOf=gid=>resolve('members',{gid}).values;
 const itemSettings=(it,gid)=>resolve('item',{family:familyOf(it.kind),gid,id:it.id});
 
 // =====================================================================
-// Structure: filter, then levels, then sort. Level 1 groups by a field (with a
-// policy for several values and none); level 2 nests by relation (the convoy
-// ancestor). Groups carry only their aggregates and a link to their narrowed source.
+// Structure: filter, then levels, then sort. Each level groups by one field, with a
+// policy for several values and none. Groups carry only their aggregates and a
+// link to their narrowed source.
 // =====================================================================
 const LEVEL_KEYS={
   project:{label:'Project',plural:'Projects',keys:it=>it.project?[it.project]:[],order:PROJECTS.map(p=>p.id)},
   host:{label:'Host',plural:'Hosts',keys:it=>it.hosts,order:HOSTS},
   status:{label:'Status',plural:'Statuses',keys:it=>[it.status],order:['waiting','failed','working','idle']},
   kind:{label:'Kind',plural:'Kinds',keys:it=>[it.kind],order:SOURCE.kinds},
-  none:{label:'None',plural:'All',keys:()=>['all'],order:['all']},
+  // convoy is the parent relation (the convoy ancestor in the address); to the user it is one more field
+  convoy:{label:'Convoy',plural:'Convoys',keys:it=>it.convoyId?[it.convoyId]:[],order:ITEMS.filter(i=>i.kind==='convoy').map(i=>i.id)},
+  // a continuous field bucketed into a categorical one
+  spend:{label:'Spend',plural:'Spend bands',keys:it=>{const b=spendBand(it.spend);return b?[b]:[]},order:SPEND_BANDS,note:'spend per day, bucketed <$10 / $10–40 / >$40'},
+  none:{label:'Nothing',plural:'All',keys:()=>['all'],order:['all']},
 };
+const GROUP_BY=['none','project','convoy','status','host','kind','spend'];
+function keysFor(L,it){
+  const def=LEVEL_KEYS[L.by]; let ks=def.keys(it);
+  if(ks.length>1){ if(L.many==='mixed') ks=['(several)']; else if(L.many==='first') ks=[[...ks].sort((a,b)=>def.order.indexOf(a)-def.order.indexOf(b))[0]]; }
+  if(!ks.length) ks=L.none==='hide'?[]:['N/A'];
+  return ks;
+}
+const keyOrder=(by,set)=>[...LEVEL_KEYS[by].order,'(several)','N/A'].filter(k=>set.has(k));
+const hueFor=(by,k)=>k==='N/A'?220:by==='project'?PROJ[k]?.hue??220:by==='status'?STATUS_HUE[k]??220:hash(k)%360;
 let PK=new Map(), PKG=new Map(); // placement key -> item, -> group id. A copy in a second group is "id~key".
 const baseOf=k=>String(k).split('~')[0];
 const itemOf=k=>PK.get(k)||BYID.get(baseOf(k));
@@ -554,6 +586,8 @@ function groupTitle(by,k){
   if(by==='status') return STATUS_LABEL[k].replace(/^./,c=>c.toUpperCase());
   if(by==='kind') return KIND_LABEL[k];
   if(by==='none') return 'Everything';
+  if(by==='convoy') return BYID.get(k)?.title||k;
+  if(by==='spend') return `Spend ${k} a day`;
   return k;
 }
 function runStructure(items,S){
@@ -564,42 +598,45 @@ function runStructure(items,S){
   const sortBy=(S.sort&&S.sort.by)||'sidebar', seed=(S.sort&&S.sort.seed)||0;
   const key=it=>sortBy==='activity'?[-it.last]:sortBy==='attention'?[ATTENTION[it.status],-it.last]:sortBy==='shuffle'?[hash(it.id+':'+seed)]:[it.order];
   const cmp=(a,b)=>{const ka=key(a),kb=key(b);for(let i=0;i<ka.length;i++) if(ka[i]!==kb[i]) return ka[i]-kb[i];return a.order-b.order};
-  const L0=S.levels[0], def=LEVEL_KEYS[L0.by], many=L0.many||'each', none=L0.none||'overflow';
-  const buckets=new Map(), memberships=new Map(); let hidden=0;
+  const L0=S.levels[0], L1=S.levels[1]&&S.levels[1].by!=='none'&&S.levels[1].by!==L0.by?S.levels[1]:null;
+  const buckets=new Map(), memberships=new Map(); let hidden=0, hidden2=0;
   for(const it of items) it.inGroups=[];
   for(const it of xs){
-    let ks=def.keys(it);
-    if(ks.length>1){ if(many==='mixed') ks=['(several)']; else if(many==='first') ks=[[...ks].sort((a,b)=>def.order.indexOf(a)-def.order.indexOf(b))[0]]; }
-    if(!ks.length){ if(none==='hide'){hidden++;continue} ks=['N/A']; }
+    const ks=keysFor(L0,it);
+    if(!ks.length){hidden++;continue}
     memberships.set(it.id,ks); it.inGroups=ks;
     for(const k of ks){ if(!buckets.has(k)) buckets.set(k,[]); buckets.get(k).push(it); }
   }
   PK=new Map(); PKG=new Map();
-  const seen=new Set(), groups=[], rel=S.levels[1]&&S.levels[1].on;
-  for(const k of [...def.order,'(several)','N/A'].filter(k=>buckets.has(k))){
-    const gid=`g:${L0.by}:${k}`;
-    const entries=buckets.get(k).sort(cmp).map(it=>{const pk=seen.has(it.id)?`${it.id}~${k}`:it.id; seen.add(it.id); PK.set(pk,it); PKG.set(pk,gid); return {pk,it}});
-    let clusters;
-    if(rel){
-      const m=new Map();
-      for(const e of entries){const ck=e.it.convoyId||'(none)'; if(!m.has(ck)) m.set(ck,[]); m.get(ck).push(e)}
-      clusters=[...m].map(([ck,list])=>({id:`${gid}/${ck}`,title:ck==='(none)'?'no convoy':BYID.get(ck)?.title||ck,hue:ck==='(none)'?220:hash(ck)%360,entries:list,overflow:ck==='(none)'}));
-      clusters.sort((a,b)=>(a.overflow-b.overflow)||(sortBy==='sidebar'?a.entries[0].it.order-b.entries[0].it.order:cmp(a.entries[0].it,b.entries[0].it)));
-    } else clusters=[{id:`${gid}/all`,title:'',hue:0,entries}];
+  const seen=new Set(), groups=[];
+  for(const k of keyOrder(L0.by,new Set(buckets.keys()))){
+    const gid=`g:${L0.by}:${k}`, its=buckets.get(k).sort(cmp);
+    // the next level: the same kind of grouping, inside this group. A copy gets its own placement key.
+    const m=new Map();
+    for(const it of its){
+      const cks=L1?keysFor(L1,it):['all'];
+      if(!cks.length){hidden2++;continue}
+      for(const ck of cks){if(!m.has(ck)) m.set(ck,[]); m.get(ck).push(it)}
+    }
+    const cord=L1?keyOrder(L1.by,new Set(m.keys())):['all'];
+    if(L1&&L1.by==='convoy'&&sortBy!=='sidebar') cord.sort((a,b)=>((a==='N/A')-(b==='N/A'))||cmp(m.get(a)[0],m.get(b)[0]));
+    const clusters=cord.map(ck=>({id:`${gid}/${ck}`,key:ck,title:L1?groupTitle(L1.by,ck):'',hue:L1?hueFor(L1.by,ck):0,overflow:ck==='N/A',
+      entries:m.get(ck).map(it=>{let pk=it.id; if(seen.has(pk)) pk=`${it.id}~${k}`; if(seen.has(pk)) pk=`${it.id}~${k}~${ck}`; seen.add(pk); PK.set(pk,it); PKG.set(pk,gid); return {pk,it}})}));
     const ents=clusters.flatMap(c=>c.entries);
     const counts={working:0,waiting:0,idle:0,failed:0}; for(const e of ents) counts[e.it.status]++;
     groups.push({
-      id:gid,kind:'group',key:k,by:L0.by,title:groupTitle(L0.by,k),
-      hue:L0.by==='project'?PROJ[k]?.hue??220:L0.by==='status'?STATUS_HUE[k]??220:hash(k)%360,
+      id:gid,kind:'group',key:k,by:L0.by,title:groupTitle(L0.by,k),hue:hueFor(L0.by,k),
       clusters,entries:ents,counts,
       agg:{count:ents.length,'sum(prs)':ents.reduce((s,e)=>s+e.it.prs,0),'sum(spend)':ents.reduce((s,e)=>s+e.it.spend,0),
         needsYou:counts.waiting+counts.failed,revenue:L0.by==='project'?(PROJ[k]?.revenue??null):null,
-        convoys:clusters.filter(c=>c.title&&!c.overflow).length},
+        convoys:new Set(ents.map(e=>e.it.convoyId).filter(Boolean)).size},
       link:`${SOURCE.name}?${L0.by}=${k==='N/A'?'(missing)':encodeURIComponent(k)}`,
     });
   }
+  const gs=L0.sort||'natural', na=g=>g.key==='N/A'||g.key==='(several)';
+  if(gs!=='natural') groups.sort((a,b)=>(na(a)-na(b))||(gs==='count'?b.agg.count-a.agg.count:gs==='needs'?b.agg.needsYou-a.agg.needsYou:a.title.localeCompare(b.title)));
   const multi=[...memberships.values()].filter(ks=>ks.length>1).length;
-  return {groups,order:groups.flatMap(g=>g.entries.map(e=>e.pk)),distinct:memberships.size,placements:PK.size,multi,hidden,kindCounts};
+  return {groups,order:groups.flatMap(g=>g.entries.map(e=>e.pk)),distinct:memberships.size,placements:groups.reduce((s,g)=>s+g.agg.count,0),multi,hidden,hidden2,kindCounts};
 }
 
 // =====================================================================
@@ -640,13 +677,23 @@ const SURFACES=new Set(['globe','wall']);
 function effMembers(gid){
   const M=membersOf(gid);
   if(M.layout==='strip'&&SURFACES.has(groupsSettings().layout)) return {...M,layout:'grid',coerced:'strip'};
+  if(M.layout==='scatter'&&groupsSettings().layout==='table') return {...M,layout:'strip',coerced:'scatter'};
   return M;
 }
+// a grid starts each titled cluster on a new row, under its title; sized from the cluster counts alone
+function gridPlan(g,n,showCl){
+  const cols=Math.max(2,Math.ceil(Math.sqrt(n*1.4))), cls=pagedClusters(g,n), blocks=[]; let y=0;
+  for(const cl of cls){const t=showCl&&cl.title, rows=Math.ceil(cl.entries.length/cols); blocks.push({cl,y0:y,head:t?28:0,rows}); y+=(t?28:0)+rows*(TH+GAP)+(t?12:0)}
+  if(!showCl){const rows=Math.ceil(n/cols); return {cols,blocks:[{cl:{entries:cls.flatMap(c=>c.entries)},y0:0,head:0,rows}],h:rows*(TH+GAP)}}
+  return {cols,blocks,h:y};
+}
+const SC_W=900, SC_H=560;
 function memberNatural(g){
   const M=effMembers(g.id), n=Math.max(1,Math.min(g.agg.count,PAGE*(pages.get(g.id)||1)));
   const cl=M.clusters==='none'?0:g.clusters.filter(c=>c.title).length;
   switch(M.layout){
-    case 'grid': {const cols=Math.max(2,Math.ceil(Math.sqrt(n*1.4))), rows=Math.ceil(n/cols); return {w:cols*(TW+GAP)-GAP+16,h:rows*(TH+GAP)-GAP+(cl?20:0)+16}}
+    case 'grid': {const gp=gridPlan(g,n,M.clusters!=='none'); return {w:gp.cols*(TW+GAP)-GAP+16,h:gp.h+16}}
+    case 'scatter': return {w:SC_W+120,h:SC_H+110};
     case 'bubbles': {const d=2*Math.sqrt(n)*60+40; return {w:d,h:d,round:true}}
     case 'globe': {const R=Math.max(200,Math.sqrt(n*TW*TH*1.6/(4*Math.PI))); const d=2*(R+TW*.35); return {w:d,h:d,round:true}}
     default: return {w:n*(TW+GAP)+cl*18+16,h:TH+(cl?30:0)+16};
@@ -821,17 +868,42 @@ function bounds(place,decor){
   if(x0===Infinity) return {x0:0,y0:0,x1:TW,y1:TH};
   return {x0:x0-8,y0:y0-8,x1:x1+8,y1:y1+8};
 }
+// outline: a line round the cluster, its title above. tint: a filled slab with its title inside a band.
+function clusterMark(decor,cl,style,x,y,w,h){
+  const hue=cl.hue, dim=cl.overflow;
+  if(style==='tint'){
+    decor.push({t:'rect',x,y:y-26,w,h:h+30,fill:`hsl(${hue} 55% 42% / ${dim?.12:.34})`,r:10});
+    decor.push({t:'rect',x,y:y-26,w,h:22,fill:`hsl(${hue} 55% 36% / ${dim?.2:.7})`,r:10});
+    decor.push({t:'text',p:[x+10,y-10,0],size:12,text:cl.title,color:dim?'#b8bcc4':'#fff',weight:600,minPx:8,maxPx:14});
+  } else {
+    decor.push({t:'rect',x,y:y-4,w,h:h+4,stroke:`hsl(${hue} 60% 62% / ${dim?.4:.85})`,lw:2,r:10,dash:dim});
+    decor.push({t:'text',p:[x+2,y-11,0],size:12,text:cl.title,color:dim?'#8a8f99':`hsl(${hue} 60% 74%)`,weight:600,minPx:8,maxPx:14});
+  }
+}
 function memberLayout(g,M){
   const n=Math.min(g.entries.length,PAGE*(pages.get(g.id)||1)), cls=pagedClusters(g,n), ents=cls.flatMap(c=>c.entries);
   const place=new Map(), decor=[]; let round=false, rad=0, centre;
   const showCl=M.clusters!=='none';
   if(M.layout==='grid'){
-    const cols=Math.max(2,Math.ceil(Math.sqrt(n*1.4))); let i=0;
-    for(const cl of cls) for(const e of cl.entries){
-      const x=(i%cols)*(TW+GAP), y=Math.floor(i/cols)*(TH+GAP);
-      if(cl.title&&showCl) decor.push({t:'rect',x:x-GAP/2,y:y-GAP/2,w:TW+GAP,h:TH+GAP,fill:`hsl(${cl.hue} 50% 50% / ${cl.overflow?.05:.16})`});
-      place.set(e.pk,rectPlace(x,y,TW,TH)); i++;
+    const gp=gridPlan(g,n,showCl);
+    for(const b of gp.blocks){
+      const y0=b.y0+b.head, used=Math.min(gp.cols,b.cl.entries.length);
+      b.cl.entries.forEach((e,i)=>place.set(e.pk,rectPlace((i%gp.cols)*(TW+GAP),y0+Math.floor(i/gp.cols)*(TH+GAP),TW,TH)));
+      if(b.head) clusterMark(decor,b.cl,M.clusters,-8,y0,used*(TW+GAP)-GAP+16,b.rows*(TH+GAP)-GAP+8);
     }
+  } else if(M.layout==='scatter'){
+    const S=M, bx=S['bindings.x']||'age', by=S['bindings.y']||'spend', bs=S['bindings.size']||'';
+    const fx=ITEM_NUM[bx], fy=ITEM_NUM[by], fs=bs?ITEM_NUM[bs]:null;
+    const xmax=niceMax(Math.max(1,...ents.map(e=>fx.v(e.it)))*1.1), ymax=niceMax(Math.max(1,...ents.map(e=>fy.v(e.it)))*1.1), smax=fs?Math.max(1,...ents.map(e=>fs.v(e.it))):1;
+    decor.push({t:'rect',x:-70,y:-40,w:SC_W+110,h:SC_H+100,fill:'#ffffff05',r:10});
+    for(let i=0;i<=4;i++){const x=i/4*SC_W, y=SC_H-i/4*SC_H;
+      decor.push({t:'line',a:[x,0],b:[x,SC_H],stroke:i?'#24272d':'#4a4e57'},{t:'line',a:[0,y],b:[SC_W,y],stroke:i?'#24272d':'#4a4e57'});
+      decor.push({t:'text',p:[x,SC_H+22,0],size:13,text:(fx.money?'$':'')+Math.round(xmax*i/4),color:'#8a8f99',align:'center',maxPx:12,minPx:8});
+      decor.push({t:'text',p:[-10,y+4,0],size:13,text:(fy.money?'$':'')+Math.round(ymax*i/4),color:'#8a8f99',align:'right',maxPx:12,minPx:8})}
+    decor.push({t:'text',p:[SC_W/2,SC_H+48,0],size:15,text:`x: ${fx.label}`,color:'#c3c7cf',align:'center',weight:600,maxPx:14,minPx:9});
+    decor.push({t:'text',p:[0,-16,0],size:15,text:`y: ${fy.label}${fs?`   size: ${fs.label}`:''}`,color:'#c3c7cf',weight:600,maxPx:14,minPx:9});
+    for(const e of ents){const w=fs?96+90*Math.sqrt(fs.v(e.it)/smax):110, h=w*.62;
+      place.set(e.pk,{c:[fx.v(e.it)/xmax*SC_W,SC_H-fy.v(e.it)/ymax*SC_H,0],r:[1,0,0],d:[0,1,0],w,h,shape:'rect'})}
   } else if(M.layout==='bubbles'){
     const sorted=[...ents].sort((a,b)=>bubbleR(b.it)-bubbleR(a.it)), cs=pack(sorted.map(e=>bubbleR(e.it))), en=enclose(cs);
     sorted.forEach((e,i)=>place.set(e.pk,{c:[cs[i].x,cs[i].y,0],r:[1,0,0],d:[0,1,0],w:cs[i].r*2,h:cs[i].r*2,shape:'circle'}));
@@ -840,16 +912,11 @@ function memberLayout(g,M){
     const R=Math.max(200,Math.sqrt(n*TW*TH*1.6/(4*Math.PI)));
     for(const [id,p] of fib(ents.map(e=>e.pk),R)) place.set(id,p);
     round=true; rad=R+TW*.35; centre=[0,0,0];
-  } else { // strip, with the relation level as outlined clusters
+  } else { // strip, the next level as clusters along it
     let x=0;
     for(const cl of cls){
       const x0=x; for(const e of cl.entries){place.set(e.pk,rectPlace(x,0,TW,TH));x+=TW+GAP}
-      if(cl.title&&showCl){
-        decor.push(M.clusters==='tint'?{t:'rect',x:x0-6,y:-6,w:x-GAP-x0+12,h:TH+12,fill:`hsl(${cl.hue} 50% 50% / .14)`,r:8}
-          :{t:'rect',x:x0-6,y:-6,w:x-GAP-x0+12,h:TH+12,stroke:`hsl(${cl.hue} 55% 62% / ${cl.overflow?.4:.75})`,lw:2,r:8,dash:cl.overflow});
-        decor.push({t:'text',p:[x0-4,-14,0],size:12,text:cl.title,color:cl.overflow?'#8a8f99':`hsl(${cl.hue} 55% 72%)`,weight:600,minPx:8,maxPx:14});
-        x+=18;
-      }
+      if(cl.title&&showCl){clusterMark(decor,cl,M.clusters,x0-8,0,x-GAP-x0+16,TH+8); x+=18}
     }
   }
   const b=round?{x0:centre[0]-rad,y0:centre[1]-rad,x1:centre[0]+rad,y1:centre[1]+rad}:bounds(place,decor);
@@ -893,6 +960,14 @@ function pickGroupView(p,bw,bh,was){
 
 const UI='system-ui,-apple-system,"Segoe UI",sans-serif', MONO='ui-monospace,Menlo,Consolas,monospace';
 function rr(ctx,x,y,w,h,r){ctx.beginPath();r=Math.max(0,Math.min(r,w/2,h/2));ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+// a rounded quad through four projected corners
+function quad(ctx,q,r){
+  ctx.beginPath(); const n=q.length, mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2], m0=mid(q[3],q[0]);
+  ctx.moveTo(m0[0],m0[1]);
+  for(let i=0;i<n;i++){const a=q[i], b=q[(i+1)%n], len=Math.hypot(b[0]-a[0],b[1]-a[1]), pv=q[(i+n-1)%n], lp=Math.hypot(a[0]-pv[0],a[1]-pv[1]);
+    ctx.arcTo(a[0],a[1],b[0],b[1],Math.max(0,Math.min(r,len/2,lp/2)))}
+  ctx.closePath();
+}
 function circ(ctx,x,y,r){ctx.beginPath();ctx.arc(x,y,Math.max(0,r),0,Math.PI*2)}
 function fitText(ctx,s,max){
   s=String(s); if(max<=6) return '';
@@ -1202,8 +1277,8 @@ function drawDecorList(list,tt,camP,toWorld,scale){
       g.addColorStop(0,'rgba(120,150,220,.10)'); g.addColorStop(1,'rgba(120,150,220,0)');
       ctx.fillStyle=g; circ(ctx,pc[0],pc[1],r*1.25); ctx.fill();
     } else if(o.t==='rect'){
-      const a=project(toWorld(o.x,o.y),camP), b=project(toWorld(o.x+o.w,o.y+o.h),camP); if(!a||!b) continue;
-      rr(ctx,a[0],a[1],b[0]-a[0],b[1]-a[1],(o.r||0)*a[3]*scale);
+      const q=[[o.x,o.y],[o.x+o.w,o.y],[o.x+o.w,o.y+o.h],[o.x,o.y+o.h]].map(([x,y])=>project(toWorld(x,y),camP)); if(q.some(p=>!p)) continue;
+      quad(ctx,q,(o.r||0)*q[0][3]*scale);
       if(o.fill){ctx.fillStyle=o.fill;ctx.fill()} if(o.stroke){ctx.setLineDash(o.dash?[6,4]:[]);ctx.strokeStyle=o.stroke;ctx.lineWidth=o.lw||1;ctx.stroke();ctx.setLineDash([])}
     } else if(o.t==='line'){
       const a=project(toWorld(o.a[0],o.a[1]),camP), b=project(toWorld(o.b[0],o.b[1]),camP); if(!a||!b) continue;
@@ -1500,7 +1575,7 @@ function restructure({refit=false,layoutChanged=false}={}){
 }
 setInterval(()=>{
   if(paused||drag||lightbox||openStack.length||menu) return;
-  const s=P.structure, live=s.sort.by==='activity'||s.sort.by==='attention'||s.filter.scope!=='all'||s.filter.status.length||s.levels[0].by==='status';
+  const s=P.structure, live=s.sort.by==='activity'||s.sort.by==='attention'||s.filter.scope!=='all'||s.filter.status.length||s.levels.some(l=>l.by==='status'||l.by==='spend');
   if(live) restructure({});
 },3000);
 
@@ -1570,7 +1645,7 @@ function scopeMenu(sc){
 function gearMenu(sc){
   const R=resolvedAt(sc), r=rungOf(sc), out=[{head:`${sc.label}: features (${sc.rung} rung)`}];
   for(const [f,opts] of FIELDS[sc.target]){
-    if(sc.target==='groups'&&f.startsWith('bindings.')&&R.values.layout!=='scatter') continue;
+    if(f.startsWith('bindings.')&&R.values.layout!=='scatter') continue;
     const mine=r&&r.edits&&f in r.edits;
     out.push({field:true,label:f.replace('bindings.','channel ').replace('itemProfile','item Profile'),options:opts,value:R.values[f]??'',from:R.from[f]||'unset',mine,run:v=>setField(sc,f,v==='true'?true:v==='false'?false:v)});
   }
@@ -1663,20 +1738,26 @@ document.addEventListener('click',e=>{
   else if(act==='list'||act==='more') openMenu(b,()=>scopeMenu(sc),{keepOpenKey:s+act});
   else if(act==='gear') openMenu(b,()=>gearMenu(sc),{keepOpenKey:s+act});
 },true);
-// Named Presentations: the one primary switcher at the top. Faded until one is chosen.
+// Named Presentations: favourites as icons at the top; "…" has the full list, Save as, Update, Revert and Adjust.
 let presChosen=false;
+const FAVS=['Overview','Agents by host','Cost vs revenue','Index'];
+const PRES_ICON={'Overview':'▦','Convoys by host':'⬢','Agents by host':'◎','Cost vs revenue':'⁙','Index':'☰','Agents by spend':'$'};
+const presIcon=n=>PRES_ICON[n]||n.trim()[0].toUpperCase();
 function presNames(){return [...new Set([...Object.keys(NAMED['built-in']),...Object.keys(NAMED.user)])]}
 function presEdited(){const d=namedDef(P.name); if(!d) return true; const a=clone(P), b=clone(d); delete a.name; delete b.name; return JSON.stringify(a)!==JSON.stringify(b)}
 function setPresentation(name){const before=clone(P); P=clone(namedDef(name)); P.name=name; presChosen=true; openStack=[]; commit(before,`Presentation ‹${name}›`,[`(whole Presentation) = ‹${name}›`])}
-function savePresentation(v){v=v.trim(); if(!v) return; const before=clone(P); P.name=v; NAMED.user[v]=clone(P); presChosen=true; commit(before,`Save Presentation as ‹${v}›`,[`name = "${v}"`])}
+function savePresentation(v){v=v.trim(); if(!v) return; const before=clone(P), upd=v===P.name; P.name=v; NAMED.user[v]=clone(P); presChosen=true;
+  if(!upd&&!FAVS.includes(v)) FAVS.push(v);
+  commit(before,upd?`Update ‹${v}›`:`Save Presentation as ‹${v}›`,[upd?`‹${v}› = this Presentation (your table)`:`name = "${v}"`]); syncPills()}
 function presAct(act,b){
-  const ns=presNames(), i=ns.indexOf(P.name);
-  if(act==='prev') setPresentation(ns[(i-1+ns.length)%ns.length]);
-  else if(act==='next') setPresentation(ns[(i+1)%ns.length]);
-  else if(act==='sheet') toggleSheet();
-  else openMenu(b,()=>[{head:'Named Presentations: Source, Structure and Profiles'},...ns.map(n=>({label:n,note:NAMED.user[n]?'yours':'',checked:n===P.name,run:()=>setPresentation(n)})),{sep:1},
-    {input:true,placeholder:'Save this Presentation as…',run:savePresentation},
-    {label:'Revert to saved',disabled:!presEdited(),run:()=>setPresentation(P.name)},
+  if(act==='pick') return setPresentation(b.dataset.name);
+  if(act==='sheet') return toggleSheet();
+  const ns=presNames(), fav=FAVS.includes(P.name);
+  openMenu(b,()=>[{head:'Named Presentations: Source, Structure and Profiles'},...ns.map(n=>({label:`${presIcon(n)}  ${n}`,note:(NAMED.user[n]?'yours ':'')+(FAVS.includes(n)?'★':''),checked:n===P.name,run:()=>setPresentation(n)})),{sep:1},
+    {label:fav?`Remove ‹${P.name}› from the bar`:`Add ‹${P.name}› to the bar`,note:fav?'★':'☆',run:()=>{const i=FAVS.indexOf(P.name); if(i>=0) FAVS.splice(i,1); else FAVS.push(P.name); syncPills()}},
+    {input:true,placeholder:'Save as…',run:savePresentation},
+    {label:`Update ‹${P.name}›`,disabled:!presEdited(),run:()=>savePresentation(P.name)},
+    {label:'Revert',disabled:!presEdited(),run:()=>setPresentation(P.name)},
     {label:'Adjust…',note:'a',run:()=>toggleSheet(true)}]);
 }
 function toggleSheet(force){
@@ -1685,11 +1766,11 @@ function toggleSheet(force){
 }
 function syncPills(){
   document.querySelectorAll('#scope .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scope===P.structure.filter.scope));
-  const open=!$('sheet').hidden;
-  $('viewPill').innerHTML=`<span class="lvl">Presentation</span><button class="btn" data-sw="pres" data-act="prev" aria-label="Previous Presentation">‹</button>`+
-    `<button class="btn nm${presChosen?'':' inh'}" data-sw="pres" data-act="list" title="${presChosen?'chosen':'the default, not chosen yet'}${presEdited()?', edited since saved':''}">${esc(P.name)}${presEdited()?'<span class="ed">*</span>':''}</button>`+
-    `<button class="btn" data-sw="pres" data-act="next" aria-label="Next Presentation">›</button><span class="sep"></span>`+
-    `<button class="btn" data-sw="pres" data-act="sheet" aria-expanded="${open}">Adjust ${open?'▸':'◂'}</button>`;
+  const ed=presEdited(), shown=FAVS.includes(P.name)?FAVS:[...FAVS,P.name];
+  $('viewPill').innerHTML=shown.map(n=>{const cur=n===P.name;
+      return `<button class="btn ico" data-sw="pres" data-act="pick" data-name="${esc(n)}" aria-pressed="${cur}" title="${esc(n)}${cur&&ed?' (edited)':''}" aria-label="${esc(n)}">${esc(presIcon(n))}${cur&&ed?'<span class="ed">*</span>':''}</button>`}).join('')+
+    `<span class="cur${presChosen?'':' inh'}" title="${presChosen?'chosen':'the default, not chosen yet'}">${esc(P.name)}${ed?'<span class="ed">*</span>':''}</span>`+
+    `<button class="btn ico" data-sw="pres" data-act="more" aria-label="All Presentations, Save, Adjust">…</button>`;
   if(document.activeElement!==$('q')) $('q').value=P.structure.filter.text;
   $('pauseBtn').textContent=paused?'▶':'❚❚';
   gswFor=null;
@@ -1697,65 +1778,97 @@ function syncPills(){
 }
 // a level's total: group counts include copies, so say how many items sit in several groups
 function totalLine(){const c=tree.placements-tree.distinct, by=LEVEL_KEYS[P.structure.levels[0].by].plural.toLowerCase();
-  return `${tree.distinct} distinct${c?` (${tree.multi} on several ${by})`:''} in ${tree.groups.length} groups`}
-// ---------- the Adjust sheet: one stacked panel for everything a Presentation holds ----------
-function fieldRow(sc,f,opts,label){
+  return `${tree.distinct} distinct${c&&tree.multi?` (${tree.multi} on several ${by})`:''} in ${tree.groups.length} group${tree.groups.length===1?'':'s'}`}
+// ---------- the Adjust sheet: edits the Presentation it was opened from, one block per level ----------
+function fieldRow(sc,f,opts,label,labels){
   const R=resolvedAt(sc), r=rungOf(sc), mine=!!(r&&r.edits&&f in r.edits);
-  return `<div class="row"><span>${esc(label)}</span><select data-scope="${esc(sc.s)}" data-field="${esc(f)}">${opts.map(o=>`<option value="${esc(o)}"${String(o)===String(R.values[f]??'')?' selected':''}>${esc(o===''?'(unset)':o)}</option>`).join('')}</select><span class="org${mine?' top':''}">← ${esc(R.from[f]||'unset')}</span></div>`;
+  return `<div class="row"><span>${esc(label)}</span><select data-scope="${esc(sc.s)}" data-field="${esc(f)}">${opts.map(o=>`<option value="${esc(o)}"${String(o)===String(R.values[f]??'')?' selected':''}>${esc(labels?.[o]??(o===''?'(none)':o))}</option>`).join('')}</select><span class="org${mine?' top':''}">← ${esc(R.from[f]||'unset')}</span></div>`;
 }
 function structRow(label,path,opts,val){return `<div class="row"><span>${esc(label)}</span><select data-path="${path}">${opts.map(([v,l])=>`<option value="${esc(v)}"${String(v)===String(val)?' selected':''}>${esc(l)}</option>`).join('')}</select></div>`}
+// A Profile that sets one thing is just that thing: show the Layout picker. A bundle gets its own row.
+function bundleOf(sc){const i=scopeInfo(sc), L=lookupProfile(sc.target,sc.family,i.name), ks=L?Object.keys(L.def):[]; return ks.length>1?{name:i.name,keys:ks,info:i}:null}
+function layoutRow(sc,layouts){
+  const R=resolvedAt(sc), cur=R.values.layout, b=bundleOf(sc), r=rungOf(sc), mine=!!(r&&r.edits&&'layout' in r.edits);
+  const bundles=profileNames(sc.target).filter(n=>Object.keys(lookupProfile(sc.target,null,n).def).length>1);
+  const opts=layouts.map(l=>`<option value="${l}"${l===cur?' selected':''}>${esc(LAYOUT_LABEL[l])}${l===cur&&b?` (${esc(b.name)} profile${mine?', edited':''})`:''}</option>`).join('');
+  const bo=bundles.map(n=>{const d=lookupProfile(sc.target,null,n).def; return `<option value="profile:${esc(n)}">${esc(n)}: ${esc(Object.keys(d).map(k=>k==='layout'?LAYOUT_LABEL[d[k]]:k.replace('bindings.','')).join(', '))}</option>`}).join('');
+  return `<div class="row"><span>Layout</span><select data-layout="${esc(sc.s)}">${opts}${bo?`<optgroup label="Profiles that set more">${bo}</optgroup>`:''}</select><span class="org${mine?' top':''}">← ${esc(R.from.layout||'unset')}</span></div>`+
+    (b?`<div class="row"><span>Profile</span><div class="sw">${switcherHTML(sc.s,'',{gear:false})}</div><span class="org">bundles ${esc(b.keys.map(k=>k.replace('bindings.','')).join(', '))}; look only</span></div>`:'');
+}
+function groupByRow(i,L,prev){
+  const opts=GROUP_BY.filter(k=>k==='none'||!prev.includes(k)).map(k=>[k,k==='none'?'nothing':k==='spend'?'spend, bucketed <$10 / $10–40 / >$40':LEVEL_KEYS[k].label.toLowerCase()]);
+  return structRow(i?'Then group by':'Group by',`structure.levels.${i}.by`,opts,L.by);
+}
+function policyRows(i,L){
+  if(L.by==='none') return '';
+  const lbl=LEVEL_KEYS[L.by].label.toLowerCase();
+  return structRow('Several values',`structure.levels.${i}.many`,[['each','In each of its groups'],['mixed','In one "several" group'],['first','In its first group only']],L.many||'each')+
+    structRow('No value',`structure.levels.${i}.none`,[['overflow',`In a "no ${lbl}" group, last`],['hide','Hidden, counted']],L.none||'overflow');
+}
+function scatterRows(sc,fields,labels,what){
+  return `<div class="sub">Place by: three continuous ${esc(what)}</div>`+['x','y','size'].map(a=>fieldRow(sc,'bindings.'+a,a==='size'?['',...fields]:fields,a,labels)).join('');
+}
 function renderSheet(){
   if($('sheet').hidden) return;
-  const G=groupsSettings(), f=P.structure.filter, L0=P.structure.levels[0], L1=P.structure.levels[1], kc=tree.kindCounts;
-  const gid=focusGroup(), M=gid?effMembers(gid):membersOf(null), h=[];
-  h.push(`<h3>Presentation <small>named: Source, Structure, Profiles</small></h3><div class="chips">${presNames().map(n=>`<button class="chip" data-pres="${esc(n)}" aria-pressed="${n===P.name}">${esc(n)}${NAMED.user[n]?' <small>yours</small>':''}</button>`).join('')}</div>`+
-    `<form class="row" data-form="savepres"><input type="text" placeholder="Save this Presentation as…"><button class="btn" style="height:28px">Save</button></form>`+
-    (presEdited()?`<div class="note warn">Edited since ‹${esc(P.name)}› was saved. <button class="chip" data-act2="revert">Revert</button></div>`:''));
-  h.push(`<h3>Source and items</h3><div class="row"><span>Source</span><select disabled><option>${SOURCE.name} (local)</option></select></div>`+
+  const G=groupsSettings(), f=P.structure.filter, [L0,L1]=P.structure.levels, kc=tree.kindCounts;
+  const gid=focusGroup(), M=gid?effMembers(gid):membersOf(null), h=[], ed=presEdited();
+  $('sheetTitle').innerHTML=`Adjusting ${esc(presIcon(P.name))} ‹${esc(P.name)}›${ed?'<span class="ed" style="color:#ffd76a">*</span>':''}`;
+  h.push(`<form class="row" data-form="savepres"><input type="text" placeholder="Save as…"><button class="btn" style="height:28px">Save</button></form>`+
+    `<div class="chips"><button class="chip" data-act2="update"${ed?'':' disabled'}>Update ‹${esc(P.name)}›</button><button class="chip" data-act2="revert"${ed?'':' disabled'}>Revert</button></div>`);
+  h.push(`<h3>Items</h3><div class="row"><span>Source</span><select disabled><option>${SOURCE.name} (local)</option></select></div>`+
     `<div class="row"><span>Kinds</span><div class="chips">${SOURCE.kinds.map(k=>`<button class="chip${kc[k]?'':' empty'}" data-kind="${k}" aria-pressed="${f.kinds.includes(k)}">${KIND_LABEL[k]} <small>${kc[k]}</small></button>`).join('')}</div></div>`+
     `<div class="note">${f.kinds.length?'Only '+f.kinds.join(', ')+'.':'No kind filter: a mixed set, each item drawn with its own kind’s Item View.'} Empty kinds fade.</div>`+
     `<div class="row"><span>Status</span><div class="chips">${['working','waiting','idle','failed'].map(x=>`<button class="chip" data-tog="structure.filter.status" data-v="${x}" aria-pressed="${f.status.includes(x)}">${STATUS_LABEL[x]}</button>`).join('')}</div></div>`+
     `<div class="row"><span>Host</span><div class="chips">${HOSTS.map(x=>`<button class="chip" data-tog="structure.filter.hosts" data-v="${x}" aria-pressed="${f.hosts.includes(x)}">${x}</button>`).join('')}</div></div>`);
-  h.push(`<h3>Levels <small>the Structure: grouping, policies, sort</small></h3>`+
-    structRow('Level 1 by','structure.levels.0.by',Object.entries(LEVEL_KEYS).map(([k,d])=>[k,`${d.label} (field)`]),L0.by)+
-    structRow('Several values','structure.levels.0.many',[['each','In each of its groups'],['mixed','In one "several" group'],['first','In its first group only']],L0.many||'each')+
-    structRow('No value','structure.levels.0.none',[['overflow','In an N/A group, last'],['hide','Hidden, counted']],L0.none||'overflow')+
-    (tree.hidden?`<div class="note">${tree.hidden} hidden for having no ${esc(LEVEL_KEYS[L0.by].label.toLowerCase())}.</div>`:'')+
-    structRow('Level 2 by','structure.levels.1.on',[['true','Relation: under each convoy'],['false','None']],!!L1.on)+
-    structRow('Sort','structure.sort.by',SORTS,P.structure.sort.by)+
-    `<div class="note">${esc(totalLine())}. Group counts include copies.</div>`);
+  // level 1: what, then how it looks
   const gs=scopeOf('groups');
-  h.push(`<h3>Level 1: how ${esc(LEVEL_KEYS[L0.by].plural.toLowerCase())} are arranged</h3>`+
-    `<div class="row"><span>Profile</span><div class="sw">${switcherHTML('groups','',{gear:false})}</div></div>`+
-    fieldRow(gs,'layout',FIELDS.groups[0][1],'Layout')+
-    (G.layout==='scatter'?['bindings.x','bindings.y','bindings.size'].map(x=>fieldRow(gs,x,FIELDS.groups.find(y=>y[0]===x)[1],'Channel '+x.slice(9))).join(''):'<div class="note">Channels appear with a Layout that declares them (Scatter: x, y, size).</div>')+
-    (G.layout==='table'?'<div class="note">Index keeps a section per group, headed by the group; its members are rows, the one members Layout a table offers.</div>':'')+
-    (SURFACES.has(G.layout)?'<div class="note">Each group gets a patch on the surface, facing out, sized from its aggregates.</div>':''));
+  h.push(`<div class="blk"><h3>Level 1 <small>${esc(totalLine())}</small></h3>`+
+    groupByRow(0,L0,[])+policyRows(0,L0)+
+    (tree.hidden?`<div class="note">${tree.hidden} hidden for having no ${esc(LEVEL_KEYS[L0.by].label.toLowerCase())}.</div>`:'')+
+    (L0.by!=='none'?structRow('Order groups','structure.levels.0.sort',[['natural','Natural order'],['count','Most items first'],['needs','Most needing you first'],['name','A to Z']],L0.sort||'natural'):'')+
+    `<div class="sub">How it looks</div>`+layoutRow(gs,FIELDS.groups[0][1])+
+    (G.layout==='scatter'?scatterRows(gs,AGGS,AGG_LABEL,'aggregates of each group'):'')+
+    (G.layout==='table'?'<div class="note">Index keeps a section per group, headed by the group; its members are rows.</div>':'')+
+    (SURFACES.has(G.layout)?'<div class="note">Each group gets a patch on the surface, facing out, sized from its aggregates.</div>':'')+
+    (tree.placements>tree.distinct?'<div class="note">Group counts include copies.</div>':'')+`</div>`);
+  // level 2: the members of each group
   const ms=scopeOf('members');
-  h.push(`<h3>Level 2: how a group’s members are arranged</h3>`+
-    `<div class="row"><span>Profile</span><div class="sw">${switcherHTML('members','',{gear:false})}</div></div>`+
-    fieldRow(ms,'layout',FIELDS.members[0][1],'Layout')+
-    (M.coerced?`<div class="note warn">A ${esc(G.layout)} patch can’t hold a strip, so it wraps into a grid facing out.</div>`:'')+
-    fieldRow(ms,'clusters',FIELDS.members[1][1],'Convoy clusters')+
-    `<div class="note">${G.layout==='table'?'(Index draws members as rows.) ':''}One group can override this: the ‹ › on its title.</div>`);
-  h.push(`<h3>Items: Item Views</h3>`+fieldRow(ms,'itemProfile',FIELDS.members[2][1],'Item Profile')+
-    `<div class="note">Registry: ${SOURCE.kinds.map(k=>{const r=registryFor(k);return `${k} → ${r.via==='generic'?'the generic view':r.via===k?r.views.join(', '):'the views of '+r.via}`}).join('; ')}. The Layout limits the choice (Index: rows only) and the richest that fits its slot wins. One item can override: the ‹ › on its card cap.</div>`);
+  h.push(`<div class="blk"><h3>Level 2 <small>inside each group</small></h3>`+
+    groupByRow(1,L1,L0.by==='none'?[]:[L0.by])+policyRows(1,L1)+
+    (tree.hidden2?`<div class="note">${tree.hidden2} hidden for having no ${esc(LEVEL_KEYS[L1.by].label.toLowerCase())}.</div>`:'')+
+    structRow('Sort items','structure.sort.by',SORTS,P.structure.sort.by)+
+    `<div class="sub">How it looks</div>`+layoutRow(ms,FIELDS.members[0][1])+
+    (M.coerced==='strip'?`<div class="note warn">A ${esc(G.layout)} patch can’t hold a strip, so it wraps into a grid facing out.</div>`:'')+
+    (M.coerced==='scatter'?`<div class="note warn">Index sections are rows; a scatter shows as a strip when a group opens.</div>`:'')+
+    (L1.by!=='none'&&!['bubbles','globe','scatter'].includes(M.layout)?fieldRow(ms,'clusters',FIELDS.members[1][1],`Show ${LEVEL_KEYS[L1.by].plural.toLowerCase()} as`,{outline:'outlines',tint:'tinted blocks',none:'not shown'}):'')+
+    (L1.by!=='none'&&['bubbles','globe'].includes(M.layout)?`<div class="note">${esc(LAYOUT_LABEL[M.layout])} doesn’t draw the ${esc(LEVEL_KEYS[L1.by].label.toLowerCase())} groups; it keeps their order.</div>`:'')+
+    (M.layout==='scatter'?scatterRows(ms,ITEM_NUMS,Object.fromEntries(ITEM_NUMS.map(k=>[k,ITEM_NUM[k].label])),'fields of each item'):'')+
+    fieldRow(ms,'itemProfile',FIELDS.members[2][1],'Item View',{'':'each kind’s Default'})+
+    `<div class="note">Registry: ${SOURCE.kinds.map(k=>{const r=registryFor(k);return `${k} → ${r.via==='generic'?'the generic view':r.via===k?r.views.join(', '):'the views of '+r.via}`}).join('; ')}. The Layout limits the choice (Index: rows only) and the richest that fits wins. One group can override its look with the ‹ › on its title, one item with the ‹ › on its card cap.</div></div>`);
   $('sheetBody').innerHTML=h.join('');
 }
 $('sheet').addEventListener('change',e=>{
   const t=e.target;
+  if(t.dataset.layout){const sc=scopeOf(t.dataset.layout), v=t.value;
+    if(v.startsWith('profile:')) return setProfile(sc,v.slice(8));
+    if(bundleOf(sc)) return setField(sc,'layout',v);
+    const n=Object.entries(PROFILE_DEFS[sc.target]['built-in']).find(([,d])=>d.layout===v)?.[0], r=rungOf(sc);
+    return edit([[sc.path,{profile:n,...(r?.edits?{edits:r.edits}:{})}]],`${sc.label}: ${LAYOUT_LABEL[v]}`);}
   if(t.dataset.scope){const v=t.value; setField(scopeOf(t.dataset.scope),t.dataset.field,v==='true'?true:v==='false'?false:v); return}
   if(t.dataset.path){const p=t.dataset.path, v=t.value;
-    if(p==='structure.sort.by') edit([['structure.sort',v==='shuffle'?{by:v,seed:Math.floor(Math.random()*1e4)}:{by:v}]],'Sort');
-    else edit([[p,v==='true'?true:v==='false'?false:v]],p.includes('levels.1')?'Level 2':p.endsWith('.by')?'Level 1 by':p.endsWith('many')?'Several values':'No value');}
+    if(p==='structure.sort.by') return edit([['structure.sort',v==='shuffle'?{by:v,seed:Math.floor(Math.random()*1e4)}:{by:v}]],'Sort items');
+    const ch=[[p,v]];
+    // a field already grouped at an earlier level can't be grouped again below it
+    if(p==='structure.levels.0.by'&&v!=='none'&&P.structure.levels[1].by===v) ch.push(['structure.levels.1.by','none']);
+    edit(ch,p.endsWith('.by')?(p.includes('.1.')?'Then group by':'Group by'):p.endsWith('many')?'Several values':p.endsWith('sort')?'Order groups':'No value');}
 });
 $('sheet').addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b||b.dataset.sw) return;
   if(b.id==='sheetClose') return toggleSheet(false);
-  if(b.dataset.pres) return setPresentation(b.dataset.pres);
   if(b.dataset.kind){const k=[...P.structure.filter.kinds], i=k.indexOf(b.dataset.kind); if(i>=0) k.splice(i,1); else k.push(b.dataset.kind); return edit([['structure.filter.kinds',k]],'Kinds')}
   if(b.dataset.tog) return toggleIn(b.dataset.tog,b.dataset.v);
   if(b.dataset.act2==='revert') return setPresentation(P.name);
+  if(b.dataset.act2==='update') return savePresentation(P.name);
 });
 $('sheet').addEventListener('submit',e=>{e.preventDefault(); const i=e.target.querySelector('input'); savePresentation(i.value); i.value=''});
 // ---------- the look-only ‹ › on a group's title: that group's members Profile (instance rung) ----------
