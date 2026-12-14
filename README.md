@@ -624,11 +624,15 @@ a C compiler; use the platform CI diagnostics on macOS and Windows.
 
 ## License
 
-Wheelhouse is derived from the [RAD Debugger](https://github.com/EpicGamesExt/raddebugger), Copyright (c) Epic Games Tools, which is under the MIT license.
+Wheelhouse is derived from the [RAD Debugger](https://github.com/EpicGamesExt/raddebugger), Copyright (c) Epic Games Tools, under the MIT license. Much of the RAD-side code it started from was itself Robert Wittams' work, done in his fork before Wheelhouse: the macOS port and fixes, none of which is in Epic's tree.
 
-- The Rust crates under `crates/`, and the native sources that do not carry Epic Games Tools' copyright header, are Copyright (c) 2025-2026 Robert Wittams. They are dual-licensed under the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)) or the MIT license ([LICENSE-MIT](LICENSE-MIT)), at your option.
-- The native sources whose header names Epic Games Tools come from the RAD Debugger, many of them since modified. They are under the MIT license ([LICENSE-MIT](LICENSE-MIT)), with both copyright holders.
-- Third-party code and assets keep their own licenses:
-  - `native/src/third_party/stb` is public domain;
-  - `native/src/third_party/xxHash` is under its `LICENSE`;
-  - the bundled fonts are listed in [data/FONTS.md](data/FONTS.md), with the SIL Open Font License in `data/OFL.txt`.
+Each native source file's header says who holds its copyright and under which licence:
+- **Robert Wittams only:** dual-licensed under the MIT license ([LICENSE-MIT](LICENSE-MIT)) or the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), at your option.
+- **Epic Games Tools, with or without Robert Wittams:** the MIT license.
+
+The Rust crates under `crates/` are Robert Wittams' and dual-licensed in the same way.
+
+Third-party code and assets keep their own licenses:
+- `native/src/third_party/stb` is public domain;
+- `native/src/third_party/xxHash` is under its `LICENSE`;
+- the bundled fonts are listed in [data/FONTS.md](data/FONTS.md), with the SIL Open Font License in `data/OFL.txt`.
