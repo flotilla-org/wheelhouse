@@ -1,5 +1,5 @@
 // Copyright (c) Epic Games Tools
-// Copyright (c) 2024-2026 Robert Wittams
+// Copyright (c) 2026 Robert Wittams
 // Licensed under the MIT license (https://opensource.org/license/mit/)
 
 internal VoidProc *
