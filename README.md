@@ -621,3 +621,14 @@ using [the acceptance checklist](docs/shift-override-acceptance.md).
 
 `tools/run-sidebar-diagnostics.sh` is a Linux-only release-build runner requiring
 a C compiler; use the platform CI diagnostics on macOS and Windows.
+
+## License
+
+Wheelhouse is derived from the [RAD Debugger](https://github.com/EpicGamesExt/raddebugger), Copyright (c) Epic Games Tools, which is under the MIT license.
+
+- The Rust crates under `crates/`, and the native sources that do not carry Epic Games Tools' copyright header, are Copyright (c) 2025-2026 Robert Wittams. They are dual-licensed under the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)) or the MIT license ([LICENSE-MIT](LICENSE-MIT)), at your option.
+- The native sources whose header names Epic Games Tools come from the RAD Debugger, many of them since modified. They are under the MIT license ([LICENSE-MIT](LICENSE-MIT)), with both copyright holders.
+- Third-party code and assets keep their own licenses:
+  - `native/src/third_party/stb` is public domain;
+  - `native/src/third_party/xxHash` is under its `LICENSE`;
+  - the bundled fonts are listed in [data/FONTS.md](data/FONTS.md), with the SIL Open Font License in `data/OFL.txt`.
