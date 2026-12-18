@@ -1,3 +1,5 @@
+> **This repository has moved into the flotilla monorepo, as `wheelhouse/` in [flotilla-org/flotilla](https://github.com/flotilla-org/flotilla/tree/main/wheelhouse).** Open pull requests there; pushes here are refused. Issues stay here for now.
+
 # Wheelhouse
 
 Wheelhouse is a native application for composing workspaces from tabbed panels and embedded views, derived from the RAD Debugger UI stack. The product target is `wheelhouse`; the original debugger repository remains the reference/oracle at `/Users/robert/dev/raddebugger`.
